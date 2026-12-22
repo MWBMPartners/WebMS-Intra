@@ -2,9 +2,10 @@
 // Path: apps/help/attendance.php
 /**
  * -----------------------------------------------------------------------------
- * Help Centre -- Attendance reports Guide
+ * Help Centre -- Attendance Guide
  * -----------------------------------------------------------------------------
- * What the attendance reports page, its charts, the spreadsheet of totals, the
+ * Setting up service types and classes, recording by class, finding records, the
+ * API fields (B-6, D-295), and what the attendance reports page, its charts, the spreadsheet of totals, the
  * PDF report and the report formats page do, in plain words (D-296, D-297,
  * package R-6). Every sentence here was checked against the page it describes;
  * no test can judge whether help is TRUE (see tools/help-pages-selftest.php),
@@ -18,9 +19,9 @@
 
 declare(strict_types=1);
 
-$pageTitle   = 'Help - Attendance reports';
+$pageTitle   = 'Help - Attendance';
 $pageSection = 'help';
-$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Attendance reports' => ''];
+$breadcrumbs = ['Dashboard' => \Portal\Core\Site::url(''), 'Help' => \Portal\Core\Site::url('help'), 'Attendance' => ''];
 
 $helpLink = static fn (string $path): string => htmlspecialchars(\Portal\Core\Site::url($path), ENT_QUOTES, 'UTF-8');
 
@@ -30,8 +31,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <!-- Attendance reports Guide -->
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
-        <h1 class="mb-1"><i class="fa-solid fa-chart-bar me-2"></i>Attendance Reports Guide</h1>
-        <p class="text-secondary mb-0">Charts, dates, the spreadsheet of totals and the PDF report.</p>
+        <h1 class="mb-1"><i class="fa-solid fa-chart-bar me-2"></i>Attendance Guide</h1>
+        <p class="text-secondary mb-0">Service types and classes, recording attendance, finding records, charts, the spreadsheet of totals and the PDF report.</p>
     </div>
     <a href="<?php echo $helpLink('help'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
@@ -41,9 +42,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="alert alert-info d-flex gap-2 mb-4" role="alert">
     <i class="fa-solid fa-user-shield mt-1"></i>
     <div>
-        <strong>Who is this for?</strong> Your organisation's administrators, and anybody whose role holds the
-        permission &ldquo;See the attendance totals&rdquo;. Everybody else is told &ldquo;page not found&rdquo;,
-        the same as for an address that does not exist.
+        <strong>Who is this for?</strong> Setting up service types (Manage Types) is for your organisation's
+        administrators. Recording and the list are for people who can record attendance. The reports and
+        totals below are for administrators and anybody whose role holds the permission &ldquo;See the
+        attendance totals&rdquo;; everybody else is told &ldquo;page not found&rdquo;, the same as for an
+        address that does not exist.
     </div>
 </div>
 
@@ -51,6 +54,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="card-body">
         <h6 class="card-title mb-2"><i class="fa-solid fa-list me-1"></i>On this page</h6>
         <div class="d-flex flex-wrap gap-2">
+            <a href="#setup" class="badge text-bg-secondary text-decoration-none">Setting up types and classes</a>
+            <a href="#recording" class="badge text-bg-secondary text-decoration-none">Recording attendance</a>
+            <a href="#finding" class="badge text-bg-secondary text-decoration-none">Finding records</a>
+            <a href="#api" class="badge text-bg-secondary text-decoration-none">For developers: the API</a>
             <a href="#choosing" class="badge text-bg-secondary text-decoration-none">Choosing dates and grouping</a>
             <a href="#charts" class="badge text-bg-secondary text-decoration-none">Charts</a>
             <a href="#types" class="badge text-bg-secondary text-decoration-none">Service types and classes</a>
@@ -60,6 +67,100 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <a href="#privacy" class="badge text-bg-secondary text-decoration-none">What is and is not included</a>
         </div>
     </div>
+</div>
+
+<div class="portal-card p-4 mb-4" id="setup">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-gear me-2 text-primary"></i>Setting up types and classes</h2>
+    <p>
+        Administrators set these up on <a href="<?php echo $helpLink('attendance/manage'); ?>">Attendance, Manage Types</a>.
+        A <strong>service type</strong> is a kind of gathering (Morning Service, Sabbath School). Under a type you can
+        add <strong>classes</strong>, using &ldquo;Sits under&rdquo;, and a class can have classes of its own, as far
+        down as you need. For example Sabbath School can hold Children, which holds Kindergarten and Primary.
+    </p>
+    <ul>
+        <li><strong>Short code</strong> &mdash; a few letters used to keep lists short (SS for Sabbath School). Leave it
+            empty and the portal works one out from the first letters of the name.</li>
+        <li><strong>Age group</strong> (classes only) &mdash; Children, Youth or Adults. Reports use it to group classes.</li>
+        <li><strong>Count by who</strong> (classes only) &mdash; tick it if you want a class counted as children
+            (or class members), teachers or leaders, and parents or helpers, each with its own number. Off means one
+            number for the whole class. The three are always added up into the class total.</li>
+        <li><strong>How it is recorded</strong> (types with classes) &mdash; either <em>one session, with a count for
+            each class</em> or <em>a separate session for each class</em>. This only changes what the recording form
+            offers from now on; records already made open, edit and report as they were made.</li>
+        <li><strong>Order</strong> &mdash; use the Up and Down buttons to change the order within the same level.</li>
+    </ul>
+    <p class="mb-0">
+        Renaming a type changes how it is shown everywhere; old records keep their meaning. A type that already has
+        attendance recorded, or a class that does, cannot be moved under a different parent, because past totals would
+        change. You can switch a type off instead; it then stops being offered for new records but old ones stay.
+    </p>
+</div>
+
+<div class="portal-card p-4 mb-4" id="recording">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-clipboard-list me-2 text-primary"></i>Recording attendance</h2>
+    <p>
+        On <a href="<?php echo $helpLink('attendance/record'); ?>">Attendance, Record</a> choose the service type, the
+        date and time, and enter the numbers. What the page offers depends on the type you choose:
+    </p>
+    <ul>
+        <li><strong>A type with no classes</strong> &mdash; the usual groups (Adults, Children, Visitors). You can add,
+            rename and remove groups. If you keep only one group it reads &ldquo;Total&rdquo;, so it is clear the
+            number covers everybody.</li>
+        <li><strong>A type recorded as one session with a count for each class</strong> &mdash; for example Sabbath School.
+            You get one box for each class (and three boxes for a class counted by who). The page adds them up as you type.
+            One record, one date; the number of people is the sum of all the boxes.</li>
+        <li><strong>A type recorded as a separate session for each class</strong> &mdash; you pick the class itself as the
+            service type and record it on its own. A class counted by who offers its three boxes.</li>
+    </ul>
+    <p>
+        <strong>An empty box means that class was not counted and saves nothing. A typed 0 is saved as 0.</strong> If you
+        change the service type, what you typed in the class boxes stays there while you look at another type, and comes
+        back if you return. Use &ldquo;Add Group&rdquo; for anybody else, such as visitors.
+    </p>
+    <p>
+        <strong>Other.</strong> When the type is Other, the Notes box is required and says what the gathering was.
+    </p>
+    <p>
+        <strong>Copy from last.</strong> The buttons at the top of a new record pre-fill the group names (not the
+        numbers) from the last session of that service type. Class boxes are always drawn from your service types, so
+        they need no copying.
+    </p>
+    <p class="mb-0">
+        <strong>Counted twice?</strong> If you record a class and a session for its service (or the same service twice) on
+        the same date, the page first warns that people may be counted twice and nothing is refused; if they really are
+        different people, press &ldquo;Record anyway&rdquo;. Editing a record keeps every class and kind of person on it. You
+        cannot change a record that holds class counts to a service type those classes do not belong to.
+    </p>
+</div>
+
+<div class="portal-card p-4 mb-4" id="finding">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-filter me-2 text-primary"></i>Finding records in the list</h2>
+    <p class="mb-0">
+        On <a href="<?php echo $helpLink('attendance'); ?>">Attendance</a>, the <strong>Service Type</strong> filter lists your
+        types nested as in Manage Types, with the ones switched off marked. Choose a type and the list shows everything in it
+        and below it; choose a class and it shows only that class. A record also appears under a class when it holds a count
+        for that class, even if it was recorded for the whole service. In that case the Headcount column still shows the
+        total of the whole record, not only that class. In the list a class shows its parent's short code, as in
+        &ldquo;SS: Youth / Young Adult&rdquo;.
+    </p>
+</div>
+
+<div class="portal-card p-4 mb-4" id="api">
+    <h2 class="h4 mb-3"><i class="fa-solid fa-code me-2 text-primary"></i>For developers: the API</h2>
+    <p>
+        The attendance API's <code>counts</code> lines can name a class and a kind of person. Full details are in the
+        <a href="<?php echo $helpLink('api-docs'); ?>">API description</a> (for administrators and key holders).
+    </p>
+    <ul>
+        <li><code>classTypeID</code> &mdash; the number of a class under the session's service type, at any depth.</li>
+        <li><code>who</code> &mdash; <code>members</code>, <code>leaders</code> or <code>helpers</code>, only for a class
+            with the split switched on. On a session recorded for the class itself, send <code>who</code> with no
+            <code>classTypeID</code>.</li>
+        <li><code>replaceClassLines</code> &mdash; on update, the list you send replaces the lot. If the session holds class
+            counts and your list names none, the request is refused (409) unless you send <code>replaceClassLines: true</code>.</li>
+        <li>A class or kind of person that is not allowed is refused (422) with a sentence saying which line and why.</li>
+        <li>The list of sessions also tells you each service type's parent.</li>
+    </ul>
 </div>
 
 <div class="portal-card p-4 mb-4" id="choosing">

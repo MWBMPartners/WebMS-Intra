@@ -26054,3 +26054,31 @@ Commits `b79ebd3`, `4d9fd3d`, `75f7cdc`, and the test fix after them (`fb13006`)
 **Tests** (count their checks from the files): `attendance-report-figures-selftest.php`, `attendance-report-selftest.php`, `attendance-report-pdf-selftest.php`, `attendance-report-formats-selftest.php`, `attendance-short-codes-selftest.php`, `attendance-classes-selftest.php`, `chartjs-browser-selftest.mjs`, `attendance-report-browser-selftest.mjs`; all wired in `tools/run-all-selftests.sh` and a workflow.
 
 **What was not run.** The five-engine migration harness (migration 510 was replayed on MariaDB 10.11 only); the report page together with a real database in a real browser (the browser test drives a fixture built from the real script); PHP 8.5; the PDF by eye on paper or in greyscale; the GitHub steps for the new tests. Codex has not reviewed any of R-1 to R-6.
+
+## Attendance classes: one session or a session per class (D-295, D-296; packages B-1 to B-6, 22 December 2026)
+
+`Portal\Core\AttendanceClasses` is the ONE place that judges a type (`judgeType()`), a class line (`judgeLines()`),
+a type change (`whyTypeChangeRefused()`) and turns posted lines into rows (`resolveLines()`, used by the page AND the API).
+Never write a second rule in a page.
+
+**Traps worth keeping**
+- **One session versus a session per class.** `recordingMode` on the parent says which. In `one-session` a class is NOT offered as a
+  service for a NEW record (its count is a line of the parent's session); old records of it still open and edit. In `per-class` the class
+  is the session's own service type and only `who` (no `classTypeID`) may be sent.
+- **A class line belongs to the session.** Lines carry `classTypeID` and/or `who`; the text look-ups in `SmallGroups` and
+  `AnonymousCheckins` ignore them (B-1). A line keeps the words it was saved with: renaming a class later does not rewrite history.
+- **Edit keeps class and who.** The first build of edit deleted and rewrote lines and forgot both columns; the independent check
+  found it. The recording self-test pins it on the page and on the API.
+- **Empty box versus 0.** An empty box stores nothing; a typed 0 is stored. Another type's boxes are `disabled`, because a browser
+  does not send a disabled box. A test that posts them proves nothing about that: the browser test does.
+- **Counted twice.** A session for a class (or its ancestor) on a date where a related session exists asks first (`duplicateOf` =
+  `both`, `type` or `date`) and only warns; "Record anyway" goes through.
+- **The 409 rule.** An API update whose `counts` name no class while the session holds class lines is refused 409 unless
+  `replaceClassLines` is true; a class or who that is not allowed is 422. A page and the API give the same sentence.
+- **Sorting a tree.** PHP `<=>` on arrays puts shorter first, so classes landed after every top-level type; compare element by element (B-4).
+- **A parent's list headcount** shows the whole record's figure when one class is chosen in the filter.
+
+**The browser test.** `tools/attendance-record-browser-selftest.php` builds the world and saves the REAL page; the `.mjs` drives it.
+It does not copy the script into a fixture (the older label test does): a copy cannot notice that the real markup changed.
+
+**What was not run:** the five-engine migration harness (MariaDB 10.11 only); B-1..B-5 notes are in `.claude-work/notes-den-b*.md`.

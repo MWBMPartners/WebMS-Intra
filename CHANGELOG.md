@@ -3,6 +3,12 @@
 
 ## [Unreleased] (alpha)
 
+### Attendance classes: tests and words (22 December 2026; D-295, D-296; package B-6)
+
+- **A real-browser test of the record form's script** (`tools/attendance-record-browser-selftest.php` + `.mjs`): the PHP half builds a made-up organisation, signs an administrator in and saves the HTML the real record page sends; the browser half drives that saved page. Proves: choosing a type with classes shows its boxes and hides the starter rows, a class counted by who shows three boxes, the total adds the chosen type's boxes only, typed values survive a change of type and back, one starter row reads "Total", and "Other" makes Notes required. Four planted faults went red and were put back. Wired in `run-all-selftests.sh` and `portal-selftests.yml`.
+- **Help:** `help/attendance` now also covers Manage Types (tree, short codes, age group, who split, how it is recorded), recording by class, Copy from last, the counted-twice warning, the list filter, and the API fields.
+- **Not run:** the browser half serves the saved page without the portal's own menu scripts, so it judges this form only; the five-engine migration harness.
+
 ### Attendance reports: charts, PDF, report formats, service-type tree (22 December 2026; D-296, D-297; packages R-1 to R-6)
 
 - **Figures and storage (R-1, `fdac920`):** `AttendanceReport` works out the headcounts for any dates, grouped by month, week or service type, broken down by type, class or age group, with a second period to compare; a session is counted once however many classes it holds, and a parent's total includes everything below it. `AttendanceReportFormats` keeps the ready-made and own report formats (migration 510).

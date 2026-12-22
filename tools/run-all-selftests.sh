@@ -314,6 +314,7 @@ attendance-short-codes|tools/attendance-short-codes-selftest.php|selftest_attsho
 attendance-types-page|tools/attendance-types-page-selftest.php|selftest_atttypes|SELFTEST_WEB_PORT=9190
 attendance-classes|tools/attendance-classes-selftest.php|selftest_attclasses|
 attendance-classes-recording|tools/attendance-classes-recording-selftest.php|selftest_attclassrec|SELFTEST_WEB_PORT=9197
+attendance-record-browser|tools/attendance-record-browser-selftest.php|selftest_attrecbrowser|SELFTEST_WEB_PORT=9198
 attendance-list-filter|tools/attendance-list-filter-selftest.php|selftest_attlistfilter|SELFTEST_WEB_PORT=9187
 attendance-report-figures|tools/attendance-report-figures-selftest.php|selftest_attreport|
 attendance-report-page|tools/attendance-report-selftest.php|selftest_attrpage|SELFTEST_WEB_PORT=9693

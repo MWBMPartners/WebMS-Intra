@@ -812,6 +812,15 @@ or the member who recorded it. Anybody else gets the same "page not found" as an
 
 Service-type-aware headcount tracker.
 
+- **Sabbath School classes and service types nested to any depth (D-295, D-296, D-297).** Manage Types shows
+  the tree and lets an administrator add, rename, re-order, move and switch off a type or class at any level,
+  with a short code, an age group, an optional "count by who" split (children or class members, teachers or
+  leaders, parents or helpers) and a choice of recording one session with a count for each class or a separate
+  session for each class. The Record page draws a box for every class, adds them up as you type, warns when a
+  class and its service on the same date may count people twice, and keeps every class on edit. The attendance
+  API takes `classTypeID`, `who` and `replaceClassLines`. The list's Service Type filter walks the tree. Help:
+  `/help/attendance`. Real-browser test of the form: `tools/attendance-record-browser-selftest.php`.
+
 - **Attendance reports (D-296, D-297).** Any dates, grouped by month, week or service type, broken down by
   class or age group, with a second period to compare; hoverable charts you can switch between (bar, line,
   area, stacked, pie, doughnut); service types as a tree with subtotals and short codes; a spreadsheet of
