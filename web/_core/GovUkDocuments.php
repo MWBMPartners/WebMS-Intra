@@ -235,6 +235,11 @@ final class GovUkDocuments
         if ($why !== null) {
             return ['ok' => false, 'sentence' => $why . ' Nothing was checked.', 'state' => ''];
         }
+        // 🔢 A day's allowance of checks for this organisation, taken BEFORE asking (D-291). Not counted
+        //    for a check refused above, because nothing was asked. A failed ask still uses one.
+        if (UkGovServices::takeGovUkRecheck($db, $siteId) !== true) {
+            return ['ok' => false, 'sentence' => 'This organisation has made its ' . UkGovServices::GOVUK_RECHECKS_PER_DAY . ' GOV.UK page checks for today (or the count could not be read), so nothing was checked. Try again tomorrow.', 'state' => ''];
+        }
         $outcome = UkGovServices::govUkContent($db, $siteId, $path);
         if ($outcome === null) {
             return ['ok' => false, 'sentence' => 'Asking GOV.UK is not available now. Nothing was checked.', 'state' => ''];

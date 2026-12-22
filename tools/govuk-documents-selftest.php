@@ -438,6 +438,35 @@ function gdChecks(): array
     $on('E10 a row whose address was changed by hand to another host is not checked and is not shown as a link', noAsk() && str_contains($libEvil, 'evil.example') === false);
     q("UPDATE `tblDocuments` SET `linkUrl` = ? WHERE `documentID` = ?", 'si', ['https://www.gov.uk' . GD_PATH, $docId]);
 
+    // ---- E11-E13. a day's allowance of checks for each organisation (package 2 of the nation-button work) ----
+    $bucket = 'ukgov:govukrecheck:1';
+    $rows   = static fn (string $b): int => (int) q('SELECT COUNT(*) AS n FROM `tblApiRateLimits` WHERE `bucket` = ?', 's', [$b])[0]['n'];
+    q('DELETE FROM `tblApiRateLimits` WHERE `bucket` LIKE \'ukgov:govukrecheck:%\'');
+    svReset();
+    svServe(contentName(GD_PATH), '', 500);
+    post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $docId]);
+    $on('E11 a check that GOV.UK fails to answer still uses one of the day\'s checks (one row, for this organisation only)', $rows($bucket) === 1 && count(svLog()) === 1 && $rows('ukgov:govukrecheck:' . $siteTwo) === 0, (string) $rows($bucket));
+    for ($i = $rows($bucket); $i < 199; $i++) {
+        q('INSERT INTO `tblApiRateLimits` (`bucket`, `hitAt`) VALUES (?, UTC_TIMESTAMP())', 's', [$bucket]);
+    }
+    svReset();
+    svServe(contentName(GD_PATH), contentBody(GD_PATH));
+    $lastOne = post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $docId]);
+    $reqsAfterLast = count(svLog());
+    $over = post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $docId]);
+    $beforeOver = $facts();
+    $overWords = followed('admin1', $over);
+    $on('E12 the 200th check of the day goes through (one request) and the 201st is refused with the reason, no request made and nothing changed',
+        $reqsAfterLast === 1 && count(svLog()) === 1 && $rows($bucket) === 200 && str_contains($overWords, '200 GOV.UK page checks for today') === true && $facts() === $beforeOver, $overWords);
+    q('UPDATE `tblApiRateLimits` SET `hitAt` = UTC_TIMESTAMP() - INTERVAL 2 DAY WHERE `bucket` = ?', 's', [$bucket]);
+    svReset();
+    svServe(contentName(GD_PATH), contentBody(GD_PATH));
+    post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $docId]);
+    $on('E13 the limit is this organisation\'s own and a rolling day: another organisation\'s count is untouched, and rows over a day old do not count (a check goes through again)',
+        $rows('ukgov:govukrecheck:' . $siteTwo) === 0 && count(svLog()) === 1);
+    q('DELETE FROM `tblApiRateLimits` WHERE `bucket` LIKE \'ukgov:govukrecheck:%\'');
+    svReset();
+
     // ---- F. switched off, then withheld ----
     press('admin1', 'govUkContent', 'disable');
     svReset();
@@ -636,6 +665,12 @@ gdPlant('P16 an address with a query part is offered the check button', '_apps/d
     '$govUkCheckable = $isGovUk === true && DocumentLinks::govUkPathOf($doc[\'linkUrl\'] ?? null) !== null;', '$govUkCheckable = $isGovUk === true;', ['G06']);
 gdPlant('P17 the query-part answer is the untrue old one', '_core/GovUkDocuments.php',
     "str_contains((string) \$row['linkUrl'], '?') === true) {", 'false) {', ['G07']);
+gdPlant('P18 the day\'s limit on checks is not asked', '_core/GovUkDocuments.php',
+    'if (UkGovServices::takeGovUkRecheck($db, $siteId) !== true) {', 'if (false) {', ['E12']);
+gdPlant('P19 every organisation shares one count', '_core/UkGovServices.php',
+    "'ukgov:govukrecheck:' . \$siteId,", "'ukgov:govukrecheck:0',", ['E11']);
+gdPlant('P20 the count is taken but the limit is never reached', '_core/UkGovServices.php',
+    'self::GOVUK_RECHECKS_PER_DAY);', '99999999);', ['E12']);
 gdPlant('P13 the typed words go into the activity record', '_apps/documents/govuk/index.php',
     "'Searched GOV.UK for a page to add: ' . (\$outcome === null ? 'not-allowed' : \$outcome->word)", "'Searched GOV.UK for ' . \$words . ': ' . (\$outcome === null ? 'not-allowed' : \$outcome->word)", ['I01']);
 

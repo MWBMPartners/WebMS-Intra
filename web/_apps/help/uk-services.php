@@ -196,7 +196,7 @@ $link = static fn (string $path): string => htmlspecialchars(Site::url($path), E
         <li>The link keeps <strong>when GOV.UK says the page last changed</strong> and <strong>when the portal last asked</strong>. Members see the title, "GOV.UK" and the date, and
             their own browser goes straight to GOV.UK when they click, so GOV.UK sees that visit as it would any visit.</li>
         <li><strong>Check for changes</strong>, beside the document, asks GOV.UK again. It may say the page has changed, been withdrawn or is no longer there.
-            A page GOV.UK has not put in its content service also reads "no longer there". A check that fails to reach GOV.UK keeps the old facts.</li>
+            A page GOV.UK has not put in its content service also reads "no longer there". A check that fails to reach GOV.UK keeps the old facts. Each organisation may make at most <strong>200 of these checks a day</strong> (a check that fails still counts); after that the button says so and asks nothing until the count has room again.</li>
         <li><strong>Nothing is checked by itself.</strong> Only a press of that button asks.</li>
     </ul>
 </div>

@@ -86,6 +86,13 @@ final class UkGovServices
     /** The most OS Places look-ups one organisation may make in a day. */
     public const OS_PLACES_PER_DAY = 20;
 
+    /**
+     * How many times "Check for changes" on a stored GOV.UK page may ask GOV.UK for one organisation in a
+     * rolling day. GOV.UK is free and needs no key, so this is about not hammering a public service from a
+     * held-down button, not about money; counted exactly as the Places limit is (see takeDailyLook()).
+     */
+    public const GOVUK_RECHECKS_PER_DAY = 200;
+
     /** The states a page shows for one service (words come from `stateWords()`). */
     public const STATE_NOT_BUILT = 'not-built';
     public const STATE_WITHHELD  = 'withheld';
@@ -504,8 +511,26 @@ final class UkGovServices
      */
     private static function takePlacesLook(\mysqli $db, int $siteId): bool
     {
-        $bucket = self::placesBucket($siteId);
-        $max    = self::OS_PLACES_PER_DAY;
+        return self::takeDailyLook($db, $siteId, self::placesBucket($siteId), self::OS_PLACES_PER_DAY);
+    }
+
+    /**
+     * Take one of a day's GOV.UK page checks for this organisation, BEFORE asking GOV.UK, and say whether
+     * one was left. The same count-and-record in one locked step as the Places look-up (below); a fault
+     * answers false, so nothing is asked when the count cannot be trusted. It begins its own transaction,
+     * so a caller must not already be inside one (the one caller, `GovUkDocuments::recheck()`, is not).
+     */
+    public static function takeGovUkRecheck(\mysqli $db, int $siteId): bool
+    {
+        return self::takeDailyLook($db, $siteId, 'ukgov:govukrecheck:' . $siteId, self::GOVUK_RECHECKS_PER_DAY);
+    }
+
+    /**
+     * The one count-and-record: lock the organisation's row, count the rolling day's rows in `$bucket`,
+     * refuse at `$max`, else record one and commit. Any fault answers false.
+     */
+    private static function takeDailyLook(\mysqli $db, int $siteId, string $bucket, int $max): bool
+    {
         try {
             $db->begin_transaction();
             $lock = $db->prepare('SELECT `siteID` FROM `tblSites` WHERE `siteID` = ? FOR UPDATE');
