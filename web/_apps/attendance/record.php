@@ -85,6 +85,11 @@ if ($editId > 0
 
 $pageVersion = '';
 if ($editId > 0) {
+    // 🔒 The version is worked out FIRST, before the session row and before the
+    //    counts, so a save landing between any two of those reads gives older
+    //    numbers with an OLDER version, which the next Save refuses, and never
+    //    older numbers that look current.
+    $pageVersion = (string) AttendanceClasses::versionOf($mysqli, $siteId, $editId);
     $stmt = $mysqli->prepare(
         'SELECT s.*, st.typeName FROM tblAttendanceSessions s '
         . 'INNER JOIN tblAttendanceServiceTypes st ON st.serviceTypeID = s.serviceTypeID '
@@ -98,10 +103,6 @@ if ($editId > 0) {
     }
 
     if ($editSession !== null) {
-        // 🔒 The version is worked out BEFORE the counts are read, so a save landing
-        //    in between gives old numbers with an OLDER version, which the next Save
-        //    refuses, and never old numbers that look current.
-        $pageVersion = (string) AttendanceClasses::versionOf($mysqli, $siteId, (int) $editSession['sessionID']);
         // 📋 Fetch existing count rows
         $stmt = $mysqli->prepare(
             'SELECT countID, groupLabel, headcount, sortOrder, classTypeID, who '
@@ -265,13 +266,12 @@ $refusedAsStale = $old !== null && ($old['stale'] ?? false) === true;
 // changed this" one it is the version the refused page carried, so the redrawn old
 // numbers still count as old; otherwise it is the one read with the counts.
 $shownVersion = $pageVersion;
-if ($old !== null && $refusedAsStale === false && $editSession !== null && (string) ($old['loadedVersion'] ?? '') !== '') {
-    $shownVersion = (string) $old['loadedVersion'];
+if ($old !== null && $refusedAsStale === false && $editSession !== null) {
+    // A post that carried NO version was never checked; redrawing it beside today's
+    // version would make the next Save look current and overwrite somebody else's
+    // changes, so it is redrawn with no version either (still unchecked, as before).
+    $shownVersion = (string) ($old['loadedVersion'] ?? '');
 }
-// Counts typed for the boxes of a service type that was refused are not carried over
-// to another type's boxes; the page says so plainly.
-$typedForOtherType = $old !== null && $refusedAsStale === false && $editSession !== null
-    && (int) $old['serviceTypeID'] !== (int) $editSession['serviceTypeID'];
 if ($old !== null && $refusedAsStale === false) {
     foreach ((array) ($old['classCount'] ?? []) as $k => $v) {
         $prefill['class'][(int) $k] = (string) $v;
@@ -343,6 +343,43 @@ foreach ($offeredTypes as $t) {
     }
 }
 
+// The notice below is shown only when counts the person typed really have no box on
+// the page now: a typed count is carried over by class (or by kind of person) into
+// the chosen type's panel, so only one with no such box is dropped.
+$typedForOtherType = false;
+if ($old !== null && $refusedAsStale === false && $editSession !== null) {
+    $panelNow    = $classPanels[$selectedType] ?? null;
+    $boxClasses  = [];
+    $boxKinds    = [];
+    if ($panelNow !== null) {
+        foreach ($panelNow['classes'] as $c) {
+            $boxClasses[(string) $c['id']] = true;
+        }
+        if ($panelNow['own'] !== null) {
+            foreach ($panelNow['ownKinds'] as $k) {
+                $boxKinds[(string) $k] = true;
+            }
+        }
+    }
+    foreach ((array) ($old['classCount'] ?? []) as $k => $v) {
+        if (trim((string) $v) !== '' && isset($boxClasses[(string) $k]) === false) {
+            $typedForOtherType = true;
+        }
+    }
+    foreach ((array) ($old['classWho'] ?? []) as $k => $perClass) {
+        foreach ((array) $perClass as $who => $v) {
+            if (trim((string) $v) !== '' && isset($boxClasses[(string) $k]) === false) {
+                $typedForOtherType = true;
+            }
+        }
+    }
+    foreach ((array) ($old['ownWho'] ?? []) as $who => $v) {
+        if (trim((string) $v) !== '' && isset($boxKinds[(string) $who]) === false) {
+            $typedForOtherType = true;
+        }
+    }
+}
+
 // 📅 Recent events for linking (optional — last 30 days + next 30 days)
 //
 // Imported events are read-only (#514 D5); this picker excludes them outright, because
@@ -400,6 +437,45 @@ if ($stmtEvents !== false) {
         $recentEvents[] = $r;
     }
     $stmtEvents->close();
+}
+
+// 🔗 The record's OWN stored event is always in the list, selected, whatever its date,
+//    status or who may see it. The list above is only "nearby" events, and an event
+//    left out of it is not drawn, so the form would send "none" and the next Save
+//    would delete the link without anybody choosing that. A person who may not see the
+//    event gets a neutral line (its number only, never its title). An event that no
+//    longer exists, or is an imported one, is not offered (the save would drop it).
+$storedEventId = $editSession !== null ? (int) ($editSession['eventID'] ?? 0) : 0;
+if ($storedEventId > 0) {
+    $inList = false;
+    foreach ($recentEvents as $re) {
+        if ((int) $re['eventID'] === $storedEventId) {
+            $inList = true;
+        }
+    }
+    if ($inList === false) {
+        $stmtOwn = $mysqli->prepare(
+            'SELECT e.eventID, e.eventName, e.startDateTime, e.status, '
+            . '(1 = 1' . $attVisibility['sql'] . ') AS visibleToMe FROM tblEvents e '
+            . 'WHERE e.eventID = ? AND e.siteID = ? AND e.isDeleted = 0 AND e.externalFeedID IS NULL LIMIT 1'
+        );
+        if ($stmtOwn !== false) {
+            $ownTypes  = $attVisibility['types'] . 'ii';
+            $ownParams = array_merge($attVisibility['params'], [$storedEventId, $siteId]);
+            $stmtOwn->bind_param($ownTypes, ...$ownParams);
+            $stmtOwn->execute();
+            $ownRow = $stmtOwn->get_result()->fetch_assoc();
+            $stmtOwn->close();
+            if ($ownRow !== null) {
+                $shown = (int) $ownRow['visibleToMe'] === 1;
+                $recentEvents[] = [
+                    'eventID'       => (int) $ownRow['eventID'],
+                    'eventName'     => $shown === true ? (string) $ownRow['eventName'] : 'Linked event #' . $storedEventId,
+                    'startDateTime' => $shown === true ? (string) $ownRow['startDateTime'] : '',
+                ];
+            }
+        }
+    }
 }
 
 // 🏷️ Default count groups — common categories to pre-populate
@@ -517,10 +593,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             // #777: a wall-clock reading on the event's own clock. `new
                             // DateTime()` of it moved a reading inside the hour the clocks
                             // skip -- onto the NEXT DAY in a zone that skips 23:00.
-                            $evDate = \Portal\Core\I18n::formatClockDateTime((string) $ev['startDateTime'], 'j M Y');
+                            $evDate = (string) $ev['startDateTime'] !== '' ? \Portal\Core\I18n::formatClockDateTime((string) $ev['startDateTime'], 'j M Y') : '';
                             ?>
                             <option value="<?php echo (int) $ev['eventID']; ?>" <?php echo $evSelected; ?>>
-                                <?php echo htmlspecialchars($ev['eventName'] . ' (' . $evDate . ')', ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($ev['eventName'] . ($evDate !== '' ? ' (' . $evDate . ')' : ''), ENT_QUOTES, 'UTF-8'); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>

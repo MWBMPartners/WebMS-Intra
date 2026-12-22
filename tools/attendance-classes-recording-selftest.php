@@ -1017,7 +1017,7 @@ $qScenarioBackAgain = static function () use ($qD, $base, $post, $lastSession, $
 /** Finding 2: somebody else adds a class; this page is older. Three ways to be refused, one second press each. */
 $qScenarioRefusedOnce = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $db, $T, $qType, &$qMade, $qRaw, $qTotal, $qText, $freshToken): array {
     $out = [];
-    foreach (['stale' => 'Somebody else changed this record', 'noversion' => 'did not send back', 'token' => 'Invalid or expired'] as $way => $words) {
+    foreach (['stale' => 'This record was changed after you opened it', 'noversion' => 'did not send back', 'token' => 'Invalid or expired'] as $way => $words) {
         $post($base($qD('04-1' . count($out))));
         $s = $lastSession('ss');
         $aPage = $serialiseForm($editPage($s));          // A opens the record
@@ -1222,7 +1222,7 @@ $qScenarioTwoEditors = static function () use ($qD, $base, $post, $lastSession, 
         $http('POST', '/attendance/record/save', $second);
         $after = $editPage($s);
         $out["{$way}: B's changes (184 here) are still stored after A's second press"] = $bTotal > 0 && $qTotal($s) === $bTotal && $qRaw($s) === $bLines;
-        $out["{$way}: A is told somebody else changed the record"] = str_contains($qText($after), 'Somebody else changed this record');
+        $out["{$way}: A is told somebody else changed the record"] = str_contains($qText($after), 'This record was changed after you opened it');
     }
     return $out;
 };
@@ -1277,10 +1277,155 @@ $qScenarioNotice = static function () use ($qD, $base, $post, $lastSession, $edi
     ];
 };
 
+// Events made by the round-5 scenarios, removed at the end and on any exit.
+$qEvents = [];
+register_shutdown_function(static function () use ($db, &$qEvents): void {
+    if (count($qEvents) > 0) {
+        $ids = implode(',', array_map('intval', $qEvents));
+        $db->query("UPDATE tblAttendanceSessions SET eventID = NULL WHERE eventID IN ({$ids})");
+        $db->query("DELETE FROM tblEvents WHERE eventID IN ({$ids})");
+    }
+});
+$qEvent = static function (int $daysFromToday, string $status = 'published', int $isPublic = 1) use ($db, $siteId, $tag, &$qEvents): int {
+    static $n = 0;
+    $n++;
+    $start = date('Y-m-d 10:00:00', time() + $daysFromToday * 86400);
+    $slug = 'qev-' . $tag . '-' . $n;
+    $db->query("INSERT INTO tblEvents (siteID, eventSlug, eventName, description, startDateTime, endDateTime, timezone, status, isPublic, isDeleted) "
+        . "VALUES ({$siteId}, '{$slug}', 'Round5 Event {$n}', 'x', '{$start}', '{$start}', 'UTC', '{$status}', {$isPublic}, 0)");
+    $qEvents[] = (int) $db->insert_id;
+    return (int) $db->insert_id;
+};
+
+/** Round 5 finding 1: a stored event outside the "nearby" list is still drawn, selected, and one edit does not delete the link. */
+$qScenarioEventLink = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $db, $qEvent, $qText, $freshToken): array {
+    $out = [];
+    $cases = ['60 days past' => [-60, 'published', 1], '45 days ahead' => [45, 'published', 1], '5 days past' => [-5, 'published', 1],
+        'unpublished, 60 days past' => [-60, 'draft', 1], 'members-only, 60 days past' => [-60, 'published', 0]];
+    $i = 0;
+    foreach ($cases as $label => [$days, $status, $pub]) {
+        $i++;
+        $ev = $qEvent($days, $status, $pub);
+        $post($base($qD('07-0' . $i)));
+        $s = $lastSession('ss');
+        $db->query("UPDATE tblAttendanceSessions SET eventID = {$ev} WHERE sessionID = {$s}");
+        $page = $editPage($s);
+        $drawn = preg_match('/<option value="' . $ev . '"\s+selected/', $page) === 1;
+        $f = $serialiseForm($page);
+        $f['notes'] = 'one edit';
+        $f['csrf_token'] = $freshToken();
+        $http('POST', '/attendance/record/save', $f);
+        $kept = (int) $db->query("SELECT COALESCE(eventID, 0) FROM tblAttendanceSessions WHERE sessionID = {$s}")->fetch_row()[0];
+        $out["{$label}: the stored event is drawn, selected"] = $drawn;
+        $out["{$label}: one edit keeps the link"] = $kept === $ev;
+    }
+    // Two editors: B links an old event; A's page is older.
+    $ev = $qEvent(-60);
+    $post($base($qD('07-09')));
+    $s = $lastSession('ss');
+    $a = $serialiseForm($editPage($s));
+    $b = $serialiseForm($editPage($s));
+    $b['eventID'] = (string) $ev;
+    $http('POST', '/attendance/record/save', $b);
+    $a['notes'] = 'older page';
+    $a['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $a);
+    $page = $editPage($s);
+    $drawn = preg_match('/<option value="' . $ev . '"\s+selected/', $page) === 1;
+    $second = $serialiseForm($page);
+    $second['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $second);
+    $kept = (int) $db->query("SELECT COALESCE(eventID, 0) FROM tblAttendanceSessions WHERE sessionID = {$s}")->fetch_row()[0];
+    $out['two editors: A is refused, the page shows B\'s event, and A\'s next Save keeps it'] = $drawn === true && $kept === $ev;
+    return $out;
+};
+
+/** Round 5 finding 2: the "not carried over" notice appears only when typed counts really have no box. */
+$qScenarioNoticeTrue = static function () use ($qD, $post, $db, $editPage, $serialiseForm, $http, $qType, &$qMade, $T, $freshToken): array {
+    $p1 = $qType('Plain three', null);
+    $p2 = $qType('Plain four', null);
+    $qMade[] = $p1;
+    $qMade[] = $p2;
+    $post(['action' => 'create', 'serviceTypeID' => (string) $p1, 'sessionDate' => $qD('07-10'), 'sessionTime' => '10:00', 'notes' => '', 'groups' => ['Visitors'], 'counts' => ['7']]);
+    $s = (int) $db->query("SELECT MAX(sessionID) FROM tblAttendanceSessions WHERE serviceTypeID = {$p1}")->fetch_row()[0];
+    // plain record, pick Sabbath School, Primary 13, empty date: the box shows 13, so no notice
+    $f = $serialiseForm($editPage($s), $T['ss']);
+    $f['serviceTypeID'] = (string) $T['ss'];
+    $f['classCount'][(string) $T['primary']] = '13';
+    $f['sessionDate'] = '';
+    $f['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $f);
+    $page = $editPage($s);
+    $box = preg_match('/name="classCount\[' . $T['primary'] . '\]"\s+value="13"/', $page) === 1;
+    $noNotice = str_contains($page, 'data-typed-for-other-type') === false;
+    // somebody else moves the record, this person typed nothing and picked nothing: no notice
+    $a = $serialiseForm($editPage($s));
+    $b = $serialiseForm($editPage($s));
+    $b['serviceTypeID'] = (string) $p2;
+    $http('POST', '/attendance/record/save', $b);
+    $a['sessionDate'] = '';
+    $a['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $a);
+    $page2 = $editPage($s);
+    return [
+        'carried over: Sabbath School chosen, Primary 13 still in its box' => $box === true,
+        'carried over: so the notice is not shown' => $noNotice === true,
+        'somebody else moved the record and nothing was typed: no notice' => str_contains($page2, 'data-typed-for-other-type') === false,
+    ];
+};
+
+/** Round 5 finding 5: a post that carried no version is redrawn with no version either. */
+$qScenarioNoVersion = static function () use ($qD, $base, $post, $lastSession, $editPage, $serialiseForm, $http, $freshToken): array {
+    $post($base($qD('07-11')));
+    $s = $lastSession('ss');
+    $f = $serialiseForm($editPage($s));
+    unset($f['loadedVersion']);
+    $f['sessionDate'] = '';
+    $f['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $f);
+    $page = $editPage($s);
+    $shown = preg_match('/name="loadedVersion"\s+value="([^"]*)"/', $page, $m) === 1 ? $m[1] : 'missing';
+    return ['a refusal of a post with no version is redrawn with an empty version' => $shown === ''];
+};
+
+/** Round 5: the "somebody else" page shows ALL stored fields, never the older page's. */
+$qScenarioStoredFields = static function () use ($qD, $post, $db, $editPage, $serialiseForm, $http, $qType, &$qMade, $qEvent, $freshToken): array {
+    $p1 = $qType('Plain five', null);
+    $p6 = $qType('Plain six', null);
+    $qMade[] = $p1;
+    $qMade[] = $p6;
+    $ev = $qEvent(1);
+    $post(['action' => 'create', 'serviceTypeID' => (string) $p1, 'sessionDate' => $qD('07-12'), 'sessionTime' => '10:00', 'notes' => 'orig', 'groups' => ['Visitors'], 'counts' => ['7']]);
+    $s = (int) $db->query("SELECT MAX(sessionID) FROM tblAttendanceSessions WHERE serviceTypeID = {$p1}")->fetch_row()[0];
+    $a = $serialiseForm($editPage($s));
+    $b = $serialiseForm($editPage($s));
+    $b['sessionDate'] = $qD('07-13');
+    $b['sessionTime'] = '11:30';
+    $b['eventID'] = (string) $ev;
+    $b['notes'] = 'from B';
+    $b['serviceTypeID'] = (string) $p6;
+    $http('POST', '/attendance/record/save', $b);
+    $a['sessionDate'] = $qD('07-14');
+    $a['sessionTime'] = '12:45';
+    $a['eventID'] = '';
+    $a['notes'] = 'from A';
+    $a['csrf_token'] = $freshToken();
+    $http('POST', '/attendance/record/save', $a);
+    $shown = $serialiseForm($editPage($s));
+    return [
+        'the page shows the stored date' => ($shown['sessionDate'] ?? '') === $qD('07-13'),
+        'the page shows the stored time' => substr((string) ($shown['sessionTime'] ?? ''), 0, 5) === '11:30',
+        'the page shows the stored event' => ($shown['eventID'] ?? '') === (string) $ev,
+        'the page shows the stored notes' => ($shown['notes'] ?? '') === 'from B',
+        'the page shows the stored type' => ($shown['serviceTypeID'] ?? '') === (string) $p6,
+    ];
+};
+
 $qScenarios = [
     'back' => $qScenarioBackAgain, 'refused' => $qScenarioRefusedOnce, 'member' => $qScenarioMember,
     'up' => $qScenarioMoveUp, 'kinds' => $qScenarioKinds, 'api' => $qScenarioApiMove,
     'twotab' => $qScenarioTwoEditors, 'emptied' => $qScenarioEmptied, 'storedtype' => $qScenarioStoredType, 'notice' => $qScenarioNotice,
+    'eventlink' => $qScenarioEventLink, 'noticetrue' => $qScenarioNoticeTrue, 'noversion' => $qScenarioNoVersion, 'fields' => $qScenarioStoredFields,
 ];
 echo "Q. Round 3 findings: a refused form never drops a count, and the answers match D-109\n";
 $qGood = [];
@@ -1319,6 +1464,23 @@ $qPlants = [
         "if (\$old !== null && (\$old['stale'] ?? false) !== true) {", "if (\$old !== null) {", 'storedtype'],
     'Q-P11 the "typed counts not carried over" notice is never shown' => ['_apps/attendance/record.php',
         "<?php if (\$typedForOtherType === true): ?>", "<?php if (false): ?>", 'notice'],
+    'Q-P12 the record\'s own stored event is not added to the list' => ['_apps/attendance/record.php',
+        "if (\$storedEventId > 0) {", "if (false) {", 'eventlink'],
+    'Q-P13 the notice is shown for any other type, typed counts or not' => ['_apps/attendance/record.php',
+        "\$typedForOtherType = false;\nif (\$old !== null && \$refusedAsStale === false && \$editSession !== null) {",
+        "\$typedForOtherType = \$old !== null && \$refusedAsStale === false && \$editSession !== null && (int) \$old['serviceTypeID'] !== (int) \$editSession['serviceTypeID'];\nif (false) {", 'noticetrue'],
+    'Q-P14 a refusal of a post with no version prints today\'s version' => ['_apps/attendance/record.php',
+        "\$shownVersion = (string) (\$old['loadedVersion'] ?? '');", "\$shownVersion = \$pageVersion;", 'noversion'],
+    'Q-P15b the stale page shows the older page\'s sessionDate' => ['_apps/attendance/record.php',
+        "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$editSession['serviceTypeID'], 'sessionDate' => \$old['sessionDate'], 'sessionTime' => \$editSession['sessionTime'], 'eventID' => \$editSession['eventID'], 'notes' => \$editSession['notes']] : (\$editSession ?? []);", 'fields'],
+    'Q-P15c the stale page shows the older page\'s sessionTime' => ['_apps/attendance/record.php',
+        "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$editSession['serviceTypeID'], 'sessionDate' => \$editSession['sessionDate'], 'sessionTime' => \$old['sessionTime'], 'eventID' => \$editSession['eventID'], 'notes' => \$editSession['notes']] : (\$editSession ?? []);", 'fields'],
+    'Q-P15d the stale page shows the older page\'s eventID' => ['_apps/attendance/record.php',
+        "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$editSession['serviceTypeID'], 'sessionDate' => \$editSession['sessionDate'], 'sessionTime' => \$editSession['sessionTime'], 'eventID' => \$old['eventID'], 'notes' => \$editSession['notes']] : (\$editSession ?? []);", 'fields'],
+    'Q-P15e the stale page shows the older page\'s notes' => ['_apps/attendance/record.php',
+        "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$editSession['serviceTypeID'], 'sessionDate' => \$editSession['sessionDate'], 'sessionTime' => \$editSession['sessionTime'], 'eventID' => \$editSession['eventID'], 'notes' => \$old['notes']] : (\$editSession ?? []);", 'fields'],
+    'Q-P15a the stale page shows the older page\'s serviceTypeID' => ['_apps/attendance/record.php',
+        "\$formValues = \$editSession ?? [];", "\$formValues = \$old !== null ? ['serviceTypeID' => \$old['serviceTypeID'], 'sessionDate' => \$editSession['sessionDate'], 'sessionTime' => \$editSession['sessionTime'], 'eventID' => \$editSession['eventID'], 'notes' => \$editSession['notes']] : (\$editSession ?? []);", 'fields'],
 ];
 foreach ($qPlants as $name => [$rel, $find, $replace, $key]) {
     $file = $targetOf($rel);
@@ -1346,7 +1508,17 @@ foreach ($qScenarios as $key => $fn) {
     $qRun++;
     $again[$key] = in_array(false, $fn(), true) === false;
 }
-check('Q restored: every scenario is green again', $again, ['back' => true, 'refused' => true, 'member' => true, 'up' => true, 'kinds' => true, 'api' => true, 'twotab' => true, 'emptied' => true, 'storedtype' => true, 'notice' => true]);
+check('Q restored: every scenario is green again', $again, ['back' => true, 'refused' => true, 'member' => true, 'up' => true, 'kinds' => true, 'api' => true, 'twotab' => true, 'emptied' => true, 'storedtype' => true, 'notice' => true, 'eventlink' => true, 'noticetrue' => true, 'noversion' => true, 'fields' => true]);
+
+// Source-text pins for what one worker cannot reach by timing (two requests never overlap here).
+$recSrc = (string) file_get_contents($repo . $sep . 'web' . $sep . '_apps' . $sep . 'attendance' . $sep . 'record.php');
+$updSrc = (string) file_get_contents($repo . $sep . 'web' . $sep . '_apps' . $sep . 'attendance' . $sep . 'api' . $sep . 'update.php');
+check('Q round 5: the page reads the version before the session row (a save between the two reads is then detected)',
+    strpos($recSrc, 'AttendanceClasses::versionOf(') !== false && strpos($recSrc, 'AttendanceClasses::versionOf(') < strpos($recSrc, 'SELECT s.*'), true);
+check('Q round 5: the API answers 404 when its lock finds no row, and judges the lines again under the lock',
+    str_contains($updSrc, '$lockedRow === null') && str_contains($updSrc, "throw new \\DomainException('Attendance session not found', 404)") && str_contains($updSrc, '$linesNow = AttendanceClasses::existingLines('), true);
+check('Q round 5: the API\'s lock is read after the transaction starts and before any write',
+    strpos($updSrc, 'App::beginTransaction()') < strpos($updSrc, 'FOR UPDATE') && strpos($updSrc, 'FOR UPDATE') < strpos($updSrc, 'UPDATE tblAttendanceSessions SET'), true);
 
 echo "K. Planted faults: each must turn its check red, then be put back byte for byte\n";
 $plants = [

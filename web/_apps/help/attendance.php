@@ -131,7 +131,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         different people, press &ldquo;Record anyway&rdquo;. Editing a record keeps every class and kind of person on it. You
         cannot change a record that holds class counts to a service type those classes do not belong to. If somebody else
         saved the same record after you opened it, your save is refused: the page shows what is saved now (service type, event, date, time, notes
-        and counts), and you enter yours again, so nobody&rsquo;s numbers are replaced without anyone seeing.
+        and counts), and you enter yours again, so nobody&rsquo;s numbers are replaced without anyone seeing. The same message is shown if you press Save twice
+        and the first press had already gone through. A record&rsquo;s linked event always stays in the event list, even when
+        it is far from today, and is kept unless you change it. Programs that send changes without the record&rsquo;s version
+        (older pages, or your own scripts) are not checked for this.
     </p>
 </div>
 

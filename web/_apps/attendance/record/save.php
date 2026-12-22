@@ -291,7 +291,7 @@ if (count($postedLines) === 0) {
     $refuse('At least one headcount group is required.');
 }
 
-$staleWords = 'Somebody else changed this record after you opened it. The page now shows what is saved. '
+$staleWords = 'This record was changed after you opened it (perhaps by somebody else, or by you a moment ago). The page now shows what is saved. '
     . 'It shows the saved service type, event, date, time, notes and counts, so please check them and enter yours again. Nothing was saved.';
 
 // 🔒 Who may change an EXISTING session is decided BEFORE anything about it is read
