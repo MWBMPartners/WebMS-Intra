@@ -360,6 +360,9 @@ register_shutdown_function(static function () use ($db, $people, $tag, $siteId, 
         $db->query("DELETE FROM tblUserSites WHERE userID = {$p['id']}");
         $db->query("DELETE FROM tblUsers WHERE userID = {$p['id']}");
     }
+    // Types made in the OTHER organisation (the same-name check in section C).
+    $db->query("DELETE FROM tblAttendanceServiceTypes WHERE siteID = {$otherSite}");
+    $db->query("DELETE FROM tblEventTypes WHERE siteID = {$otherSite}");
     $db->query("DELETE FROM tblSites WHERE siteID = {$otherSite}");
 });
 
@@ -491,7 +494,13 @@ check('C ...and stays switched off', (int) $db->query("SELECT isActive FROM tblA
 // Types and event types: added once, matched by name or mark, none renamed.
 $db->query("INSERT INTO tblAttendanceServiceTypes (siteID, typeName, typeSlug, isActive) VALUES ({$siteId}, 'Prayer Meeting', 'pm-{$tag}', 0) ON DUPLICATE KEY UPDATE typeName = typeName");
 $fw = $typeCount('tblAttendanceServiceTypes', 'Family Worship');
+// ANOTHER organisation already has types of the same name and mark. They must not
+// count as "already there" for this organisation: with the organisation test taken out
+// of Denominations::existingTypes() this organisation would be offered nothing (22 Dec 2026).
+$db->query("INSERT INTO tblAttendanceServiceTypes (siteID, typeName, typeSlug) VALUES ({$otherSite}, 'Family Worship', 'family-worship')");
+check('C premise: this organisation has no Family Worship yet (the other one has)', $typeCount('tblAttendanceServiceTypes', 'Family Worship'), 0);
 $post(['action' => 'apply', 'offers' => ['attendanceTypes', 'eventTypes', 'worshipDay']]);
+check('C another organisation\'s type of the same name and mark does not stop this one being offered it', $typeCount('tblAttendanceServiceTypes', 'Family Worship'), 1);
 check('C Family Worship and the hand-typed (switched-off) Prayer Meeting each exist once', [$typeCount('tblAttendanceServiceTypes', 'Family Worship'), $typeCount('tblAttendanceServiceTypes', 'Prayer Meeting')], [1, 1]);
 check('C the day of worship is now Saturday', $stored('org.worshipDay', $siteId), '6');
 check('C another organisation got no worship day', $stored('org.worshipDay', $otherSite), null);

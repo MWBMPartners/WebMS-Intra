@@ -166,6 +166,13 @@ if ($action === 'create') {
     if ($slug === '') {
         $slug = 'type';
     }
+    // The mark column holds 100 letters while a name may be 150, and a number
+    // may be added below to keep marks apart: cut the mark short (the name is
+    // kept whole) so a long name saves instead of failing with a server error.
+    $slug = rtrim(substr($slug, 0, 90), '-');
+    if ($slug === '') {
+        $slug = 'type';
+    }
 
     // 🔍 Ensure slug is unique
     $originalSlug = $slug;

@@ -397,7 +397,7 @@ $cv = static fn(string $k, string $fallback = ''): string => $keptForm === 'crea
                             <label for="en<?php echo $tid; ?>" class="form-label">Name</label>
                             <input type="text" name="typeName" id="en<?php echo $tid; ?>" class="form-control" maxlength="150" required
                                    value="<?php echo $h($ev('typeName', (string) $t['typeName'])); ?>">
-                            <div class="form-text">Renaming changes how it is shown everywhere; old records keep their meaning.</div>
+                            <div class="form-text">Renaming changes how it is shown everywhere; old records keep their meaning.<?php if (AttendanceRules::typeNeedsNote((string) $t['typeSlug']) === true): ?> This is the type marked as "Other", so it needs a note on every record even if you rename it.<?php endif; ?></div>
                         </div>
                         <div class="col-12 col-md-4">
                             <label for="ep<?php echo $tid; ?>" class="form-label">Sits under</label>

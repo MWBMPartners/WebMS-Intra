@@ -548,6 +548,25 @@ check('F the suggested types button still works', (function () use ($manage, $ht
 })(), 302);
 $logs = (string) $db->query("SELECT GROUP_CONCAT(activityDescription SEPARATOR '|') FROM tblActivityLogs WHERE userID = {$admin['id']} AND activityType LIKE 'AttendanceType%'")->fetch_row()[0];
 check('F the activity log holds numbers and fixed words only, never a type\'s name', [str_contains($logs, 'Little'), str_contains($logs, 'Church School'), str_contains($logs, 'ID:')], [false, false, true]);
+// A name the page allows (up to 150 letters) must save: the mark derived from it sits in a
+// 100-letter column and used to overflow into a server error (round 2 check, 22 December 2026).
+$longName = 'Long ' . $tag . ' ' . str_repeat('w', 120);
+$r = $manage(['action' => 'create', 'typeName' => $longName]);
+$longRow = $rowOf($longName);
+check('F a 136-letter name saves, whole, with a mark that fits the column', [$r['status'], $longRow !== null, $longRow !== null ? strlen((string) $longRow['typeSlug']) <= 100 : false, $longRow['typeName'] ?? ''], [302, true, true, $longName]);
+$r = $manage(['action' => 'create', 'typeName' => $longName . 'x']);
+$twin = $db->query("SELECT COUNT(*) FROM tblAttendanceServiceTypes WHERE siteID = {$siteId} AND typeName LIKE 'Long {$tag}%'")->fetch_row()[0];
+check('F a second long name that starts the same gets its own mark', [$r['status'], (int) $twin], [302, 2]);
+// The type marked "Other" needs a note even if renamed: the edit form says so.
+$hadOther = (int) $db->query("SELECT COUNT(*) FROM tblAttendanceServiceTypes WHERE siteID = {$siteId} AND typeSlug = 'other'")->fetch_row()[0];
+if ($hadOther === 0) {
+    $db->query("INSERT INTO tblAttendanceServiceTypes (siteID, typeName, typeSlug) VALUES ({$siteId}, 'Midweek Prayer {$tag}', 'other')");
+}
+$p = $page();
+check('F the type marked "Other" says it needs a note even when renamed, and no other type says so', substr_count($p, 'is the type marked as &quot;Other&quot;') + substr_count($p, 'is the type marked as "Other"'), 1);
+if ($hadOther === 0) {
+    $db->query("DELETE FROM tblAttendanceServiceTypes WHERE siteID = {$siteId} AND typeSlug = 'other' AND typeName = 'Midweek Prayer {$tag}'");
+}
 check('F nothing the page did produced a PHP error', (string) @file_get_contents($phpLog), '');
 
 echo "G. Who may use it\n";
