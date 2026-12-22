@@ -393,10 +393,37 @@ final class FeedImporter
             return self::recordFailure($db, $feed, $runStart, $zoneProblem, null, 0, $trigger, $byUserId);
         }
 
+        // 🎉 A public-holiday source has its own short path (D-288): the same
+        //    claim, lock, writer, resolver and history as below, but a list read
+        //    by `HolidaySources`, and a removal rule that only ever touches years
+        //    the source really published. An ordinary calendar never enters it.
+        if (is_string($feed['holidaySource'] ?? null) === true && $feed['holidaySource'] !== '') {
+            return self::afterClaimHoliday($db, $feed, $trigger, $byUserId, $deadline, $runStart);
+        }
+
         // ---------------------------------------------------------------------
         // 2️⃣ Download it
         // ---------------------------------------------------------------------
         $url   = (string) $feed['url'];
+
+        // 🎉 A row that WAS a public-holiday source and has lost its holiday
+        //    columns (an older backup was restored over it) is now an ordinary
+        //    calendar whose address is the built-in JSON list. Reading that as a
+        //    calendar file would fail anyway, but say the true reason and ask for
+        //    nothing from the outside. Its events are kept.
+        if (HolidaySources::isBuiltInAddress($url) === true) {
+            return self::recordFailure(
+                $db,
+                $feed,
+                $runStart,
+                'This calendar was the organisation\'s public holidays, but that choice was lost (an older backup may have been restored). '
+                . 'Switch public holidays on again at Admin, Calendar, Public holidays. Earlier events were kept.',
+                null,
+                0,
+                $trigger,
+                $byUserId
+            );
+        }
         $check = SafeFetch::check($url);
         if ($check['ok'] !== true) {
             $refusal = ($check['message'] !== '') ? $check['message'] : SafeFetch::REFUSED_MESSAGE;
@@ -651,6 +678,246 @@ final class FeedImporter
         $db->commit();
 
         return ['outcome' => $outcome, 'message' => $message, 'newPending' => $resolved['newPending']];
+    }
+
+    // =========================================================================
+    // 🎉 Public holidays (D-288): the importer's holiday path
+    // =========================================================================
+
+    /**
+     * Everything after the claim, for a calendar that is an organisation's
+     * public-holiday source.
+     *
+     * WHAT IS THE SAME AS AN ORDINARY CALENDAR: the claim, the calendar's row
+     * lock, `writeOccurrences()` (so an update keeps its event number and a
+     * hand-made event is never touched, because every statement names
+     * `externalFeedID`), `FeedResolver`, the history row and the failure back-off.
+     *
+     * WHAT IS DIFFERENT, AND WHY:
+     *   * The list is read by `HolidaySources` (a JSON list, a data service or a
+     *     calendar address) and the years kept are last year to two years ahead.
+     *   * NOTHING IS REMOVED FOR BEING OLD: last year's planner keeps its
+     *     holidays, so the ordinary "older than the window" clause does not run
+     *     (`removeMissing()` is not called at all).
+     *   * Removal is `removeUnseenHolidays()`: only years the answer really held
+     *     at least one date for. A year the source dropped, or has not published
+     *     yet, is left alone; an empty, broken or cut answer removes nothing
+     *     (it never gets this far: it is a recorded failure).
+     *   * THE RACE (plan 2.8): the choice is read again under the lock. If an
+     *     administrator changed the place while this answer was downloading, the
+     *     old place's dates are NOT written; the calendar is left due at once.
+     *
+     * @param array<string,mixed> $feed
+     *
+     * @return array{outcome:string, message:string, newPending:int}
+     */
+    private static function afterClaimHoliday(
+        \mysqli $db,
+        array $feed,
+        string $trigger,
+        ?int $byUserId,
+        float $deadline,
+        string $runStart
+    ): array {
+        $feedId = (int) $feed['feedID'];
+        $siteId = (int) $feed['siteID'];
+        $source = (string) $feed['holidaySource'];
+        $country = (string) ($feed['holidayCountry'] ?? '');
+
+        // 🔔 A country that has gained a built-in official source since the
+        //    general list was chosen is NOT switched silently, and the general
+        //    list is not asked again: what is there is kept.
+        if ($source === 'general-list' && HolidaySources::builtInFor($country) !== null) {
+            return self::recordFailure(
+                $db,
+                $feed,
+                $runStart,
+                'An official list is now available for this country. Open Public holidays and confirm it; the dates already held were kept.',
+                null,
+                0,
+                $trigger,
+                $byUserId
+            );
+        }
+
+        $zone       = self::zoneFor($db, $feed);
+        $thisYear   = (int) (new DateTimeImmutable('now', $zone))->format('Y');
+        $firstYear  = $thisYear - 1;
+        $lastYear   = $thisYear + 2;
+
+        $got = HolidaySources::fetchFor($db, $feed, $deadline, $thisYear);
+        $httpStatus = ($got['status'] > 0) ? $got['status'] : null;
+        if ($got['ok'] !== true) {
+            return self::recordFailure($db, $feed, $runStart, $got['message'], $httpStatus, $got['bytes'], $trigger, $byUserId);
+        }
+        $bytes       = $got['bytes'];
+        $contentHash = hash('sha256', $got['body']);
+
+        $read = HolidayCalendar::read($feed, $got['body'], $firstYear, $lastYear);
+        if ($read['complete'] !== true) {
+            return self::recordFailure($db, $feed, $runStart, $read['message'], $httpStatus, $bytes, $trigger, $byUserId);
+        }
+        $occurrences = $read['occurrences'];
+        $yearsHeld   = $read['years'];
+
+        $db->begin_transaction();
+
+        $locked = self::lockFeed($db, $feedId);
+        if ($locked === null) {
+            $db->rollback();
+
+            return self::answer('failed', 'The calendar was switched off or deleted during the refresh.');
+        }
+        if ((int) $locked['isActive'] !== 1) {
+            $db->rollback();
+
+            return self::recordFailure(
+                $db, $feed, $runStart, 'The calendar was switched off or deleted during the refresh.',
+                $httpStatus, $bytes, $trigger, $byUserId
+            );
+        }
+
+        // 🏁 THE RACE: has the choice changed since this refresh read the row?
+        $now = self::lockedHolidayChoice($db, $feedId);
+        $sameChoice = ($now !== null
+            && (string) $now['holidaySource'] === $source
+            && (string) ($now['holidayCountry'] ?? '') === $country
+            && (string) ($now['holidayRegion'] ?? '') === (string) ($feed['holidayRegion'] ?? '')
+            && (string) ($now['holidayMapping'] ?? '') === (string) ($feed['holidayMapping'] ?? '')
+            && (string) $now['url'] === (string) $feed['url']);
+        if ($sameChoice === false) {
+            $release = $db->prepare(
+                'UPDATE tblExternalFeeds SET nextFetchAt = UTC_TIMESTAMP(), refreshLeaseUntil = NULL WHERE feedID = ?'
+            );
+            $release->bind_param('i', $feedId);
+            $release->execute();
+            $release->close();
+            $db->commit();
+
+            return self::answer(
+                'skipped',
+                'The place or source was changed while this check was running, so nothing was written. It will run again shortly.'
+            );
+        }
+
+        $fingerprint  = HolidaySources::fingerprint($feed);
+        $placeChanged = ((string) ($feed['holidayImportedFor'] ?? '') !== '' && (string) $feed['holidayImportedFor'] !== $fingerprint);
+
+        $counts      = self::writeOccurrences($db, $siteId, $feedId, $occurrences, $zone, $runStart);
+        $rowsRemoved = self::removeUnseenHolidays($db, $feedId, $runStart, $yearsHeld, $placeChanged, $thisYear);
+
+        $resolved = FeedResolver::resolveFeed($db, $feedId, new DateTimeImmutable($runStart, new DateTimeZone('UTC')));
+
+        $message = 'Refreshed: ' . count($occurrences) . ' public holidays (' . $counts['added'] . ' added, '
+            . $rowsRemoved . ' removed). The list reaches ' . (string) max($yearsHeld) . '.';
+        self::stampSuccess($db, $feedId, $message, count($occurrences), $contentHash, false);
+
+        $mark = $db->prepare('UPDATE tblExternalFeeds SET holidayImportedFor = ? WHERE feedID = ?');
+        $mark->bind_param('si', $fingerprint, $feedId);
+        $mark->execute();
+        $mark->close();
+
+        self::recordRun($db, [
+            'feedID'           => $feedId,
+            'siteID'           => $siteId,
+            'startedAt'        => $runStart,
+            'outcome'          => 'ok',
+            'httpStatus'       => $httpStatus,
+            'message'          => $message,
+            'bytes'            => $bytes,
+            'eventsSeen'       => count($occurrences),
+            'rowsAdded'        => $counts['added'],
+            'rowsUpdated'      => $counts['updated'],
+            'rowsRemoved'      => $rowsRemoved,
+            'rowsSkipped'      => $counts['skipped'],
+            'awaitingApproval' => $resolved['pendingTotal'],
+            'triggeredBy'      => $trigger,
+            'triggeredByID'    => $byUserId,
+        ]);
+        self::pruneRuns($db, $feedId);
+
+        $db->commit();
+
+        return ['outcome' => 'ok', 'message' => $message, 'newPending' => $resolved['newPending']];
+    }
+
+    /**
+     * The holiday choice as it is NOW, read under the lock this transaction
+     * holds (the row is already locked by `lockFeed()`).
+     *
+     * @return array<string,mixed>|null
+     */
+    private static function lockedHolidayChoice(\mysqli $db, int $feedId): ?array
+    {
+        $stmt = $db->prepare(
+            'SELECT holidaySource, holidayCountry, holidayRegion, holidayMapping, url '
+            . 'FROM tblExternalFeeds WHERE feedID = ? FOR UPDATE'
+        );
+        $stmt->bind_param('i', $feedId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row === null ? null : $row;
+    }
+
+    /**
+     * Mark as removed the holidays the answer did not have — but ONLY in years
+     * the answer really held a date for (#645).
+     *
+     * `$yearsHeld` is the years with at least one date in a complete answer. A
+     * year the source has dropped, or has not published yet, is not in it, so
+     * what is stored for that year stays. `$placeChanged` (the choice differs from
+     * the one the last complete import was made for) widens it: unseen rows from
+     * 1 January THIS year on go too, otherwise the old nation's or list's days
+     * would sit beside the new ones for years the new source has not published.
+     * Earlier years are never touched by a change of place.
+     *
+     * Soft deletion, only this calendar's own events (`externalFeedID`), only
+     * rows this refresh did not stamp (`externalLastSeenAt < runStart`, the rule
+     * `removeMissing()` documents). A hand-made event, another calendar's and
+     * another organisation's carry another `externalFeedID` or none.
+     *
+     * @param list<int> $yearsHeld
+     */
+    private static function removeUnseenHolidays(
+        \mysqli $db,
+        int $feedId,
+        string $runStart,
+        array $yearsHeld,
+        bool $placeChanged,
+        int $thisYear
+    ): int {
+        $ranges = [];
+        foreach ($yearsHeld as $year) {
+            $ranges[] = [sprintf('%04d-01-01 00:00:00', $year), sprintf('%04d-12-31 23:59:59', $year)];
+        }
+        if ($placeChanged === true) {
+            $ranges[] = [sprintf('%04d-01-01 00:00:00', $thisYear), '9999-12-31 23:59:59'];
+        }
+        if ($ranges === []) {
+            return 0;
+        }
+        $clauses = [];
+        $types   = 'is';
+        $params  = [$feedId, $runStart];
+        foreach ($ranges as [$from, $to]) {
+            $clauses[] = '(startDateTime >= ? AND startDateTime <= ?)';
+            $types    .= 'ss';
+            $params[]  = $from;
+            $params[]  = $to;
+        }
+        $stmt = $db->prepare(
+            'UPDATE tblEvents SET isDeleted = 1, deletedAt = NOW() '
+            . 'WHERE externalFeedID = ? AND isDeleted = 0 AND externalUidHash IS NOT NULL '
+            . 'AND (externalLastSeenAt IS NULL OR externalLastSeenAt < ?) AND (' . implode(' OR ', $clauses) . ')'
+        );
+        $stmt->bind_param($types, ...$params);
+        $stmt->execute();
+        $removed = $stmt->affected_rows;
+        $stmt->close();
+
+        return max(0, $removed);
     }
 
     // =========================================================================
@@ -989,9 +1256,15 @@ final class FeedImporter
      */
     private static function feedRow(\mysqli $db, int $feedId): ?array
     {
+        // 🎉 The six public-holiday columns are read only once they exist: files
+        //    reach a server before anybody presses "Run migrations" (#694), and a
+        //    SELECT naming a missing column would stop EVERY calendar refreshing.
+        $holidayColumns = (HolidayCalendar::columnsExist($db) === true)
+            ? ', holidaySource, holidayCountry, holidayRegion, holidayMapping, holidayImportedFor'
+            : '';
         $stmt = $db->prepare(
             'SELECT feedID, siteID, url, fetchEveryMins, timezone, isActive, '
-            . 'consecutiveFailures, lastContentHash, lastCompleteAt '
+            . 'consecutiveFailures, lastContentHash, lastCompleteAt' . $holidayColumns . ' '
             . 'FROM tblExternalFeeds WHERE feedID = ? LIMIT 1'
         );
         $stmt->bind_param('i', $feedId);

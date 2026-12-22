@@ -578,6 +578,10 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         'public_html/assets/js/event-hub-upload.js': 1,
     },
+    'openholidaysapi.org': {
+        '_core/HolidaySources.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
     'what3words.com': {
         '_apps/admin/integrations/what3words/index.php': 1,
         '_core/GeoLocation.php': 1,
@@ -616,6 +620,10 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/LinkedFiles.php': 3,
         '_core/MailerGoogle.php': 1,
         '_core/OutsideServices.php': 2,
+    },
+    'www.gov.uk': {
+        '_core/HolidaySources.php': 1,
+        '_core/OutsideServices.php': 1,
     },
     'www.gravatar.com': {
         '_core/OutsideServices.php': 2,

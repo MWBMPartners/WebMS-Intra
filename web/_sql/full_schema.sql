@@ -7197,9 +7197,20 @@ CREATE TABLE IF NOT EXISTS `tblExternalFeeds` (
     `updatedByID`         INT          DEFAULT NULL COMMENT 'Who last changed this calendar''s settings; emptied, never cascaded, if that account is removed',
     `createdAt`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`           DATETIME     DEFAULT NULL COMMENT 'When the settings were last changed',
+    -- 🎉 Public holidays (migration 513, D-288, D-290): a holiday source is one more
+    -- row of this table, so the importer keeps doing the writing and removing.
+    -- Placed last so a fresh install has the same column order an upgraded
+    -- database has.
+    `holidaySource`       ENUM('uk-official','official-address','data-service','general-list') DEFAULT NULL COMMENT 'NULL = an ordinary calendar; otherwise this row is the organisation''s public-holiday source (D-288)',
+    `holidayCountry`      CHAR(2)      DEFAULT NULL COMMENT 'Public holidays: the country chosen (two capital letters)',
+    `holidayRegion`       VARCHAR(40)  DEFAULT NULL COMMENT 'Public holidays: the nation or region chosen, or empty',
+    `holidayMapping`      TEXT         DEFAULT NULL COMMENT 'Public holidays, described data service only: where in its answer the date and the name are (JSON)',
+    `holidayImportedFor`  CHAR(64)     DEFAULT NULL COMMENT 'Public holidays: fingerprint of source, place and address at the last complete import',
+    `holidaySlot`         TINYINT GENERATED ALWAYS AS (IF(`holidaySource` IS NULL, NULL, 1)) VIRTUAL COMMENT 'Worked out: 1 for a holiday source, empty otherwise; with siteID it keeps ONE holiday source per organisation',
     PRIMARY KEY (`feedID`),
     KEY `idx_feed_site_active` (`siteID`, `isActive`),
     KEY `idx_feed_due` (`isActive`, `nextFetchAt`),
+    UNIQUE KEY `uq_feed_holiday_slot` (`siteID`, `holidaySlot`),
     CONSTRAINT `fk_feed_site`    FOREIGN KEY (`siteID`)     REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
     CONSTRAINT `fk_feed_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
     CONSTRAINT `fk_feed_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
@@ -13794,4 +13805,76 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('512_denomination_help.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 513_public_holidays.sql ──
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidaySource');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidaySource` ENUM(''uk-official'',''official-address'',''data-service'',''general-list'') DEFAULT NULL COMMENT ''NULL = an ordinary calendar; otherwise this row is the organisation''''s public-holiday source (D-288)'' AFTER `updatedAt`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayCountry');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayCountry` CHAR(2) DEFAULT NULL COMMENT ''Public holidays: the country chosen (two capital letters)'' AFTER `holidaySource`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayRegion');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayRegion` VARCHAR(40) DEFAULT NULL COMMENT ''Public holidays: the nation or region chosen, or empty'' AFTER `holidayCountry`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayMapping');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayMapping` TEXT DEFAULT NULL COMMENT ''Public holidays, described data service only: where in its answer the date and the name are (JSON)'' AFTER `holidayRegion`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayImportedFor');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayImportedFor` CHAR(64) DEFAULT NULL COMMENT ''Public holidays: fingerprint of source, place and address at the last complete import'' AFTER `holidayMapping`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidaySlot');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidaySlot` TINYINT GENERATED ALWAYS AS (IF(`holidaySource` IS NULL, NULL, 1)) VIRTUAL COMMENT ''Worked out: 1 for a holiday source, empty otherwise; with siteID it keeps ONE holiday source per organisation'' AFTER `holidayImportedFor`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND INDEX_NAME = 'uq_feed_holiday_slot');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD UNIQUE KEY `uq_feed_holiday_slot` (`siteID`, `holidaySlot`)',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/calendar/holidays',      'admin/calendar/holidays.php',      1),
+    ('admin/calendar/holidays/save', 'admin/calendar/holidays-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('513_public_holidays.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

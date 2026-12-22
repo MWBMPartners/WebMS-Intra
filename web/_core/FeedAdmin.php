@@ -1232,6 +1232,19 @@ final class FeedAdmin
             return ['ok' => false, 'status' => 'not_found', 'message' => self::NOT_FOUND_CALENDAR];
         }
 
+        // 🎉 The organisation's public holidays are changed on their own page,
+        //    which keeps the place, the source and the importer's own record of
+        //    them in step (`HolidayCalendar::change()`). This ordinary form could
+        //    change the address or kind of one, so it REFUSES, saying why, and
+        //    never quietly ignores what was posted.
+        if (HolidayCalendar::isHolidayFeed($db, $feedId) === true) {
+            return [
+                'ok' => false, 'status' => 'refused',
+                'message' => 'This calendar is the organisation\'s public holidays. Change it on the Public holidays page (Admin, Calendar, Public holidays).',
+                'sentBack' => 0, 'refreshNeeded' => false,
+            ];
+        }
+
         $currentList = ($existing['audienceLevel'] === 'groups')
             ? ExternalAudience::current($db, $siteId, $feedId, 'feed', $feedId)
             : [];

@@ -816,6 +816,26 @@ final class OutsideServices
                          . 'against spending limits.',
             'hosts'     => ['www.ecb.europa.eu'],
         ],
+        // 🎉 D-288, D-290: public holidays. A separate entry, not more words in
+        //    `lookupsAboutNobody`, because several sentences of that entry are
+        //    pinned whole by the privacy-page test and this has its own switch.
+        'publicHolidays' => [
+            'name'      => 'Public holidays',
+            'setUp'     => 'organisation',
+            'companies' => 'Where this organisation\'s administrator chose to get its public holidays from: the UK '
+                         . 'government\'s bank holidays list (www.gov.uk), a general list of public holidays kept by '
+                         . 'OpenHolidays (openholidaysapi.org) for the countries it covers, or an official calendar or data service at '
+                         . 'an address the administrator typed in.',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator has switched public holidays on for this organisation: about once '
+                         . 'a day to bring in new years and corrections, when an administrator presses Check now, and '
+                         . 'when they ask to see the dates before switching on.',
+            'sends'     => 'Nothing about you or anybody else. Only the request for the published list, which carries '
+                         . 'this server\'s internet address and the product\'s name. For the general list the request '
+                         . 'also names the country and the years wanted.',
+            'why'       => 'To fill the calendar with the days the nation or country has set as public holidays.',
+            'hosts'     => ['www.gov.uk', 'openholidaysapi.org'],
+        ],
     ];
 
     /**

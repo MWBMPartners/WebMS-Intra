@@ -2647,7 +2647,7 @@ $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
     'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'videoPlaceLink', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
     'organisation' => ['signIn', 'mailercloud', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'googleGroups', 'documentLinks', 'videoUploads', 'transcription', 'translation',
-                       'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody'],
+                       'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody', 'publicHolidays'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
 //    the first version said "from this portal's own server" of sign-in and payments).
@@ -2660,14 +2660,14 @@ $wantFrom = [
     'addressSuggest' => 'server', 'linkedFiles' => 'both', 'directorySync' => 'server', 'googleGroups' => 'server', 'documentLinks' => 'browser', 'chatAlerts' => 'server',
     'signIn' => 'both', 'mailercloud' => 'server', 'email' => 'server', 'textMessages' => 'server', 'payments' => 'both', 'videoMeetings' => 'both',
     'videoUploads' => 'both', 'transcription' => 'server', 'translation' => 'server', 'pushNotifications' => 'both',
-    'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server',
+    'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server', 'publicHolidays' => 'server',
 ];
 // ✋ Who sets each service up, pinned by hand from the level each settings page writes (#808 round 4).
 $wantSetUp = [
     'signIn' => 'installation', 'email' => 'installation', 'textMessages' => 'installation', 'payments' => 'installation',
     'videoMeetings' => 'both', 'videoUploads' => 'installation', 'transcription' => 'installation',
     'translation' => 'installation', 'pushNotifications' => 'installation', 'webhooks' => 'organisation',
-    'offsiteBackup' => 'installation', 'qrTracking' => 'installation', 'lookupsAboutNobody' => 'both',
+    'offsiteBackup' => 'installation', 'qrTracking' => 'installation', 'lookupsAboutNobody' => 'both', 'publicHolidays' => 'organisation',
 ];
 $setUpWords = [
     'installation' => 'Whoever runs this whole installation, for every organisation on it.',
@@ -2706,6 +2706,7 @@ $wantSaid = [
     'offsiteBackup'     => 'A copy of the whole database, which holds everything the portal keeps about you, scrambled first with a key that stays on this portal\'s server. Uploaded files are not sent.',
     'qrTracking'        => 'so the phone of anybody who scans it goes to CueRCode first, which receives its internet address and browser.',
     'lookupsAboutNobody' => 'Nothing about you or anybody else.',
+    'publicHolidays'     => 'Nothing about you or anybody else. Only the request for the published list',
     // ✋ #993: the exchange-rate fetch, pinned WHOLE in each of the four columns it changed.
     'lookupsAboutNobody#rates' => 'For the exchange rates, nothing about anybody: only the request for the published list, which carries this server\'s internet address and the product\'s name.',
     'lookupsAboutNobody#bank'  => 'and the European Central Bank (its daily list of exchange rates).',

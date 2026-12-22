@@ -273,6 +273,9 @@ foreach ([
     'TimeLimit.php',
     // #1045: the range an event may be stored on, asked by the importer.
     'EventDateRange.php',
+    // 🎉 The importer's holiday path asks these (D-288), even for an ordinary calendar.
+    'HolidaySources.php',
+    'HolidayCalendar.php',
     'FeedImporter.php',
 ] as $classFile) {
     require_once $coreDir . $classFile;
@@ -1873,7 +1876,7 @@ function fi_runJob(string $token = 'p6-selftest-token', bool $standInForPass = f
         . "declare(strict_types=1);\n"
         . '$c = ' . var_export($config, true) . ";\n"
         . "foreach (['WindowsTimeZones.php','IcsReader.php','App.php','Settings.php','Site.php','ErrorMonitor.php',"
-        . "'Logger.php','SafeFetch.php','EventVisibility.php','FeedResolver.php','PublicWebsite.php','TimeLimit.php','EventDateRange.php','FeedImporter.php',"
+        . "'Logger.php','SafeFetch.php','EventVisibility.php','FeedResolver.php','PublicWebsite.php','TimeLimit.php','EventDateRange.php','HolidaySources.php','HolidayCalendar.php','FeedImporter.php',"
         // The pass that tells administrators (#514 part 9), and every class it
         // can reach. With no mail route and no push set up, as here, it asks
         // only "can anything be sent?" and stops; the rest are loaded so that
