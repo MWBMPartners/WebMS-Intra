@@ -57,6 +57,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\InstallationSettings;
 use Portal\Core\OffsiteSettings;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -109,6 +110,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['action'] ?? '') =
         $_SESSION['flash_msg']  = 'Off-site backup settings are portal-wide: there is one '
             . 'off-site copy for every organisation on this installation, not only yours. '
             . 'Only a global administrator can change them. Nothing has been changed.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('admin/maintenance/offsite-backup'));
+        exit();
+    }
+    // 🔐 D-289 (check finding 4): where the WHOLE database is sent is a sensitive setting, so it asks for a
+    //    sign-in within the last five minutes, from everybody. After the administrator test above, so a
+    //    refusal here is only ever said to somebody who could have saved.
+    if (SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false) {
+        $_SESSION['flash_msg']  = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been changed.';
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('admin/maintenance/offsite-backup'));
         exit();
@@ -629,6 +639,13 @@ if ($scriptExists === true && $scriptReadsSettings === false):
     </div></div>
 <?php endif; ?>
 
+<?php
+// 🔐 D-289: changing where the copy goes needs a sign-in within the last five minutes (the handler above refuses as well).
+if ($mayChangePortalWideSettings === true && SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false) {
+    $signInAgainWhat = 'change the off-site backup settings';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+}
+?>
 <div class="card mb-3">
     <div class="card-header"><strong>Settings</strong></div>
     <div class="card-body">

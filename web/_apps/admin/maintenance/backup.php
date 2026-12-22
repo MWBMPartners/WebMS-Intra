@@ -294,15 +294,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name   = $posted('name');
         $table  = $posted('table');
 
-        // 🔐 D-289: putting a backup back (the whole database or one table) asks
-        //    for a sign-in within the last five minutes, for everybody. Asked
-        //    before anything is closed or copied, so a refused press changes
-        //    nothing. The proof is not spent here: a whole restore ends every
-        //    session, this one's proof included.
-        if (in_array($action, ['restore_table', 'restore_full'], true) === true
+        // 🔐 D-289: everything on this page that puts data back, throws a copy away or changes how backups
+        //    are made asks for a sign-in within the last five minutes, for everybody: putting a backup back
+        //    (the whole database or one table), deleting a snapshot or a files copy, putting kept rows back
+        //    or throwing them away, and the schedule. Asked before anything is closed, copied or written, so a
+        //    refused press changes nothing. The proof is not spent here: a whole restore ends every session,
+        //    this one's proof included. Left open on purpose: taking a snapshot now and checking one (they
+        //    change nothing that is already there and give nothing out).
+        $needsFreshSignIn = [
+            'restore_table'     => 'Nothing was restored.',
+            'restore_full'      => 'Nothing was restored.',
+            'delete'            => 'Nothing was deleted.',
+            'delete_files_copy' => 'Nothing was deleted.',
+            'put_held_back'     => 'Nothing was put back.',
+            'discard_held'      => 'Nothing was thrown away.',
+            'save_schedule'     => 'Nothing was changed.',
+        ];
+        if (array_key_exists($action, $needsFreshSignIn) === true
             && SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
         ) {
-            $flash     = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing was restored.';
+            $flash     = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' ' . $needsFreshSignIn[$action];
             $flashType = 'danger';
             $action    = '';
         }
@@ -1154,11 +1165,11 @@ $csrf = Auth::csrfToken();
 
 <?php
 // 🔐 D-289: restoring, importing and downloading a backup need a sign-in within
-//    the last five minutes. This draws the notice and greys the restore buttons;
-//    the handlers (here, backup-import, backup-download) refuse on their own.
+//    the last five minutes, and so do deleting a copy, the kept rows and the schedule. This draws the
+//    notice and greys the restore buttons; the handlers (here, backup-import, backup-download) refuse on their own.
 $backupFreshSignIn = SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0));
 if ($backupFreshSignIn === false) {
-    $signInAgainWhat = 'restore, import or download a backup';
+    $signInAgainWhat = 'restore, import, download or delete a backup, put kept rows back, or change the schedule';
     require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
 }
 ?>

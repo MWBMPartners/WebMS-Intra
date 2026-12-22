@@ -583,6 +583,17 @@ if ($mayImport === true && $importFreshSignIn === false) {
             </div>
         </div>
 
+        <?php
+        // 🔐 D-289 (check finding 6): the sign-in is judged when the WHOLE file has arrived, because the server
+        //    cannot look at anything before then. A big upload that takes longer than five minutes is therefore
+        //    refused every time, and only at the end. Said here, before the press, with the way round.
+        ?>
+        <p class="form-text mt-2 mb-0">
+            Your recent sign-in lasts five minutes and is checked when the file has finished arriving. For a big
+            file that will take longer than that, put it in the <code>incoming</code> folder with your hosting
+            company's file manager instead (this page lists what it finds there) and unpack it from that list, which needs only a sign-in
+            when you press the button.
+        </p>
         <button type="submit" class="btn btn-primary mt-3"<?php echo $importFreshSignIn === true ? '' : ' disabled'; ?>>
             <i class="fa-solid fa-upload me-1"></i>Upload and unpack
         </button>

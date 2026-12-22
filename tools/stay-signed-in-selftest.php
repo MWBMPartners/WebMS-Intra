@@ -80,7 +80,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes (the plants included). A different number means a block was skipped or ran twice. */
-const EXPECTED = 215;
+const EXPECTED = 232;
 
 const DORA  = 934001; // a global administrator: presses the Admin buttons
 const ALICE = 934002; // the main person
@@ -1363,6 +1363,26 @@ function sensitiveActions(): array
         'restore one table' => ['mode' => 'flash:Nothing was restored.', 'who' => DORA, 'twin' => true, 'run' => static function (array &$b) use ($tokenFrom): array {
             return req($b, 'POST', '/admin/maintenance/backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'action' => 'restore_table', 'name' => 'not-a-snapshot', 'table' => 'tblNothing']);
         }, 'still' => null],
+        // The other backup actions (D-289: "the backup pages"; check finding 4). Posted with made-up names, so a twin
+        // that passes the fresh-sign-in ask is refused later for its name and never touches a real snapshot.
+        'delete a snapshot' => ['mode' => 'flash:Nothing was deleted.', 'who' => DORA, 'twin' => true, 'run' => static function (array &$b) use ($tokenFrom): array {
+            return req($b, 'POST', '/admin/maintenance/backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'action' => 'delete', 'name' => 'not-a-snapshot']);
+        }, 'still' => null],
+        'delete a files copy' => ['mode' => 'flash:Nothing was deleted.', 'who' => DORA, 'twin' => true, 'run' => static function (array &$b) use ($tokenFrom): array {
+            return req($b, 'POST', '/admin/maintenance/backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'action' => 'delete_files_copy', 'name' => 'not-a-copy']);
+        }, 'still' => null],
+        'put kept rows back' => ['mode' => 'flash:Nothing was put back.', 'who' => DORA, 'twin' => true, 'run' => static function (array &$b) use ($tokenFrom): array {
+            return req($b, 'POST', '/admin/maintenance/backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'action' => 'put_held_back', 'table' => 'tblNothing']);
+        }, 'still' => null],
+        'throw kept rows away' => ['mode' => 'flash:Nothing was thrown away.', 'who' => DORA, 'twin' => true, 'run' => static function (array &$b) use ($tokenFrom): array {
+            return req($b, 'POST', '/admin/maintenance/backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'action' => 'discard_held', 'table' => 'tblNothing']);
+        }, 'still' => null],
+        'change the backup schedule' => ['mode' => 'flash:Nothing was changed.', 'who' => DORA, 'twin' => false, 'run' => static function (array &$b) use ($tokenFrom): array {
+            return req($b, 'POST', '/admin/maintenance/backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'action' => 'save_schedule']);
+        }, 'still' => null],
+        'change the off-site destination' => ['mode' => 'flash:Nothing has been changed.', 'who' => DORA, 'twin' => false, 'run' => static function (array &$b) use ($tokenFrom): array {
+            return req($b, 'POST', '/admin/maintenance/offsite-backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/offsite-backup'), 'action' => 'save', 'destination' => 'rclone', 'rcloneRemote' => 'ssi:fake']);
+        }, 'still' => static fn (): bool => (string) (one("SELECT settingValue AS v FROM tblSettings WHERE settingKey = 'backup.offsite.rcloneRemote' AND siteID IS NULL")['v'] ?? '') !== 'ssi:fake'],
         'download a backup' => ['mode' => 'flash:Nothing was downloaded.', 'who' => DORA, 'twin' => true, 'run' => static function (array &$b) use ($tokenFrom): array {
             return req($b, 'POST', '/admin/maintenance/backup/download', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'name' => 'not-a-snapshot', 'passphrase' => 'x', 'passphraseAgain' => 'x']);
         }, 'still' => null],
