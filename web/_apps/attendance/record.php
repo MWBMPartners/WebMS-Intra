@@ -483,6 +483,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <div class="col-6 col-md-5">
                                 <input type="text" name="groups[]" class="form-control form-control-sm"
                                        placeholder="Group label (e.g. Adults)"
+                                       <?php if ($idx === 0): ?>data-auto-label="<?php echo htmlspecialchars($group, ENT_QUOTES, 'UTF-8'); ?>"<?php endif; ?>
                                        value="<?php echo htmlspecialchars($group, ENT_QUOTES, 'UTF-8'); ?>" required>
                             </div>
                             <div class="col-4 col-md-3">
@@ -506,7 +507,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </noscript>
 
             <!-- 📊 Running total -->
-            <div class="mt-3 p-2 bg-light rounded d-flex justify-content-between align-items-center">
+            <div class="mt-3 p-2 bg-body-secondary text-body rounded d-flex justify-content-between align-items-center">
                 <strong>Total Headcount:</strong>
                 <span class="badge bg-primary fs-5" id="totalHeadcount">0</span>
             </div>
@@ -549,6 +550,32 @@ document.addEventListener('DOMContentLoaded', function () {
         totalDisplay.textContent = total.toLocaleString();
     }
 
+    // 🏷️ The first row's label follows how many rows there are, but only while the
+    // person has not written their own text in it. One row means the number covers
+    // everybody, so it reads "Total"; two or more and it goes back to its own default
+    // ("Adults"). Only a NEW session's first row carries data-auto-label: a label that
+    // was saved, copied from the last session or sent back after a refusal is the
+    // person's own and is never changed. The saved value is whatever the box shows.
+    var ONLY_ROW_LABEL = 'Total';
+    function syncFirstLabel() {
+        var first = countRows.querySelector('input[name="groups[]"][data-auto-label]');
+        if (first === null || first.getAttribute('data-label-touched') === '1') {
+            return;
+        }
+        var rows = countRows.querySelectorAll('.count-row').length;
+        first.value = (rows === 1) ? ONLY_ROW_LABEL : first.getAttribute('data-auto-label');
+    }
+    var autoFirst = countRows.querySelector('input[name="groups[]"][data-auto-label]');
+    if (autoFirst !== null) {
+        // A browser may restore typed text on Back; anything that is not one of our two words is theirs.
+        if (autoFirst.value !== autoFirst.getAttribute('data-auto-label') && autoFirst.value !== ONLY_ROW_LABEL) {
+            autoFirst.setAttribute('data-label-touched', '1');
+        }
+        autoFirst.addEventListener('input', function () {
+            autoFirst.setAttribute('data-label-touched', '1');
+        });
+    }
+
     // ➕ Add new count row
     addBtn.addEventListener('click', function () {
         var row = document.createElement('div');
@@ -573,7 +600,9 @@ document.addEventListener('DOMContentLoaded', function () {
         row.querySelector('.remove-row').addEventListener('click', function () {
             row.remove();
             updateTotal();
+            syncFirstLabel();
         });
+        syncFirstLabel();
     });
 
     // 🗑️ Remove row handlers (initial rows)
@@ -582,6 +611,7 @@ document.addEventListener('DOMContentLoaded', function () {
         removeBtns[i].addEventListener('click', function () {
             this.closest('.count-row').remove();
             updateTotal();
+            syncFirstLabel();
         });
     }
 
@@ -593,6 +623,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // 🔢 Calculate initial total
     updateTotal();
+    syncFirstLabel();
 });
 </script>
 

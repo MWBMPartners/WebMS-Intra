@@ -54,6 +54,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Attendance: when you record a single headcount with no breakdown, the first group is now labelled "Total" instead of "Adults" (it goes back to "Adults" when you add a second group, and never changes a label you typed). The "Total Headcount" bar is also readable in dark mode.
 - Admin, Settings, Member limits has a new setting, "Days a member may stay signed in on one browser". It ships at 0 (off), so nothing changes until an administrator of the whole installation allows some days (up to 30); an organisation can then choose fewer days or switch it off for itself. Nothing on the sign-in page changes yet.
 - Noticeboard: a notice's picture or video is now shown only to people the notice's board is shown to, checked every time it is fetched, and is never kept by browsers or caches. A manager can also switch on a share link for one notice's picture or video (anybody holding the link can see it, and switching it off or removing the notice stops it at once). Any web address copied straight from a members-only board stops working for people outside its audience; the foyer screen and the public website are not affected.
 - The noticeboard no longer translates a notice's or organisation's own words when they happen to match a word the board uses (for example a notice called "Close").
