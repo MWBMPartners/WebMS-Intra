@@ -967,7 +967,13 @@ final class RememberedSignIn
         }
         $dest = $_SERVER['HTTP_SEC_FETCH_DEST'] ?? null;
         if (is_string($dest) === true) {
-            if ($dest !== 'document') {
+            // A page opened while the portal's own service worker is in control reaches the server as
+            // dest `empty` with mode `navigate` (measured in real Chrome): the worker re-fetches it. A script's
+            // fetch()/XHR cannot claim mode `navigate`, so that pair is a page opening too. Everything else
+            // (images, scripts, frames, cors / same-origin / no-cors modes) is refused.
+            $mode = $_SERVER['HTTP_SEC_FETCH_MODE'] ?? null;
+            $isPage = $dest === 'document' || ($dest === 'empty' && $mode === 'navigate');
+            if ($isPage === false) {
                 return false;
             }
         } elseif (isset($_SERVER['HTTP_SEC_FETCH_MODE']) === false) {

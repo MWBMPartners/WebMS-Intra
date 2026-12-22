@@ -108,8 +108,9 @@ Auth::ensureSession();
 //    key), never while the portal is closed for an upgrade or an emergency, and it may redirect to the
 //    same address and exit, so every ordinary gate below then runs for the restored person as for any
 //    other. A fault inside it leaves the visitor signed out; it never shows an error page.
-//    UNVERIFIED here: that a browser opening a page through the installed service worker really sends
-//    `Sec-Fetch-Dest: document` (the rule is the safe one: when in doubt nothing is restored).
+//    MEASURED in real Chrome (section M of tools/stay-signed-in-selftest.php): a page opened through the
+//    installed service worker arrives as `Sec-Fetch-Dest: empty` with `Sec-Fetch-Mode: navigate`, a first
+//    visit as `document`; both count as a page opening, everything else does not.
 if ($mysqli instanceof \mysqli) {
     \Portal\Core\RememberedSignIn::atStartOfRequest($mysqli);
 }

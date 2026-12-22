@@ -80,7 +80,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes (the plants included). A different number means a block was skipped or ran twice. */
-const EXPECTED = 203;
+const EXPECTED = 215;
 
 const DORA  = 934001; // a global administrator: presses the Admin buttons
 const ALICE = 934002; // the main person
@@ -567,7 +567,7 @@ $root = (string) realpath(__DIR__ . '/web/public_html');
 $uri  = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 // A note of what the browser said about each page it opened (section M reads it).
 if (str_starts_with($uri, '/account') === true) {
-    file_put_contents(__DIR__ . '/headers.log', $uri . ' dest=' . ($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '-') . ' cookie=' . (isset($_SERVER['HTTP_COOKIE']) && str_contains((string) $_SERVER['HTTP_COOKIE'], 'portal_ss=') ? 'yes' : 'no') . "\n", FILE_APPEND);
+    file_put_contents(__DIR__ . '/headers.log', $uri . ' dest=' . ($_SERVER['HTTP_SEC_FETCH_DEST'] ?? '-') . ' mode=' . ($_SERVER['HTTP_SEC_FETCH_MODE'] ?? '-') . ' cookie=' . (isset($_SERVER['HTTP_COOKIE']) && str_contains((string) $_SERVER['HTTP_COOKIE'], 'portal_ss=') ? 'yes' : 'no') . "\n", FILE_APPEND);
 }
 // Section M: hand a real browser a cookie value it cannot be given any other way.
 if ($uri === '/__stay_cookie') {
@@ -583,7 +583,7 @@ if (preg_match('#\.(php\d?|phtml|phar)$#i', $uri) === 1 && in_array($uri, ['/ind
 $target = $root . '/index.php';
 $real   = ($uri === '/' || preg_match('#^/assets/?$#', $uri) === 1) ? false : realpath($root . $uri);
 if ($real !== false && str_starts_with($real, $root . DIRECTORY_SEPARATOR) === true && is_file($real) === true) {
-    if (strtolower(pathinfo($real, PATHINFO_EXTENSION)) === 'php') { $target = $real; } else { readfile($real); return true; }
+    if (strtolower(pathinfo($real, PATHINFO_EXTENSION)) === 'php') { $target = $real; } else { $types = ['js' => 'text/javascript', 'css' => 'text/css', 'json' => 'application/json', 'svg' => 'image/svg+xml']; $t = $types[strtolower(pathinfo($real, PATHINFO_EXTENSION))] ?? null; if ($t !== null) { header('Content-Type: ' . $t); } readfile($real); return true; }
 }
 $_SERVER['SCRIPT_NAME']     = substr($target, strlen($root));
 $_SERVER['PHP_SELF']        = $_SERVER['SCRIPT_NAME'];
@@ -1612,6 +1612,24 @@ function secK(): void
     $c = newBrowser();
     $c['c']['portal_ss'] = cookieOf($b);
     ok('K18 twin: an older browser sending no Sec-Fetch headers but accepting HTML restores', wasRestored(req($c, 'GET', '/account', null, ['Sec-Fetch-Dest' => null, 'Sec-Fetch-Mode' => null, 'Sec-Fetch-Site' => null]), '/account'));
+
+    // The service worker's page opening (finding 1 of the independent check): dest `empty` WITH mode `navigate`
+    // is a person opening a page; every other mode with dest `empty`, and a frame even in navigate mode, is not.
+    $b = rememberedBrowser(ALICE);
+    $c = newBrowser();
+    $c['c']['portal_ss'] = cookieOf($b);
+    ok('K19 twin: a page opened through the service worker (Dest: empty, Mode: navigate) restores', wasRestored(req($c, 'GET', '/account', null, ['Sec-Fetch-Dest' => 'empty', 'Sec-Fetch-Mode' => 'navigate']), '/account'));
+    $b = rememberedBrowser(ALICE);
+    $k = cookieOf($b);
+    $n = 19;
+    foreach (['same-origin' => ['empty', 'same-origin'], 'no-cors' => ['empty', 'no-cors'], 'cors' => ['empty', 'cors'], 'no mode at all' => ['empty', null],
+        'a frame in navigate mode' => ['iframe', 'navigate'], 'an object in navigate mode' => ['object', 'navigate'], 'a script in navigate mode' => ['script', 'navigate']] as $label => [$dest, $mode]) {
+        $n++;
+        $c = newBrowser();
+        $c['c']['portal_ss'] = $k;
+        $res = req($c, 'GET', '/account', null, ['Sec-Fetch-Dest' => $dest, 'Sec-Fetch-Mode' => $mode]);
+        ok(sprintf('K%02d Dest: %s, Mode: %s (%s): not restored, the secret not replaced', $n, $dest, $mode ?? '-', $label), wasRestored($res, '/account') === false && rowOfCookie($k) !== null && rowOfCookie($k)['secretHash'] === secretHashOf($k), (string) $res['status']);
+    }
 }
 
 // =============================================================================
@@ -1699,8 +1717,48 @@ if ($chrome === '' || is_file($chrome) === false) {
     $run('http://127.0.0.1:' . $port . '/__stay_cookie?v=' . $cookie);
     $dom = $run('http://127.0.0.1:' . $port . '/account');
     $log = (string) @file_get_contents($child . $sep . 'headers.log');
-    ok('M01 a real browser, opening a page as a normal navigation, sends Sec-Fetch-Dest: document and the cookie', str_contains($log, '/account dest=document cookie=yes') === true, trim($log));
+    ok('M01 a real browser, opening a page as a normal navigation, sends Sec-Fetch-Dest: document and the cookie', str_contains($log, '/account dest=document mode=navigate cookie=yes') === true, trim($log));
     ok('M02 ... and the restore works there: it lands on the account page signed in, not the sign-in form', $dom !== '' && str_contains($dom, 'name="username"') === false && str_contains($dom, 'Browsers that stay signed in') === true, 'DOM length ' . strlen($dom));
+
+    // M03-M06 (check finding 1): once the portal's own service worker is installed it re-fetches every page,
+    // and real Chrome then sends Sec-Fetch-Dest: empty with Sec-Fetch-Mode: navigate. Every live site (a worker
+    // needs HTTPS or localhost) is in that state from the second page on. The first run above is a brand-new
+    // profile, which is why M01/M02 could never see it. Here the SAME profile comes back, the session cookie
+    // is gone (a closed browser), the worker is in control, and the kept cookie must still restore.
+    // Fresh kept browser for Bob, used by ONE long-lived browser process (cookies in memory) that installs the worker.
+    $b3      = rememberedBrowser(BOB);
+    $cookie3 = cookieOf($b3);
+    $rowId   = (int) (rowOfCookie($cookie3)['rememberedID'] ?? 0);
+    $flag    = $child . $sep . 'age.flag';
+    @unlink($flag);
+    @unlink($child . $sep . 'headers.log');
+    $driverArgs = ['node', __DIR__ . $sep . 'stay-signed-in-browser-driver.mjs', 'http://127.0.0.1:' . $port, $cookie3, $flag, $chrome];
+    $dp = proc_open($driverArgs, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $dpipes);
+    $result = [];
+    $log3   = '';
+    if (is_resource($dp) === true) {
+        $until = microtime(true) + 120;
+        while (microtime(true) < $until && ($line = fgets($dpipes[1])) !== false) {
+            if (trim($line) === 'AGE_NOW') {
+                // The restore happened and the worker is in control; now make the row ten days old.
+                $log3 = (string) @file_get_contents($child . $sep . 'headers.log');
+                @unlink($child . $sep . 'headers.log');
+                ageRow($rowId, 'lastUsedAtUtc', 10 * 86400);
+                file_put_contents($flag, '1');
+            } elseif (str_starts_with($line, 'RESULT ') === true) {
+                $result = (array) json_decode(substr($line, 7), true);
+                break;
+            }
+        }
+        proc_terminate($dp);
+        proc_close($dp);
+    }
+    $last = (string) @file_get_contents($child . $sep . 'headers.log');
+    $idle = (int) (one('SELECT TIMESTAMPDIFF(SECOND, `lastUsedAtUtc`, UTC_TIMESTAMP()) AS `v` FROM `tblRememberedSignIn` WHERE `rememberedID` = ?', 'i', [$rowId])['v'] ?? 999999);
+    ok('M03 the portal\'s own service worker was installed and was controlling the page', ($result['controlled'] ?? false) === true, json_encode($result));
+    ok('M04 with the worker in control, a page opening reaches the server as Sec-Fetch-Dest: empty, Mode: navigate, with the kept cookie', str_contains($last, 'dest=empty mode=navigate cookie=yes') === true, trim($last));
+    ok('M05 ... and the kept sign-in still restores: the account page, signed in, no sign-in form', ($result['usernameBox'] ?? true) === false && ($result['text'] ?? false) === true, json_encode($result));
+    ok('M06 ... and the rolling date moved (the row was last used ten days ago; it was used just now)', $idle < 600, 'idle seconds: ' . $idle);
 }
 
 // =============================================================================
