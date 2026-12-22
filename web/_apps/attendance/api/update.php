@@ -258,8 +258,23 @@ try {
     }
     $lockStmt->bind_param('ii', $sessionId, $siteId);
     $lockStmt->execute();
-    $lockStmt->get_result()->fetch_assoc();
+    $lockedRow = $lockStmt->get_result()->fetch_assoc();
     $lockStmt->close();
+    // 🔒 A session deleted between the first read and this lock is NOT written to:
+    //    the lock finds no row, and that is a 404, exactly as if it had never been there.
+    if ($lockedRow === null) {
+        throw new \DomainException('Attendance session not found', 404);
+    }
+    // 🔒 What the request was judged against (the record's lines) was read before the
+    //    lock; read it again now it is held, and refuse if it moved, rather than write
+    //    a replacement built on lines somebody else has just changed.
+    $linesNow = AttendanceClasses::existingLines($db, $siteId, $sessionId);
+    if ($linesNow === null) {
+        throw new \DomainException('Attendance session not found', 404);
+    }
+    if (json_encode($linesNow) !== json_encode($existingLines)) {
+        throw new \DomainException('This session was changed by somebody else while your request was being checked. Nothing was saved; please read it again and resend.', 409);
+    }
 
     if (count($set) > 0) {
         $set[]    = 'updatedByID = ?';
@@ -317,6 +332,9 @@ try {
     }
 
     App::commit();
+} catch (\DomainException $ex) {
+    App::rollback();
+    ApiResponse::error($ex->getMessage(), $ex->getCode());
 } catch (\Throwable $ex) {
     App::rollback();
     Logger::errorPlatform('MySQL', 'Error', 'API_ATT_UPDATE_FAIL', $ex->getMessage(), '');
