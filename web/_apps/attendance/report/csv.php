@@ -72,7 +72,7 @@ if ($comparison !== null) {
 }
 
 $rows = [];
-foreach ($main['tree'] as $r) {
+foreach (AttendanceReport::treeWithEarlier($main, $report['compare'] ?? null) as $r) {
     $row = [
         'Level'       => (int) $r['level'] + 1,
         'Full path'   => (string) $r['path'] . ($r['kind'] === 'direct' ? ' (not by class)' : ''),

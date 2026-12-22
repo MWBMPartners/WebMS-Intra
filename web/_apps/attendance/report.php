@@ -206,7 +206,7 @@ $shortcuts = [
 // "As on screen" only where an administrator switched it on). Others are hidden.
 $pdfFormats = [];
 foreach (AttendanceReportFormats::listFor($mysqli, Site::id()) as $f) {
-    if ($f['readable'] === true && $f['isActive'] === true) {
+    if ($f['readable'] === true && $f['isActive'] === true && ($f['needsClasses'] === false || $hasClasses === true)) {
         $pdfFormats[] = ['key' => (string) $f['key'], 'name' => (string) $f['name']];
     }
 }
@@ -263,6 +263,14 @@ $topRows = [];
 foreach ($main['tree'] as $r) {
     if ($r['kind'] === 'type' && $r['level'] === 0) {
         $topRows[] = $r;
+    }
+}
+// Every type of EITHER period when comparing, so a type that stopped is still listed.
+$treeShown = AttendanceReport::treeWithEarlier($main, $report['compare'] ?? null);
+$topShown  = [];
+foreach ($treeShown as $r) {
+    if ($r['kind'] === 'type' && $r['level'] === 0) {
+        $topShown[] = $r;
     }
 }
 $partsShown = [];
@@ -668,7 +676,7 @@ $nonce = App::cspNonce();
                     <div class="col-md-3 text-center">Records</div>
                     <div class="col-md-4 text-center">Headcount<?php echo $comparing === true ? ' (earlier, change)' : ''; ?></div>
                 </div>
-                <?php foreach ($topRows as $r): ?>
+                <?php foreach ($topShown as $r): ?>
                     <?php
                     $cmpRow = null;
                     if ($comparing === true) {
@@ -757,7 +765,7 @@ $nonce = App::cspNonce();
 </div>
 
 <!-- 🌳 By Service Type, as a tree with subtotals -->
-<?php if (count($main['tree']) > 0): ?>
+<?php if (count($treeShown) > 0): ?>
 <div class="card mb-4" data-testid="report-tree">
     <div class="card-header">
         <h2 class="h5 mb-0">By Service Type — <?php echo $e($rangeWords($c['from'], $c['to'])); ?></h2>
@@ -772,7 +780,7 @@ $nonce = App::cspNonce();
                 <div class="col-md-2 text-center">Avg / record</div>
                 <div class="col-md-2 text-center">Avg / date</div>
             </div>
-            <?php foreach ($main['tree'] as $r): ?>
+            <?php foreach ($treeShown as $r): ?>
                 <?php
                 $cmpRow = null;
                 if ($comparing === true && $r['kind'] === 'type') {

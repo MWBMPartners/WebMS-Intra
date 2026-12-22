@@ -861,6 +861,65 @@ final class AttendanceReport
         return null;
     }
 
+    /**
+     * The main period's tree of service types with every type that ONLY the
+     * earlier period had added in, so a service that stopped is not left out
+     * when two periods are compared (the page tables and the spreadsheet use
+     * this). An added row is in its place under its parent, carries no figures
+     * for the main period (all 0) and has `earlierOnly` = true; the earlier
+     * figures are read, as for every other row, from `comparison['tree']`.
+     * With no second period the main tree comes back as it is.
+     *
+     * @param array<string, mixed>      $main    `figures()['main']`
+     * @param array<string, mixed>|null $compare `figures()['compare']` (the second period, in tree order)
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function treeWithEarlier(array $main, ?array $compare): array
+    {
+        $rows = $main['tree'];
+        if ($compare === null) {
+            return $rows;
+        }
+        $have = [];
+        foreach ($rows as $r) {
+            if ($r['kind'] === 'type') {
+                $have[(int) $r['nodeID']] = true;
+            }
+        }
+        $ancestor = [];   // level => nodeID of the nearest row above at that level
+        foreach ($compare['tree'] as $r) {
+            if ($r['kind'] !== 'type') {
+                continue;
+            }
+            $level = (int) $r['level'];
+            $id    = (int) $r['nodeID'];
+            $ancestor[$level] = $id;
+            if (isset($have[$id]) === true) {
+                continue;
+            }
+            $have[$id] = true;
+            $zero = self::fig([], [], 0);
+            $new  = ['earlierOnly' => true, 'total' => $zero, 'direct' => $zero] + $r;
+            $parent = $level > 0 ? ($ancestor[$level - 1] ?? null) : null;
+            $at = count($rows);
+            if ($parent !== null) {
+                foreach ($rows as $i => $row) {
+                    if ($row['kind'] === 'type' && (int) $row['nodeID'] === $parent) {
+                        $at = $i + 1;
+                        while ($at < count($rows) && (int) $rows[$at]['level'] > (int) $row['level']) {
+                            $at++;
+                        }
+                        break;
+                    }
+                }
+            }
+            array_splice($rows, $at, 0, [$new]);
+        }
+
+        return $rows;
+    }
+
     // ── ⚖️ comparing two periods ─────────────────────────────────────────────
 
     /**
