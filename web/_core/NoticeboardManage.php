@@ -609,6 +609,8 @@ final class NoticeboardManage
             $bw  = NoticeboardBoards::boardWhere('', $board);
             $del = $db->prepare(
                 'UPDATE `tblNoticeboardPosters` SET `isDeleted` = 1, `showOnWebsite` = 0, `deletedAt` = UTC_TIMESTAMP(), '
+                // 🔗 D-285: removing a notice switches its picture share link off; putting it back does not switch it on again.
+                . (NoticeboardMedia::hasShareColumn($db) === true ? '`mediaShareToken` = NULL, ' : '')
                 . '`revision` = `revision` + 1, `updatedByID` = ? WHERE `posterID` = ? AND `siteID` = ?' . $bw['sql'] . ' AND `isDeleted` = 0 AND `revision` = ?'
             );
             $del->bind_param('iii' . $bw['types'] . 'i', $userId, $posterId, $siteId, ...[...$bw['params'], $revision]);
@@ -624,6 +626,58 @@ final class NoticeboardManage
             Logger::activity('NoticeboardNoticeRemoved', 'Notice #' . $posterId . ' removed from board #' . $boardId . '.', $userId);
             NoticeboardMedia::cleanupOrphans($siteId);
         }
+        return $out;
+    }
+
+    /**
+     * 🔗 Switch the share link for one notice's picture or video on or off (D-285). Anybody holding the link can
+     * see THAT notice's own picture or video, even outside the board's audience. Done inside the board's lock
+     * with the right to edit notices asked again (#647). Switching on always mints a NEW token, so a link given
+     * out before and switched off since stays dead. Offered only for an image or video notice whose file is one
+     * of this portal's own uploads. Nothing here changes the notice's version: the link is not part of its words.
+     *
+     * @return array{ok:bool, message:string, status:int, data?:mixed}
+     */
+    public static function setMediaShare(\mysqli $db, int $userId, int $siteId, int $boardId, int $posterId, bool $on): array
+    {
+        if (NoticeboardMedia::hasShareColumn($db) === false) {
+            return ['ok' => false, 'message' => 'Share links are available after the database upgrade has been run.', 'status' => 422];
+        }
+        $out = self::inBoard($db, $userId, $siteId, $boardId, 'notices', function (array $board) use ($db, $siteId, $posterId, $on): array {
+            $bw  = NoticeboardBoards::boardWhere('', $board);
+            $sel = $db->prepare(
+                'SELECT `mediaType`, `mediaUrl` FROM `tblNoticeboardPosters` WHERE `posterID` = ? AND `siteID` = ? AND `isDeleted` = 0'
+                . $bw['sql'] . ' FOR UPDATE'
+            );
+            $sel->bind_param('ii' . $bw['types'], $posterId, $siteId, ...$bw['params']);
+            $sel->execute();
+            $row = $sel->get_result()->fetch_assoc();
+            $sel->close();
+            if ($row === null) {
+                return ['ok' => false, 'message' => 'That notice is not on this board.'];
+            }
+            $token = null;
+            if ($on === true) {
+                if (in_array((string) $row['mediaType'], ['image', 'video'], true) === false
+                    || NoticeboardMedia::extractStoredName((string) $row['mediaUrl']) === null) {
+                    return ['ok' => false, 'message' => 'Only a notice with a picture or video uploaded to this portal can have a share link.'];
+                }
+                $token = NoticeboardMedia::newShareToken();
+            }
+            $upd = $db->prepare(
+                'UPDATE `tblNoticeboardPosters` SET `mediaShareToken` = ? WHERE `posterID` = ? AND `siteID` = ?' . $bw['sql'] . ' AND `isDeleted` = 0'
+            );
+            $upd->bind_param('sii' . $bw['types'], $token, $posterId, $siteId, ...$bw['params']);
+            $upd->execute();
+            $upd->close();
+
+            return ['ok' => true, 'message' => $on === true ? 'The share link is on.' : 'The share link is off.', 'data' => $token];
+        });
+        if ($out['ok'] === true) {
+            // 📝 Numbers only (D-138): never the token or the file name.
+            Logger::activity('NoticeboardNoticeChanged', 'Notice #' . $posterId . ' on board #' . $boardId . ': picture share link switched ' . ($on === true ? 'on' : 'off') . '.', $userId);
+        }
+
         return $out;
     }
 

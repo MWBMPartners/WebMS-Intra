@@ -7851,7 +7851,9 @@ CREATE TABLE IF NOT EXISTS `tblNoticeboardPosters` (
     `alertedAt` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when the alert sweep first saw this notice live. Set for every notice, opted-in members or not (#1257, D-275).',
     `pushedAt` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when the push messages for this notice were sent. NULL = still to send (a push is held overnight) (#1257, D-275).',
     `eventSyncedAtUtc` DATETIME DEFAULT NULL COMMENT 'A MOMENT IN UTC (UTC_TIMESTAMP()): when a notice built from an event was last brought in step with it (by the event being saved or by the sweep). NULL = never. The sweep takes the least recently looked-at first (#1257, PE).',
+    `mediaShareToken` CHAR(48) DEFAULT NULL COMMENT 'A secret link that lets anybody who holds it see THIS notice''s own picture or video, even if they are not in the board''s audience (D-285). NULL = no share link. Stored in plain text on purpose so a manager can copy the same link again. Cleared when the notice is removed.',
     PRIMARY KEY (`posterID`),
+    UNIQUE KEY `uq_poster_mediashare` (`mediaShareToken`),
     KEY `idx_poster_site` (`siteID`, `isDeleted`),
     KEY `idx_poster_date` (`siteID`, `isDeleted`, `eventDate`),
     KEY `idx_poster_event` (`eventID`),
@@ -13636,4 +13638,8 @@ INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue
 ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('504_noticeboard_counts.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 505_noticeboard_media_share.sql ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('505_noticeboard_media_share.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
