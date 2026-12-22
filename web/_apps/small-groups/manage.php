@@ -31,6 +31,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
 use Portal\Core\Countries;
+use Portal\Core\Denominations;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\SmallGroups;
@@ -107,6 +108,12 @@ $placeNotAHome = $editGroup !== null && (int) ($editGroup['notAHome'] ?? 0) === 
 $groupMembersForHost = $editGroup !== null ? SmallGroups::membersOf($siteId, $groupId, 'active') : [];
 
 
+// ⛪ A template offered by the organisation's denomination (D-294): a link, never
+//    applied by itself. Pressing it (?template=1) fills the type and description
+//    boxes of this NEW form; nothing is saved until the person saves the form.
+$groupTemplate = $isCreate === true ? Denominations::groupTemplate($mysqli, $siteId) : null;
+$useTemplate   = $groupTemplate !== null && (string) ($_GET['template'] ?? '') === '1';
+
 $pageTitle   = $isCreate === true ? 'New Group' : 'Edit Group';
 $pageSection = 'small-groups';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Small Groups' => Site::url('small-groups'), $pageTitle => ''];
@@ -124,6 +131,12 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
     <a href="<?php echo htmlspecialchars(Site::url('small-groups'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Back</a>
 </div>
 
+<?php if ($groupTemplate !== null && $useTemplate === false): ?>
+    <p class="small" data-group-template-offer>
+        <a href="<?php echo $esc(Site::url('small-groups/manage') . '?template=1'); ?>"><i class="fa-solid fa-wand-magic-sparkles me-1"></i><?php echo $esc($groupTemplate['label']); ?></a>
+        <span class="text-muted">(fills in two boxes; nothing is saved until you save the group)</span>
+    </p>
+<?php endif; ?>
 <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/save'), ENT_QUOTES, 'UTF-8'); ?>">
 <p class="small text-muted mb-3"><span class="text-danger" aria-hidden="true">*</span> means the box must be filled in.</p>
 
@@ -143,7 +156,7 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
                 </div>
                 <div class="col-12 col-md-3">
                     <label for="groupType" class="form-label">Type</label>
-                    <input type="text" name="groupType" id="groupType" class="form-control" maxlength="50" list="groupTypeOptions" value="<?php echo $val('groupType', 'small-group'); ?>">
+                    <input type="text" name="groupType" id="groupType" class="form-control" maxlength="50" list="groupTypeOptions" value="<?php echo $useTemplate === true ? $esc($groupTemplate['groupType']) : $val('groupType', 'small-group'); ?>">
                     <datalist id="groupTypeOptions">
                         <option value="sabbath-school">
                         <option value="small-group">
@@ -158,7 +171,7 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
                 </div>
                 <div class="col-12">
                     <label for="description" class="form-label">Description <small class="text-muted">(optional)</small></label>
-                    <textarea name="description" id="description" class="form-control" rows="2" maxlength="1000"><?php echo $val('description'); ?></textarea>
+                    <textarea name="description" id="description" class="form-control" rows="2" maxlength="1000"><?php echo $useTemplate === true ? $esc($groupTemplate['description']) : $val('description'); ?></textarea>
                 </div>
                 <div class="col-12 col-md-6">
                     <label for="resourcesURL" class="form-label">Lesson / study resources link <small class="text-muted">(optional)</small></label>

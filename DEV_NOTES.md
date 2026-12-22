@@ -26082,3 +26082,15 @@ Never write a second rule in a page.
 It does not copy the script into a fixture (the older label test does): a copy cannot notice that the real markup changed.
 
 **What was not run:** the five-engine migration harness (MariaDB 10.11 only); B-1..B-5 notes are in `.claude-work/notes-den-b*.md`.
+
+
+## Denominations and the places that listen (D-294, D-295; packages A-1 to A-3)
+
+`Denominations` is the ONE place the choice (`org.denomination`, the organisation's own row, never installation-wide), the day of worship (`org.worshipDay`) and every offer are read and applied. Pages never read the settings themselves: they ask `chosen()`, `worshipDay()`, `offersAttendanceClasses()`, `groupTemplate()` or `preview()`/`applyOffer()`.
+
+- **Nothing changes for an organisation that chose nothing.** `service-plans/new.php` falls back to "next Saturday" and "Standard Sabbath service" when `worshipDay()` is null. That is the old page, kept on purpose; the neutral wording appears only once a day is set. Do not turn a missing choice into Sunday (planted in the test).
+- **A day outside 1 to 7 reads as none.** The template's stored value (`sabbath-service`) never changes with its label.
+- **The attendance offer is a preview drawn from the same rule as the save** (`preview()` → `AttendanceClasses::compareDefaults()`); the save asks `offersAttendanceClasses()` again and then `applyOffer()`. Two layers refuse a non-Adventist: the page-and-save test, and `offersFor()` returning no `attendanceClasses` offer. Removing only the first is invisible, because the second still refuses; the test plants the page's use of the wrong choice instead.
+- **A template is a link, not a default.** `?template=1` fills two boxes of the NEW group form and is ignored when editing, for a non-church and for a denomination with no template. A visible default would change what an Adventist church's form says without being asked.
+- **Test traps:** the small-group type box's `datalist` already contains `<option value="sabbath-school">`, so match `list="groupTypeOptions" value="..."`, not a bare value. Service plans and small groups ship switched OFF (`service_plans.enabled`, `small-groups.enabled`): a test must switch them on or every check measures the refusal page. `tblSmallGroups.groupSlug` has no default.
+- Tests: `tools/denominations-selftest.php` (the page and its offers) and `tools/denominations-offers-selftest.php` (the places that listen). Not built: the planner's "connection" offers and A-4, the Catholic calendar.

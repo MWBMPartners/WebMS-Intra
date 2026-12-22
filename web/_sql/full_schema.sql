@@ -13787,3 +13787,11 @@ ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('511_denomination_page.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 512_denomination_help.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/denomination', 'help/denomination.php', 0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('512_denomination_help.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

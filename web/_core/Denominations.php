@@ -163,6 +163,37 @@ final class Denominations
         return (int) $value;
     }
 
+    /**
+     * The small-group form template this organisation's denomination offers, or
+     * null (no choice, not a church, or a denomination with none). Only ever a
+     * link the person presses: it fills two boxes of the NEW group form and
+     * writes nothing (D-294).
+     *
+     * @return array{label: string, groupType: string, description: string}|null
+     */
+    public static function groupTemplate(\mysqli $db, int $siteId): ?array
+    {
+        if (self::isChurchOrganisation() === false) {
+            return null;
+        }
+        $t = self::all()[self::chosen($db, $siteId)]['groupTemplate'] ?? null;
+        if (is_array($t) === false) {
+            return null;
+        }
+
+        return ['label' => (string) $t['label'], 'groupType' => (string) $t['groupType'], 'description' => (string) $t['description']];
+    }
+
+    /**
+     * Does this church-type organisation's choice make the Adventist classes
+     * offer apply on the Attendance types page? The ONE test for page and save.
+     */
+    public static function offersAttendanceClasses(\mysqli $db, int $siteId): bool
+    {
+        return self::isChurchOrganisation() === true
+            && array_key_exists('attendanceClasses', self::offersFor(self::chosen($db, $siteId)));
+    }
+
     // ── ✍️ writing ──────────────────────────────────────────────────────────
 
     /**

@@ -22,6 +22,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
+use Portal\Core\Denominations;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -444,6 +445,29 @@ if ($action === 'add-suggested') {
     $_SESSION['flash_type'] = 'success';
     header('Location: ' . Site::url('attendance/manage'));
     exit();
+}
+
+// -----------------------------------------------------------------------------
+// 🎁 Add the missing Sabbath School classes (D-294, D-295). Allowed only where the page offers it
+//    (a church-type organisation whose own choice offers them), through the ONE implementation
+//    (Denominations::applyOffer → AttendanceClasses::addDefaults): adds only what is missing, never
+//    renames, moves or switches on, and a second press adds nothing.
+// -----------------------------------------------------------------------------
+if ($action === 'add-classes') {
+    if (Denominations::offersAttendanceClasses($mysqli, $siteId) === false) {
+        $backToManage('That is not offered for your organisation, so nothing was added.', 'warning');
+    }
+    try {
+        $r = Denominations::applyOffer($mysqli, $siteId, Denominations::chosen($mysqli, $siteId), 'attendanceClasses');
+    } catch (\Throwable $e) {
+        $backToManage('The classes could not be added, and nothing was changed.', 'danger');
+    }
+    $n = count($r['added']);
+    if ($n > 0) {
+        Logger::activity('AttendanceTypeCreated', 'Added ' . $n . ' Sabbath School class type(s) from the denomination offer', $userId);
+        $backToManage($n === 1 ? 'One class was added.' : $n . ' classes were added.', 'success');
+    }
+    $backToManage('You already have all of these, so nothing was added.', 'success');
 }
 
 // 🚫 Unknown action

@@ -50,6 +50,12 @@ return [
         'status'     => 'now',
         'worshipDay' => 6,
         'about'      => 'Saturday (the Sabbath) as the day of worship, with Sabbath School and the usual Adventist meetings.',
+        // A start for the New Group form (small-groups/manage): a link the person must press (D-294).
+        'groupTemplate' => [
+            'label'       => 'Start from the Sabbath School class template',
+            'groupType'   => 'sabbath-school',
+            'description' => 'A Sabbath School class. Add the age group and the lesson it studies.',
+        ],
         'offers'     => [
             'worshipDay' => [
                 'label' => 'Use Saturday as our day of worship',
@@ -82,6 +88,11 @@ return [
         'status'     => 'now',
         'worshipDay' => 7,
         'about'      => 'Sunday as the day of worship, with Mass (including the Saturday evening Vigil Mass).',
+        'groupTemplate' => [
+            'label'       => 'Start from the sacramental preparation group template',
+            'groupType'   => 'other',
+            'description' => 'A sacramental preparation group. Add the sacrament and the dates of its sessions.',
+        ],
         'offers'     => [
             'worshipDay' => [
                 'label' => 'Use Sunday as our day of worship',

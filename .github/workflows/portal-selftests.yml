@@ -2429,6 +2429,17 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_denominations < web/_sql/full_schema.sql > /dev/null
           php tools/denominations-selftest.php
 
+      - name: "The places that listen to the denomination choice (D-294, D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_denoffers
+          SELFTEST_WEB_PORT: '9202'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_denoffers"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_denoffers < web/_sql/full_schema.sql > /dev/null
+          php tools/denominations-offers-selftest.php
+
       - name: "A returned member is never erased; offboarding ends sessions (#1152, #1155)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:

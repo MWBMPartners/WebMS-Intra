@@ -120,6 +120,7 @@ $helpGroups = [
     'For administrators' => [
         ['admin-first-steps', 'Admin First Steps', 'fa-screwdriver-wrench', 'danger', 'For a brand-new portal: the order to set things up in.', []],
         ['admin-people-and-roles', 'People, Roles and Access', 'fa-users-gear', 'danger', 'Adding people, inviting them, choosing roles and who can open what, merging duplicates, and leavers.', []],
+        ['denomination', 'Choosing Your Denomination', 'fa-church', 'danger', 'Telling the portal what kind of church you are, what it can then offer to set up, and where the choice is used.', []],
         ['admin-settings', 'How Settings Works', 'fa-sliders', 'danger', 'Finding and changing settings, locked items, handing a page to somebody else, and Advanced.', []],
         ['admin-apps', 'Apps and Organisations', 'fa-cubes', 'danger', 'Switching parts of the portal on and off, and running more than one organisation.', []],
         ['admin-branding', 'Branding and Logos', 'fa-palette', 'danger', 'Your name, colour and logos, including dark-mode and moving logos.', []],

@@ -821,6 +821,7 @@ Service-type-aware headcount tracker.
   API takes `classTypeID`, `who` and `replaceClassLines`. The list's Service Type filter walks the tree. Help:
   `/help/attendance`. Real-browser test of the form: `tools/attendance-record-browser-selftest.php`.
 
+- **Denomination (D-294, D-295).** Admin, Settings, Denomination: an organisation of a church portal chooses Not specified, Seventh-day Adventist, Roman Catholic or Another church; each offer has its own tick box, previews, adds only what is missing. Three places listen: the Attendance Manage Types page (add missing Sabbath School classes), Service plans New (starting day and words follow a day of worship; unchanged when none is set) and Small groups New group (a template link). Help: `help/denomination`.
 - **Attendance reports (D-296, D-297).** Any dates, grouped by month, week or service type, broken down by
   class or age group, with a second period to compare; hoverable charts you can switch between (bar, line,
   area, stacked, pie, doughnut); service types as a tree with subtotals and short codes; a spreadsheet of

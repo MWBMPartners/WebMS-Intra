@@ -3,6 +3,14 @@
 
 ## [Unreleased] (alpha)
 
+### Denomination: places that listen, tests and words (22 December 2026; D-294, D-295; packages A-2, A-3)
+
+- **Attendance, Manage Types** shows, for a church that chose Seventh-day Adventist, a box listing the Sabbath School classes already there and those that would be added, with one button (`add-classes` in `manage/save.php`). It goes through `Denominations::applyOffer()` and so `AttendanceClasses::addDefaults()`, adds only what is missing and never renames, moves or switches on. With no choice, or another choice, nothing is shown and a posted request is refused.
+- **Service plans, New** starts on the organisation's own day of worship with the words "Standard service" once a day is set. **With no day set the page is exactly what it was** (next Saturday, "Standard Sabbath service"); saved plans and the template's stored value are untouched. The planner's note that the page was Adventist for everybody is true: it is deliberately left that way for an organisation that has chosen nothing (nothing may change for it), and the neutral wording is reached only by setting a day.
+- **Small groups, New group** shows the denomination's template as a link (`?template=1`); pressing it fills the type and description boxes and saves nothing. Not shown when editing, for a non-church, or for "Another church".
+- **Help:** new page `help/denomination` (migration 512, route only), linked from the Help Centre.
+- **Tests:** `tools/denominations-offers-selftest.php` (36 checks, real HTTP; six planted faults caught). Not run: the five-engine migration harness (MariaDB 10.11 only). The planner's "connection" offers and the Catholic calendar (A-4) are not built.
+
 ### Attendance classes: tests and words (22 December 2026; D-295, D-296; package B-6)
 
 - **A real-browser test of the record form's script** (`tools/attendance-record-browser-selftest.php` + `.mjs`): the PHP half builds a made-up organisation, signs an administrator in and saves the HTML the real record page sends; the browser half drives that saved page. Proves: choosing a type with classes shows its boxes and hides the starter rows, a class counted by who shows three boxes, the total adds the chosen type's boxes only, typed values survive a change of type and back, one starter row reads "Total", and "Other" makes Notes required. Four planted faults went red and were put back. Wired in `run-all-selftests.sh` and `portal-selftests.yml`.

@@ -26,6 +26,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
+use Portal\Core\Denominations;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -130,8 +131,17 @@ $parentSelect = function (string $name, string $id, ?int $chosen, array $exclude
     return $out . '</select>';
 };
 
-// 🎁 Places where an offer to add ready-made classes can be shown later (D-294); nothing is offered yet.
-$offers = [];
+// 🎁 The offer to add the missing Sabbath School classes (D-294, D-295): shown only to an organisation
+//    that chose a denomination offering them (Adventist). It is a PREVIEW drawn from the one rule
+//    (Denominations::preview → AttendanceClasses), so it says what is already there and what would be
+//    added, and nothing happens until the button is pressed. With no choice made nothing is shown.
+$classOffer = null;
+if (Denominations::offersAttendanceClasses($mysqli, $siteId) === true) {
+    $p = Denominations::preview($mysqli, $siteId, Denominations::chosen($mysqli, $siteId), 'attendanceClasses');
+    if (count($p['missing']) > 0) {
+        $classOffer = $p;
+    }
+}
 
 // 📄 Include shared header template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
@@ -158,10 +168,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </div>
 </div>
 
-<?php foreach ($offers as $offer): ?>
-    <!-- 🎁 An offer to add ready-made classes (none yet) -->
-    <div class="alert alert-info"><?php echo $h($offer); ?></div>
-<?php endforeach; ?>
+<?php if ($classOffer !== null): ?>
+    <!-- 🎁 Offer: add the Sabbath School classes that are missing (preview first, adds only what is missing) -->
+    <div class="alert alert-info" data-class-offer>
+        <p class="mb-1"><strong><?php echo $h($classOffer['label']); ?></strong></p>
+        <p class="mb-1 small"><strong>Already there:</strong>
+            <?php echo count($classOffer['present']) > 0 ? $h(implode(', ', $classOffer['present'])) : 'nothing'; ?></p>
+        <p class="mb-2 small"><strong>Will be added:</strong> <?php echo $h(implode(', ', $classOffer['missing'])); ?></p>
+        <p class="mb-2 small">Nothing you already have is renamed, moved or switched on.</p>
+        <form method="post" action="<?php echo $h($saveUrl); ?>" class="d-inline">
+            <input type="hidden" name="csrf_token" value="<?php echo $h($csrf); ?>">
+            <input type="hidden" name="action" value="add-classes">
+            <button type="submit" class="btn btn-sm btn-primary">Add the missing classes</button>
+        </form>
+    </div>
+<?php endif; ?>
 
 <p class="text-muted">
     Service types can be nested as far as you need: a type such as <em>Sabbath School</em> can hold classes, and a class can hold
