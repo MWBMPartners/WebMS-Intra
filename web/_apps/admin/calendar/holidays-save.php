@@ -151,7 +151,9 @@ $ids = HolidayCalendar::holidayFeedIds($mysqli, $siteId);
 $message = $result['message'];
 if ($ids !== []) {
     $answer  = FeedImporter::refresh($mysqli, $ids[0], 'manual', $userId);
-    $words   = HolidayCalendar::afterSaveWords((string) $result['message'], $answer);
+    $nowStatus = HolidayCalendar::status($mysqli, $siteId);
+    $paused    = ($nowStatus !== null && (int) $nowStatus['isActive'] !== 1);
+    $words     = HolidayCalendar::afterSaveWords((string) $result['message'], $answer, $paused);
     $message = $words['message'];
     $type    = $words['type'];
 } else {

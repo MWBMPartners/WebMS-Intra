@@ -242,7 +242,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
 
             <h3 class="h6 mt-3">2. Where the holidays come from</h3>
-            <p class="small text-muted" data-holiday-whole-years>Whichever source you choose, it should list <strong>whole years</strong>. When a check finds a year with only some of its holidays listed, the ones it no longer lists are removed from that year, including dates that have already gone by. A year the source does not list at all is left exactly as it is. A list that holds only the dates still to come would therefore remove this year's past holidays.</p>
+            <p class="small text-muted" data-holiday-whole-years>Whichever source you choose, it should list <strong>whole years</strong>. When a check finds a year with only some of its holidays listed, the ones it no longer lists are removed from that year, including dates that have already gone by. A year the source does not list at all is left exactly as it is, unless you have just changed the place: then the old place's dates from this year onwards are cleared and replaced by the new list. A list that holds only the dates still to come would therefore remove this year's past holidays.</p>
             <p class="small text-muted">An official source is always used first. For a country the portal has a built-in official list for (today the United Kingdom), that is the first choice.</p>
             <div class="form-check">
                 <input class="form-check-input" type="radio" name="kind" value="official" id="hol-kind-official"<?php echo $val('kind') === 'official' ? ' checked' : ''; ?>>

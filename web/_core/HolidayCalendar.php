@@ -56,6 +56,9 @@ final class HolidayCalendar
     /** The organisation's category for these dates (found or made on switching on). */
     public const CATEGORY_SLUG = 'public-holidays';
 
+    /** Stored in holidayImportedFor when an old calendar is taken back: matches no real fingerprint, so the next check treats the place as changed. */
+    public const TAKEN_BACK_MARK = 'taken-back-after-restore';
+
     private const ACTOR_MESSAGE = 'Only an administrator of this organisation can change this.';
 
     private const NEEDS_UPGRADE = 'Public holidays need the database upgrade first: run it at Admin, Upgrade, then come back.';
@@ -414,7 +417,7 @@ final class HolidayCalendar
             //    found by what it holds (events whose identity begins
             //    `public-holiday:`) or by its address being a built-in list, never
             //    by its name, which an administrator may have changed.
-            $orphanId   = self::lostHolidayFeed($db, $siteId);
+            $orphanId   = self::lostHolidayFeed($db, $siteId, (string) $choice['source'], (string) $choice['url']);
             $source     = (string) $choice['source'];
             $country    = (string) $choice['country'];
             $region     = $choice['region'];
@@ -430,10 +433,14 @@ final class HolidayCalendar
                     'UPDATE `tblExternalFeeds` SET `name` = ?, `url` = ?, `fetchEveryMins` = ?, `categoryID` = ?, `audienceLevel` = ?, '
                     . '`websiteOptIn` = ?, `apiOptOut` = 0, `isActive` = 1, `nextFetchAt` = UTC_TIMESTAMP(), `refreshLeaseUntil` = NULL, '
                     . '`lastContentHash` = NULL, `consecutiveFailures` = 0, `holidaySource` = ?, `holidayCountry` = ?, `holidayRegion` = ?, '
-                    . '`holidayMapping` = ?, `holidayImportedFor` = NULL, `updatedByID` = ?, `updatedAt` = UTC_TIMESTAMP() '
+                    . '`holidayMapping` = ?, `holidayImportedFor` = ?, `updatedByID` = ?, `updatedAt` = UTC_TIMESTAMP() '
                     . 'WHERE `feedID` = ? AND `siteID` = ? AND `holidaySource` IS NULL'
                 );
-                $adopt->bind_param('ssiisissssiii', $name, $url, $every, $categoryId, $audience, $website, $source, $country, $region, $mapping, $userId, $orphanId, $siteId);
+                // The marker matches no real fingerprint, so the importer reads the next check as
+                // "the place has changed" and replaces this place's future days with the new list
+                // (an empty marker would say "first check" and leave a different place's days live).
+                $marker = self::TAKEN_BACK_MARK;
+                $adopt->bind_param('ssiisisssssiii', $name, $url, $every, $categoryId, $audience, $website, $source, $country, $region, $mapping, $marker, $userId, $orphanId, $siteId);
                 $adopt->execute();
                 $adopt->close();
                 FeedResolver::resolveFeed($db, $orphanId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
@@ -489,8 +496,14 @@ final class HolidayCalendar
      * The organisation's former holiday calendar, now an ordinary calendar
      * because a restore emptied the holiday columns, or null. Read inside the
      * caller's transaction with the rows locked.
+     *
+     * Found by what it holds (events whose identity begins `public-holiday:`, which
+     * the built-in and described sources write), by its address being a built-in
+     * list, or, for an official .ics address, by its address being the one now
+     * being switched on: an .ics calendar keeps the file's own identifiers, so
+     * nothing else in it says it was a holiday calendar.
      */
-    private static function lostHolidayFeed(\mysqli $db, int $siteId): ?int
+    private static function lostHolidayFeed(\mysqli $db, int $siteId, string $source, string $newUrl): ?int
     {
         // Only COUNTS imported rows of one calendar; it shows no event to any viewer, so
         // EventVisibility::where() does not apply (the check's wording: an imported-event refusal is in the statement).
@@ -505,7 +518,8 @@ final class HolidayCalendar
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
         foreach ($rows as $row) {
-            if ((int) $row['held'] > 0 || HolidaySources::isBuiltInAddress((string) $row['url']) === true) {
+            if ((int) $row['held'] > 0 || HolidaySources::isBuiltInAddress((string) $row['url']) === true
+                || ($source === 'official-address' && $newUrl !== '' && (string) $row['url'] === $newUrl)) {
                 return (int) $row['feedID'];
             }
         }
@@ -598,10 +612,13 @@ final class HolidayCalendar
      * the old place's dates stayed and the page said otherwise.
      *
      * @param array{outcome:string, message:string} $answer From `FeedImporter::refresh()`.
+     * @param bool $paused True when the calendar is paused: it is then NOT checked by the
+     *                     scheduled check until somebody resumes it, so the words must not
+     *                     promise that it will be.
      *
      * @return array{message:string, type:string} type is the flash colour word.
      */
-    public static function afterSaveWords(string $saved, array $answer): array
+    public static function afterSaveWords(string $saved, array $answer, bool $paused = false): array
     {
         $said = (string) $answer['message'];
         switch ((string) $answer['outcome']) {
@@ -609,6 +626,14 @@ final class HolidayCalendar
             case 'unchanged':
                 return ['message' => $saved . ' The dates were checked just now. ' . $said, 'type' => 'success'];
             case 'skipped':
+                if ($paused === true) {
+                    return [
+                        'message' => $saved . ' The calendar is paused, so its dates have not been checked. ' . $said
+                            . ' They are not checked again until you resume it, and until then the dates already listed stay as they were.',
+                        'type' => 'info',
+                    ];
+                }
+
                 return [
                     'message' => $saved . ' The dates have not been checked again yet. ' . $said
                         . ' They are checked again the next time the scheduled check runs, and until then the dates already listed stay as they were.',

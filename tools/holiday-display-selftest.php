@@ -271,6 +271,8 @@ function hdSaveChecks(): array
     $text = trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($getAdmin['body']), ENT_QUOTES, 'UTF-8')));
     $on('G09 the page warns that a source must list whole years, and says what a partial year costs (past dates removed)',
         str_contains($getAdmin['body'], 'data-holiday-whole-years') === true && str_contains($text, 'whole years') === true && str_contains($text, 'including dates that have already gone by') === true, substr($text, 0, 120));
+    $on('G09b (R7) the page does not say an unlisted year is always left alone: it says what a change of place does to it',
+        str_contains($text, 'unless you have just changed the place') === true, substr($text, 0, 120));
     $on('G10 the general list\'s licence is stated only as not confirmed yet (no licence named as fact)',
         str_contains($text, 'have not been confirmed yet') === true && stripos($text, 'Open Database Licence') === false && stripos($text, 'ODbL') === false);
 

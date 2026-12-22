@@ -840,12 +840,46 @@ hs_ok('B9e2 switching on again after a restore took the old calendar back: same 
     && (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0', 'i', [$feedB])[0]['n'] === 1
     && str_contains((string) $again['message'], 'taken back'), hs_j($again));
 hs_ok('B9e3 ...and a second press is still refused as already on', HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'england-and-wales'] + $choiceScot)['ok'] === false);
-// The same loss for an official-address calendar, found by what it holds (its address is the administrator's own, so it proves nothing).
-$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, holidayCountry = NULL, holidayRegion = NULL, holidayMapping = NULL, url = 'https://official.example.org/x.ics' WHERE feedID = " . $feedB);
-$mysqli->query("UPDATE tblEvents SET externalUid = 'public-holiday:" . $year . "-01-01:1' WHERE externalFeedID = " . $feedB);
+// R2: the same loss for the calendars the importer really writes, driven through the real importer (a hand-written
+// identifier proves nothing: an .ics calendar keeps the file's own identifiers and never holds `public-holiday:`).
+$refreshB = static function () use ($mysqli, $feedB): array {
+    $mysqli->query('UPDATE tblExternalFeeds SET refreshLeaseUntil = NULL, lastContentHash = NULL, consecutiveFailures = 0, nextFetchAt = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE feedID = ' . $feedB);
+    return FeedImporter::refresh($mysqli, $feedB, 'schedule', null);
+};
+$loseColumns = static function (string $url) use ($mysqli, $feedB): void {
+    $mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, holidayCountry = NULL, holidayRegion = NULL, holidayMapping = NULL, holidayImportedFor = NULL, url = '" . $url . "' WHERE feedID = " . $feedB);
+};
+$liveB = static fn (): int => (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0', 'i', [$feedB])[0]['n'];
+$icsAddress = 'https://official.example.org/h.ics';
+$mysqli->query('DELETE FROM tblEvents WHERE externalFeedID = ' . $feedB);
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = 'official-address', holidayCountry = 'GB', holidayRegion = NULL, url = '" . $icsAddress . "' WHERE feedID = " . $feedB);
+hs_serve('ics', $icsBody);
+$r = $refreshB();
+$uidHolds = (int) hs_q("SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND externalUid LIKE 'public-holiday:%'", 'i', [$feedB])[0]['n'];
+hs_ok('B9e4 premise: the real importer wrote the .ics calendar\'s events under the FILE\'S identifiers, none under public-holiday:', $r['outcome'] === 'ok' && $liveB() === 2 && $uidHolds === 0, $r['message']);
+$loseColumns($icsAddress);
 $feedsBBefore = $feedsB();
-$again = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'england-and-wales'] + $choiceScot);
-hs_ok('B9e4 a lost holiday calendar with an address of its own is found by the holiday events it holds', $again['ok'] === true && ($again['feedId'] ?? 0) === $feedB && $feedsB() === $feedsBBefore, hs_j($again));
+$again = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['source' => 'official-address', 'region' => null, 'url' => $icsAddress] + $choiceScot);
+hs_ok('B9e4a a lost official .ics calendar is taken back by its address (same calendar, no second row)', $again['ok'] === true && ($again['feedId'] ?? 0) === $feedB && $feedsB() === $feedsBBefore, hs_j($again));
+$r = $refreshB();
+hs_ok('B9e4b ...and the next check updates its dates in place: two live dates, not four', $r['outcome'] === 'ok' && $liveB() === 2, $r['message'] . ' live=' . $liveB());
+// An .ics calendar at a DIFFERENT address is not recognised, so it is never wrongly taken.
+$loseColumns($icsAddress);
+$feedsBBefore = $feedsB();
+$other = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['source' => 'official-address', 'region' => null, 'url' => 'https://another.example.org/z.ics'] + $choiceScot);
+hs_ok('B9e4c an .ics calendar at another address than the one being switched on is left alone', $other['ok'] === true && ($other['feedId'] ?? 0) !== $feedB && $feedsB() === $feedsBBefore + 1, hs_j($other));
+$mysqli->query('DELETE FROM tblExternalFeeds WHERE feedID = ' . (int) ($other['feedId'] ?? 0));
+// A described data service writes public-holiday: identifiers, so it is found by what it holds.
+$serviceAddress = 'https://svc.example.org/h';
+$serviceMap = (string) json_encode(['listPath' => 'data.items', 'datePath' => 'day', 'titlePath' => 'info.label', 'notesPath' => '']);
+hs_serve('service', (string) json_encode(['data' => ['items' => [['day' => $year . '-02-01', 'info' => ['label' => 'Founders Day']]]]]));
+$mysqli->query('DELETE FROM tblEvents WHERE externalFeedID = ' . $feedB);
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = 'data-service', holidayCountry = 'GB', holidayMapping = '" . $mysqli->real_escape_string($serviceMap) . "', url = '" . $serviceAddress . "' WHERE feedID = " . $feedB);
+$r = $refreshB();
+$loseColumns($serviceAddress);
+$feedsBBefore = $feedsB();
+$again = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['source' => 'data-service', 'region' => null, 'url' => $serviceAddress, 'mapping' => $serviceMap] + $choiceScot);
+hs_ok('B9e4d a lost data-service calendar is found by the holiday events the importer wrote', $r['outcome'] === 'ok' && $again['ok'] === true && ($again['feedId'] ?? 0) === $feedB && $feedsB() === $feedsBBefore, hs_j($again));
 // An unrelated ordinary calendar of the organisation is never taken.
 $mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, holidayCountry = NULL, holidayRegion = NULL, holidayMapping = NULL, url = 'https://plain.example.org/p.ics' WHERE feedID = " . $feedB);
 $mysqli->query("UPDATE tblEvents SET externalUid = 'plain-uid' WHERE externalFeedID = " . $feedB);
@@ -854,6 +888,60 @@ $fresh = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'engla
 hs_ok('B9e5 an ordinary calendar that holds no holiday events and has no built-in address is left alone: a new calendar is made', $fresh['ok'] === true && ($fresh['feedId'] ?? 0) !== $feedB && $feedsB() === $feedsBBefore + 1, hs_j($fresh));
 $mysqli->query('DELETE FROM tblExternalFeeds WHERE feedID = ' . (int) ($fresh['feedId'] ?? 0));
 $mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, url = '" . HolidaySources::UK_URL . "' WHERE feedID = " . $feedB);
+// R4: another organisation's lost calendar is never taken. The default organisation (site 1, which has no holiday calendar of its own) has an ordinary calendar that looks lost (a
+// built-in address and a holiday event); organisation B switching on must make its OWN calendar and leave A's alone.
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, holidayCountry = NULL, holidayRegion = NULL, holidayMapping = NULL, url = 'https://plain.example.org/p.ics' WHERE feedID = " . $feedB);
+$mysqli->query("UPDATE tblEvents SET externalUid = 'plain-uid' WHERE externalFeedID = " . $feedB);
+$mysqli->query("INSERT INTO tblExternalFeeds (siteID, name, url) VALUES (1, 'lost-in-a', '" . HolidaySources::UK_URL . "')");
+$lostA = (int) $mysqli->insert_id;
+$mysqli->query('INSERT INTO tblEvents (siteID, externalFeedID, externalUid, externalUidHash, externalRecurrenceKey, eventSlug, eventName, startDateTime, endDateTime, timezone, isDeleted, externalLastSeenAt) VALUES '
+    . '(1, ' . $lostA . ", 'public-holiday:" . $year . "-01-01:1', UNHEX('" . hash('sha256', 'lost-a') . "'), '', 'lost-a-h', 'A holiday', '" . $year . "-01-01 00:00:00', '" . $year . "-01-01 23:59:59', 'Europe/London', 0, '2000-01-01 00:00:00')");
+$otherOrg = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'england-and-wales'] + $choiceScot);
+hs_ok('B9e6 (R4) another organisation\'s lost-looking calendar is never taken: B gets its own new calendar, A\'s stays ordinary',
+    $otherOrg['ok'] === true && ($otherOrg['feedId'] ?? 0) !== $lostA
+    && hs_q('SELECT holidaySource AS s, siteID AS site FROM tblExternalFeeds WHERE feedID = ?', 'i', [$lostA])[0]['s'] === null
+    && (int) hs_q('SELECT siteID AS site FROM tblExternalFeeds WHERE feedID = ?', 'i', [$lostA])[0]['site'] === 1, hs_j($otherOrg));
+$mysqli->query('DELETE FROM tblEvents WHERE externalFeedID = ' . $lostA);
+$mysqli->query('DELETE FROM tblExternalFeeds WHERE feedID IN (' . $lostA . ', ' . (int) ($otherOrg['feedId'] ?? 0) . ')');
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, url = '" . HolidaySources::UK_URL . "' WHERE feedID = " . $feedB);
+
+// R3: taking an old calendar back for a DIFFERENT place must replace the old place's future days with the new list.
+$mysqli->query('DELETE FROM tblEvents WHERE externalFeedID = ' . $feedB);
+$again = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['region' => 'scotland'] + $choiceScot);
+hs_serve('uk', hs_ukBody($year - 1, $year + 2));
+$r = $refreshB();
+$future = static fn (): int => (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0 AND startDateTime >= ?', 'is', [$feedB, ($year + 1) . '-01-01 00:00:00'])[0]['n'];
+hs_ok('B9e7 premise: a Scottish list for several years is held, with days in later years', $again['ok'] === true && $r['outcome'] === 'ok' && $future() > 0, hs_j($again) . ' ' . $r['message'] . ' future=' . $future());
+$loseColumns(HolidaySources::UK_URL);
+hs_serve('general', (string) json_encode([
+    ['startDate' => $year . '-01-01', 'endDate' => $year . '-01-01', 'type' => 'Public', 'name' => [['language' => 'EN', 'text' => 'German New Year']], 'nationwide' => true],
+]));
+$feedsBBefore = $feedsB();
+$diff = HolidayCalendar::switchOn($mysqli, SITE_B, ADMIN_A, ['source' => 'general-list', 'country' => 'DE', 'region' => 'DE-BY', 'url' => HolidaySources::GENERAL_URL, 'mapping' => null] + $choiceScot);
+hs_ok('B9e8 taking it back for another place stores a marker that matches no real fingerprint', $diff['ok'] === true && ($diff['feedId'] ?? 0) === $feedB && $feedsB() === $feedsBBefore
+    && hs_q('SELECT holidayImportedFor AS m FROM tblExternalFeeds WHERE feedID = ?', 'i', [$feedB])[0]['m'] === HolidayCalendar::TAKEN_BACK_MARK, hs_j($diff));
+sleep(1); // an event counts as unseen only when last seen in an EARLIER second than this check began
+$r = $refreshB();
+hs_ok('B9e9 (R3) the old place\'s days from next year on are gone after the next check, and the new list is in', $r['outcome'] === 'ok' && $future() === 0
+    && (int) hs_q('SELECT COUNT(*) AS n FROM tblEvents WHERE externalFeedID = ? AND isDeleted = 0 AND eventName = ?', 'is', [$feedB, 'German New Year'])[0]['n'] === 1, $r['message'] . ' future=' . $future());
+$mysqli->query("UPDATE tblExternalFeeds SET holidaySource = NULL, holidayCountry = NULL, holidayRegion = NULL, holidayMapping = NULL, url = '" . HolidaySources::UK_URL . "' WHERE feedID = " . $feedB);
+
+// R6: the words after a save while the calendar is paused must not promise a check that will not happen.
+$pausedWords = HolidayCalendar::afterSaveWords('Saved.', ['outcome' => 'skipped', 'message' => 'This calendar is not due to be refreshed yet, is switched off, or is being refreshed right now.'], true);
+$runningWords = HolidayCalendar::afterSaveWords('Saved.', ['outcome' => 'skipped', 'message' => 'x'], false);
+hs_ok('B9e10 (R6) while paused the words say it is not checked until resumed and do not promise the scheduled check',
+    str_contains($pausedWords['message'], 'paused') === true && str_contains($pausedWords['message'], 'until you resume it') === true && str_contains($pausedWords['message'], 'scheduled check') === false, $pausedWords['message']);
+hs_ok('B9e11 ...while a calendar that is on still says the scheduled check will pick it up', str_contains($runningWords['message'], 'next time the scheduled check runs') === true, $runningWords['message']);
+hs_ok('B9e12 the save page asks whether the calendar is paused and hands that to the words',
+    preg_match('/afterSaveWords\(\(string\) \$result\[\'message\'\], \$answer, \$paused\)/', (string) file_get_contents(dirname(__DIR__) . '/web/_apps/admin/calendar/holidays-save.php')) === 1
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/web/_apps/admin/calendar/holidays-save.php'), "(int) \$nowStatus['isActive'] !== 1") === true);
+
+// R5: the preview reads times on the organisation's own clock, as the importer does.
+$yearB = (int) (new DateTimeImmutable('now', new DateTimeZone('Pacific/Auckland')))->format('Y');
+hs_serve('service', (string) json_encode(['data' => ['items' => [['day' => $yearB . '-12-24T23:00:00Z', 'info' => ['label' => 'Moment holiday']]]]]));
+$pv = HolidayCalendar::preview($mysqli, SITE_B, ['source' => 'data-service', 'country' => 'GB', 'region' => null, 'url' => $serviceAddress, 'mapping' => $serviceMap] + $choiceScot);
+hs_ok('B9e13 (R5) the preview places 23:00 UTC on 24 December on 25 December for an Auckland organisation', $pv['ok'] === true && ($pv['sample'][0] ?? '') === $yearB . '-12-25 Moment holiday', hs_j($pv));
+
 
 // The importer and the page code before the migration: drop the columns, run, put them back.
 $mysqli->query('ALTER TABLE tblExternalFeeds DROP INDEX uq_feed_holiday_slot');
