@@ -1010,9 +1010,9 @@ $hubPages = [
         //    page uses. Never the key, never part of it.
         $osKeyWhose = \Portal\Core\OsKey::status(App::db(), Site::id())['whose'];
         $osKeyWords = [
-            \Portal\Core\OsKey::WHOSE_OWN          => ['success', 'Ordnance Survey key: stored (this organisation\'s own)'],
-            \Portal\Core\OsKey::WHOSE_INSTALLATION => ['success', 'Ordnance Survey key: stored (the installation\'s)'],
-            \Portal\Core\OsKey::WHOSE_PROBLEM      => ['warning text-dark', 'Ordnance Survey key: stored but cannot be read'],
+            \Portal\Core\OsKey::WHOSE_OWN          => ['success', 'Ordnance Survey key: stored (this organisation\'s own), not used yet'],
+            \Portal\Core\OsKey::WHOSE_INSTALLATION => ['success', 'Ordnance Survey key: stored (the installation\'s), not used yet'],
+            \Portal\Core\OsKey::WHOSE_PROBLEM      => ['warning text-dark', 'Ordnance Survey key: stored but cannot be read (and not used yet)'],
             \Portal\Core\OsKey::WHOSE_NONE         => ['secondary', 'Ordnance Survey key: not set'],
         ];
         ?>
