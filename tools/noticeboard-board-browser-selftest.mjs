@@ -307,6 +307,17 @@ const real = (over = {}) => ({
     colorIndex: 0, aspect: '4/5', serif: false, overlay: false, ...over,
 });
 
+// Reads the address a QR picture was asked to draw (its `data` parameter) and compares its host and path exactly,
+// rather than searching the whole text for a substring, which would also accept an address that merely CONTAINS ours.
+function qrPointsAt(src, origin, pathname) {
+    try {
+        const asked = new URL(src, 'http://x').searchParams.get('data');
+        if (asked === null) { return false; }
+        const u = new URL(asked);
+        return u.origin === origin && u.pathname === pathname;
+    } catch (e) { return false; }
+}
+
 async function main() {
     if (typeof WebSocket === 'undefined') {
         console.error(`REFUSED: this node (${process.version}) has no global WebSocket.`); process.exit(2);
@@ -761,7 +772,7 @@ async function main() {
         await b.clickButton('QR');
         await b.waitFor('return !!document.querySelector(\'img[alt^="QR code"]\');', 'the QR picture');
         check('M1 a public notice\'s QR picture carries the PUBLIC address, not this page\'s',
-            decodeURIComponent((await b.evaluate('return document.querySelector(\'img[alt^="QR code"]\').getAttribute("src");'))).includes('https://public.example.test/notice/7'), true);
+            qrPointsAt(await b.evaluate('return document.querySelector(\'img[alt^="QR code"]\').getAttribute("src");'), 'https://public.example.test', '/notice/7'), true);
         check('M2 and the line under it is the plain one', (await b.evaluate(TEXT)).includes('Scan to open this notice'), true);
         await b.evaluate('window.__copied = null; navigator.share = undefined; try { Object.defineProperty(navigator, "clipboard", { value: { writeText: function (t) { window.__copied = t; return Promise.resolve(); } }, configurable: true }); } catch (e) {} return 1;');
         await b.clickButton('Share');

@@ -72,10 +72,12 @@ function check(name, got, want) {
 /* The fixture. ?key=<base64> prints the key tag with that value (empty prints an
    EMPTY tag, "none" prints no tag at all). The form has every kind of box the
    script must treat differently. */
+// Values taken from the address are written into attributes, so they are escaped the way the portal's own pages do.
+function esc(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function page(key, extra = '', name = 'prayer-1') {
-    const meta = key === 'none' ? '' : `<meta name="portal-draft-key" content="${key}">`;
+    const meta = key === 'none' ? '' : `<meta name="portal-draft-key" content="${esc(key)}">`;
     return `<!doctype html><html lang="en"><head><meta charset="utf-8">${meta}<title>f</title></head><body>
-<form id="f" method="post" action="/ok" data-portal-draft="${name}" data-portal-warn-unsaved>
+<form id="f" method="post" action="/ok" data-portal-draft="${esc(name)}" data-portal-warn-unsaved>
  <input type="hidden" name="csrf_token" value="TOKEN"><input type="hidden" name="eventID" value="7">
  <input type="text" name="subject" value=""><textarea name="body"></textarea>
  <input type="password" name="pw" value=""><input type="text" name="captchaAnswer" value="">
