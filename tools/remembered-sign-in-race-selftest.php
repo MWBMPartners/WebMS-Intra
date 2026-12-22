@@ -63,6 +63,17 @@ use Portal\Core\InstallationSettings;
 use Portal\Core\RememberedSignIn as R;
 
 $db = $connect();
+// 🔒 Snapshot isolation (MariaDB 11.6 and later turn it on by default): a locking read of a row changed since the
+// transaction's first read FAILS instead of answering. Every process here asks for it, so the test covers that mode
+// wherever the server knows the setting. A server without it (MySQL, older MariaDB) answers error 1193 (unknown
+// variable), which is the ONLY error ignored; anything else is a real fault and stops the test.
+try {
+    $db->query('SET SESSION innodb_snapshot_isolation=ON');
+} catch (mysqli_sql_exception $e) {
+    if ($e->getCode() !== 1193) {
+        throw $e;
+    }
+}
 App::init($db, []);
 $mysqli = $db;
 $GLOBALS['mysqli'] = $db;

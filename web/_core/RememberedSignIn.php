@@ -450,21 +450,24 @@ final class RememberedSignIn
         $presentedHash = hash('sha256', $parts['secret']);
 
         try {
-            $db->begin_transaction();
-
-            // 1. Who owns this selector? (Unlocked: only to learn which account to lock first.)
+            // 1. Who owns this selector? (Unlocked: only to learn which account to lock first.) This read is made
+            // BEFORE the transaction opens, on purpose: a plain read inside it would fix the transaction's view of
+            // the data, and on a database that refuses a locking read of a row changed since that view (MariaDB
+            // 11.6 and later, innodb_snapshot_isolation on by default) the FOR UPDATE below would then fail and a
+            // tab opened together with others would be sent to the sign-in page (second check, finding A).
             $find = $db->prepare('SELECT `userID` FROM `tblRememberedSignIn` WHERE `selector` = ?');
             $find->bind_param('s', $parts['selector']);
             $find->execute();
             $found = $find->get_result()->fetch_assoc();
             $find->close();
             if ($found === null) {
-                $db->rollback();
                 $out['result'] = self::R_UNKNOWN;
 
                 return $out;
             }
             $userId = (int) $found['userID'];
+
+            $db->begin_transaction();
 
             // 2. The account row, then the token row, both locked and read again.
             $account = $db->prepare('SELECT `isActive`, `signInVersion`, `totpEnabled`, `fullName`, `emailAddress` FROM `tblUsers` WHERE `userID` = ? FOR UPDATE');
