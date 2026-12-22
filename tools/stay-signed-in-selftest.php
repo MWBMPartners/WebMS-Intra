@@ -80,7 +80,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes (the plants included). A different number means a block was skipped or ran twice. */
-const EXPECTED = 232;
+const EXPECTED = 241;
 
 const DORA  = 934001; // a global administrator: presses the Admin buttons
 const ALICE = 934002; // the main person
@@ -1383,6 +1383,18 @@ function sensitiveActions(): array
         'change the off-site destination' => ['mode' => 'flash:Nothing has been changed.', 'who' => DORA, 'twin' => false, 'run' => static function (array &$b) use ($tokenFrom): array {
             return req($b, 'POST', '/admin/maintenance/offsite-backup', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/offsite-backup'), 'action' => 'save', 'destination' => 'rclone', 'rcloneRemote' => 'ssi:fake']);
         }, 'still' => static fn (): bool => (string) (one("SELECT settingValue AS v FROM tblSettings WHERE settingKey = 'backup.offsite.rcloneRemote' AND siteID IS NULL")['v'] ?? '') !== 'ssi:fake'],
+        // D-289 round-2 check, finding B: the general Settings editor stores the same backup rows (edit, add, delete).
+        'change a backup setting on the general Settings page' => ['mode' => 'flash:Nothing has been changed.', 'who' => DORA, 'twin' => false, 'run' => static function (array &$b) use ($tokenFrom): array {
+            $row = one("SELECT settingID AS i FROM tblSettings WHERE settingKey = 'backup.schedule.keep' AND siteID IS NULL");
+            return req($b, 'POST', '/settings/save', ['csrf_token' => $tokenFrom($b, '/settings'), 'settingID' => (string) ($row['i'] ?? 0), 'settingKey' => 'backup.schedule.keep', 'settingValue' => '77']);
+        }, 'still' => static fn (): bool => (string) (one("SELECT settingValue AS v FROM tblSettings WHERE settingKey = 'backup.schedule.keep' AND siteID IS NULL")['v'] ?? '') !== '77'],
+        'add a backup setting on the general Settings page' => ['mode' => 'flash:Nothing has been changed.', 'who' => DORA, 'twin' => false, 'run' => static function (array &$b) use ($tokenFrom): array {
+            return req($b, 'POST', '/settings/save', ['csrf_token' => $tokenFrom($b, '/settings'), 'settingID' => '0', 'settingKey' => 'backup.offsite.keepWeekly', 'settingValue' => '77']);
+        }, 'still' => static fn (): bool => (int) (one("SELECT COUNT(*) AS n FROM tblSettings WHERE settingKey = 'backup.offsite.keepWeekly' AND siteID IS NOT NULL AND settingValue = '77'")['n'] ?? 0) === 0],
+        'delete a backup setting on the general Settings page' => ['mode' => 'flash:Nothing has been deleted.', 'who' => DORA, 'twin' => false, 'run' => static function (array &$b) use ($tokenFrom): array {
+            $row = one("SELECT settingID AS i FROM tblSettings WHERE settingKey = 'backup.schedule.frequency' AND siteID IS NULL");
+            return req($b, 'POST', '/settings', ['csrf_token' => $tokenFrom($b, '/settings'), 'action' => 'delete', 'settingID' => (string) ($row['i'] ?? 0)]);
+        }, 'still' => static fn (): bool => one("SELECT settingID AS i FROM tblSettings WHERE settingKey = 'backup.schedule.frequency' AND siteID IS NULL") !== null],
         'download a backup' => ['mode' => 'flash:Nothing was downloaded.', 'who' => DORA, 'twin' => true, 'run' => static function (array &$b) use ($tokenFrom): array {
             return req($b, 'POST', '/admin/maintenance/backup/download', ['csrf_token' => $tokenFrom($b, '/admin/maintenance/backup'), 'name' => 'not-a-snapshot', 'passphrase' => 'x', 'passphraseAgain' => 'x']);
         }, 'still' => null],

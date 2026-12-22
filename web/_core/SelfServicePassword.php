@@ -596,4 +596,17 @@ final class SelfServicePassword
 
         return $node;
     }
+
+    /**
+     * 💾 Is this setting one of the backup settings that ask for a fresh sign-in (D-289)?
+     *
+     * The backup pages ask for one before changing the schedule or the off-site destination. The general
+     * Settings editor stores the same rows (`backup.schedule.*`, `backup.offsite.*`), so it asks the SAME
+     * question through this method and refuses with the same sentence. THE ONE list of those key families.
+     */
+    public static function isBackupSettingKey(string $key): bool
+    {
+        return str_starts_with($key, 'backup.schedule.') === true
+            || str_starts_with($key, 'backup.offsite.') === true;
+    }
 }

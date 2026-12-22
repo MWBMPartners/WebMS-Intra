@@ -223,6 +223,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             header('Location: ' . Site::url('settings'));
             exit();
         }
+        // 🔐 D-289: removing a backup setting changes the schedule or the off-site destination too, so it asks for the
+        //    same recent sign-in as the backup pages (SelfServicePassword::isBackupSettingKey()).
+        if ($lockedKey !== null
+            && \Portal\Core\SelfServicePassword::isBackupSettingKey((string) $lockedKey['settingKey']) === true
+            && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+        ) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is a backup setting and needs a recent sign-in',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been deleted.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
         // 🔑 #836: asked of GivingRetention::lockedInGeneralEditor(), the same
         //    method the save handler asks, rather than a copy of its prefix
         //    test kept here. `false` for "the installation's row" on purpose:

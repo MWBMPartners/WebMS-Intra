@@ -218,6 +218,22 @@ if ($settingId > 0) {
         exit();
     }
 
+    // 🔐 D-289: the backup schedule and the off-site destination ask for a sign-in within the last five minutes
+    //    on the backup pages; the same rows are stored by this editor, so it asks too. Before any write.
+    if (\Portal\Core\SelfServicePassword::isBackupSettingKey($storedKey) === true
+        && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+    ) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a backup setting and needs a recent sign-in',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been changed.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
     // 🔒 The giving-records rule is changed on its own page, never here
     //    (roll-out package A2b). That page un-ticks "confirmed" when the
     //    figure changes and refuses a change that would clear kept donor
@@ -972,6 +988,22 @@ if ($settingId > 0) {
         $_SESSION['flash_msg']  = 'Nothing was saved. "' . PasskeyAddress::SETTING . '" is used only as '
             . 'one value for the whole installation, never as one organisation\'s own, so a row added '
             . 'here would have no effect. Passkeys follow the portal\'s own address while it is not set.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
+    // 🔐 D-289: the backup schedule and the off-site destination ask for a sign-in within the last five minutes
+    //    on the backup pages; the same rows are stored by this editor, so it asks too. Before any write.
+    if (\Portal\Core\SelfServicePassword::isBackupSettingKey($settingKey) === true
+        && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+    ) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a backup setting and needs a recent sign-in',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been changed.';
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();
