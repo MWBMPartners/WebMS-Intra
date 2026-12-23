@@ -411,9 +411,21 @@ feed-importer|tools/feed-importer-selftest.php|selftest_importer|FEED
 backup-restore|tools/backup-restore-selftest.php|BACKUPUSER:class|
 backup-page|tools/backup-page-selftest.php|BACKUPUSER:pages|web:backup-page SELFTEST_WEB_PORT=9480
 top-bar|tools/top-bar-selftest.php|selftest_topbar|SELFTEST_WEB_PORT=9682
+emergency-offline|tools/emergency-offline-selftest.php|-|
+whatsapp-public|tools/whatsapp-public-selftest.php|-|
+mailercloud|tools/mailercloud-selftest.php|selftest_mailercloud|
+chat-alerts-retry|tools/chat-alerts-retry-selftest.php|selftest_chatretry|
 access-pages|tools/access-pages-selftest.php|selftest_accesspages|ALONE web:access-pages SELFTEST_WEB_PORT=9068
 LIST
 )
+
+# 🧩 NOT ROWS ON PURPOSE (23 December 2026): `tools/top-bar-selftest.mjs` and
+#    `tools/page-rule-browser-selftest.mjs` are the browser halves of the
+#    `top-bar` and `page-rule` rows. Each is STARTED BY its PHP test, which gives
+#    it a running portal's address and arguments (the page-rule one takes a base
+#    address and a provider), so a row of their own would refuse for want of
+#    those. The one-liner above finds them by name because those two PHP tests
+#    mention them.
 
 # 🧮 Two tests are not PHP, so they are run on their own lines below rather
 #    than squeezed into the table above.
@@ -442,7 +454,9 @@ page-headers-browser|node tools/page-headers-wrap-selftest.mjs
 conditional-fields-browser|node tools/conditional-fields-selftest.mjs
 data-list-fits-browser|node tools/data-list-fits-selftest.mjs
 package|bash tools/package/package-selftest.sh
-pilot-draft|bash tools/package/pilot-draft-selftest.sh'
+pilot-draft|bash tools/package/pilot-draft-selftest.sh
+name-release|bash tools/package/name-release-selftest.sh
+display-menu-browser|node tools/display-menu-selftest.mjs'
 
 # 🔎 Every audit check's own self-test (#919), FOUND rather than listed: the
 #    finder reads `tools/audit-checks/*.py` with Python's parser and prints one

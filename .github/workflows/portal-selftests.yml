@@ -304,6 +304,22 @@ jobs:
       - name: 'WhatsApp public messages self-test'
         run: php tools/whatsapp-public-selftest.php
 
+      # 🚨 The emergency shutdown's decision rule (the Admin button or the
+      #    `.offline` file) and the files-backup filter that keeps the file out of
+      #    a copy. No database, no web server, no network: it loads two classes.
+      #    It was in NO workflow until 23 December 2026 (#646's shape).
+      - name: 'Emergency shutdown rule self-test (D-249)'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/emergency-offline-selftest.php
+
+      # 📍 The event form's venue-name suggestions and "add this place to the
+      #    venue list". Needs no database: it reads the form and the save
+      #    handler as text, with comments removed by PHP's tokeniser. It was in
+      #    NO workflow until 23 December 2026.
+      - name: 'Event venue suggestions self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/event-venue-suggest-selftest.php
+
       - name: 'Admin help links self-test'
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/admin-help-selftest.php
@@ -2688,6 +2704,125 @@ jobs:
           SELFTEST_DB_NAME: selftest_reservedwords
         run: php tools/reserved-words-live-selftest.php
 
+      # ➕ TESTS WIRED ON 23 DECEMBER 2026. Every one below was in NO workflow
+      #    until then (the #646 shape again), each was read for what it needs
+      #    and run on a fresh database first. Nothing here has yet run on
+      #    GitHub: this file is not registered there (#754).
+      #    - settings-topics and care-case-person REFUSE without
+      #      `Dom\HTMLDocument` (PHP 8.4 with the `dom` extension, both set up
+      #      by this job) and need a scratch folder that exists
+      #      (SELFTEST_WEB_DIR).
+      #    - page-rule starts a browser test, so it comes after node is set,
+      #      at the end of this job.
+      - name: 'Settings topics self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_settingstopics
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/settings-topics
+          SELFTEST_WEB_PORT: '9947'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_settingstopics"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_settingstopics < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/settings-topics-selftest.php
+
+      - name: 'Invitations that grant roles self-test (#539)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_inviteroles
+          SELFTEST_WEB_PORT: '9164'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_inviteroles"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_inviteroles < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/invite-roles-selftest.php
+
+      - name: 'Privacy page words self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_privpage
+          SELFTEST_WEB_PORT: '9165'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_privpage"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_privpage < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/privacy-page-selftest.php
+
+      - name: 'Consent records clear-out self-test (#934)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_consent
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_consent"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_consent < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/consent-retention-selftest.php
+
+      - name: 'Event map only for a place that is not a home (#1088)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_eventplace
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_eventplace"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_eventplace < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/event-place-map-selftest.php
+
+      - name: 'Care case about a person self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_carecase
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/care-case-person
+          SELFTEST_WEB_PORT: '9162'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_carecase"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_carecase < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/care-case-person-selftest.php
+
+      - name: 'Settings schema self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_settingsschema
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_settingsschema"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_settingsschema < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/settings-schema-selftest.php
+
+      - name: 'Geo look-up form token self-test (#1134)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_geotoken
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/geo-token
+          SELFTEST_WEB_PORT: '9995'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_geotoken"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_geotoken < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/geo-token-selftest.php
+
+      # 🗑️ The noticeboard's original uploads: erased with the person, and kept
+      #    (not lost) when one cannot be deleted. Section C makes a file
+      #    undeletable with `chattr +i`, which needs root, and the test REFUSES
+      #    without it. So this one step runs php under sudo, keeping the
+      #    environment and the PATH. NOT YET SEEN RUNNING ON GITHUB'S IMAGE:
+      #    whether its file system accepts chattr is the one thing here that
+      #    was not measured.
+      - name: 'Noticeboard originals self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_nboriginals
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_nboriginals"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_nboriginals < web/_sql/full_schema.sql > /dev/null
+          sudo -E env "PATH=$PATH" php -d memory_limit=512M tools/noticeboard-originals-selftest.php
+
+
       # ☁️ The off-site backup's settings really decide what a run does (#671).
       #    WIRED ON 31 OCTOBER 2026: it had never run in any workflow either.
       #
@@ -2755,6 +2890,23 @@ jobs:
           SELFTEST_DB_NAME: selftest_topbar
           SELFTEST_WEB_PORT: '9682'
         run: php -d memory_limit=512M tools/top-bar-selftest.php
+
+      # 🛡️ The page rule (Content-Security-Policy) answered for each captcha
+      #    provider, read off the answer and then asked of a real browser
+      #    (tools/page-rule-browser-selftest.mjs, started by this test once per
+      #    provider; it needs no internet, a refused address fails at once). It
+      #    needs node 22 and Chrome, so it comes after node is set above.
+      - name: 'Page rule, in text and in a browser'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' && steps.node_topbar.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_pagerule
+          SELFTEST_WEB_PORT: '9163'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_pagerule"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_pagerule < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/page-rule-selftest.php
+
 
       # 📊 Always runs, even when the job is cancelled, so a stall leaves its
       #    own evidence: how full the disks and memory were, and how big each

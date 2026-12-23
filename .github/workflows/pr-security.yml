@@ -1743,6 +1743,21 @@ jobs:
         if: always()
         run: node tools/csrf-carriers-selftest.mjs
 
+      # 🗺️🧩 TWO MORE BROWSER TESTS, WIRED 23 DECEMBER 2026 (in no workflow
+      #    until then). Both need Chrome and node 22 (set above); neither needs
+      #    a database or the internet. The first renders the portal's own
+      #    location-map partial with PHP, so it uses the runner's own `php`
+      #    (it needs no extension). Not yet seen running on GitHub.
+      - name: 'Geo look-up keeps the form token, in a browser (#1134)'
+        id: geo_lookup_csrf_browser
+        if: always()
+        run: node tools/geo-lookup-csrf-selftest.mjs
+
+      - name: 'Fields that show only when another is chosen, in a browser'
+        id: conditional_fields_browser
+        if: always()
+        run: node tools/conditional-fields-selftest.mjs
+
       - name: 'Saved drafts and the leave-page warning work, in a browser (#1263)'
         id: form_keep_browser
         if: always()
