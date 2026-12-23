@@ -3,6 +3,14 @@
 
 ## [Unreleased] (alpha)
 
+### Suggest my nation, the GOV.UK check limit and the check rounds' fixes (22 December 2026; D-288, D-290, D-291, D-292)
+
+- **Public holidays, Suggest my nation:** a button beside the UK government's list that suggests a nation from the organisation's postcode (`UkGovServices::nationForPostcode()`); a BT postcode is answered from its letters, the free Ordnance Survey service is asked first and the paid one only when it finds nothing; nothing is chosen or saved and the postcode is never kept.
+- **Documents, GOV.UK pages:** "Check for changes" is limited to 200 a day for each organisation, counted in one locked step before GOV.UK is asked.
+- **Check round 1 and 2 fixes:** Public holidays obey the Bank Holidays switch; "Try it" is refused while a service is off; the Ordnance Survey daily count is locked; a failed read of an organisation's own key never falls back to the installation's; the holidays form shows the saved choice; Enter presses "Show me the dates".
+- **Docs sweep:** RELEASE-NOTES.md "Unreleased" rewritten as one grouped plain-English update; DEV_NOTES.md corrects the old "key used by nothing" sentence; the account-merge bullet in `.claude/CLAUDE.md` and `.OpenAI/CONTEXT.md` no longer has the stay-signed-in bullet inside it.
+- **Regression run on MariaDB 10.11 / PHP 8.3:** `.claude-work/regression-run-2026-12-22.md`. Codex has not reviewed this.
+
 ### UK government services: the help guide and the words (22 December 2026; D-291, D-292; package U4)
 
 - **New guide `help/uk-services`** (migration 516, protected route, in `full_schema.sql` too): what the three families do, that everything is off until chosen, the Ordnance Survey key and the paid look-up with its 20-a-day limit, how an installation withholds a service, the GOV.UK page in Documents, what is sent to whom, and that none of it has been tried against the real services. Listed in the Help index and the longer admin guide; linked from Connecting Other Services.
