@@ -125,7 +125,7 @@ jobs:
         # Code Security is on (14-16 December 2026, D-232), so a refused
         # upload now fails this step and is not hidden.
         if: always() && hashFiles('psalm.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4.39.6
+        uses: github/codeql-action/upload-sarif@v4.39.7
         with:
           sarif_file: psalm.sarif
           category: psalm
