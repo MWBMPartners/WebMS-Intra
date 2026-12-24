@@ -11,8 +11,9 @@
  * @author    MWBM Partners Ltd (t/a MWservices)
  * @copyright 2025-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
- * @version   0.8.2
+ * @version   0.8.3
  * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/92
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/issues/623
  * -----------------------------------------------------------------------------
  */
 
@@ -85,7 +86,20 @@ class Totp
     /* ---------------------------------------------------------------------- */
 
     /**
-     * Build an otpauth:// URI for QR code generation.
+     * Build the otpauth:// address an authenticator app reads from a QR
+     * picture. It HOLDS THE PERSON'S SECRET KEY (and their e-mail address,
+     * inside the label): never log it, never put it in a web address that
+     * leaves this server, and draw its picture only with a LOCAL renderer
+     * (`Portal\Core\Qr`) — never hand it to an outside drawing service.
+     *
+     * There used to be a getQrUrl() method below this one. It built a web
+     * address asking chart.googleapis.com (Google) to draw the picture,
+     * which sent every person's secret key AND e-mail address to Google
+     * inside that address. It was removed on 2026-12-24 (owner-approved
+     * security fix, ported from the `alpha` branch — see
+     * web/_apps/auth/2fa/setup.php for the replacement, which draws the
+     * picture on this server and writes it straight into the page). Do not
+     * bring it back.
      */
     public static function getUri(string $base32Secret, string $email, string $issuer): string
     {
@@ -99,15 +113,6 @@ class Totp
         ]);
 
         return 'otpauth://totp/' . $label . '?' . $params;
-    }
-
-    /**
-     * Generate a URL for a QR code image (uses Google Charts API).
-     */
-    public static function getQrUrl(string $uri, int $size = 200): string
-    {
-        return 'https://chart.googleapis.com/chart?chs=' . $size . 'x' . $size
-            . '&cht=qr&chl=' . urlencode($uri) . '&choe=UTF-8';
     }
 
     /* ---------------------------------------------------------------------- */
