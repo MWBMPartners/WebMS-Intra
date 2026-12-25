@@ -117,9 +117,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         For public holidays there is a page of its own, <a href="<?php echo $esc(\Portal\Core\Site::url('admin/calendar/holidays')); ?>">Public holidays</a>.
         It chooses the nation or country, uses the UK government's list where there is one built in, and checks
         once a day so new years are added. A general list is offered only for a country with no official source, and
-        it covers only the countries it names. These lists were written from
-        their published descriptions and tested on made-up examples; if one changes shape, nothing is imported and
-        the page says so.
+        it covers only the countries it names. The readers were tested on made-up
+        examples and have read real answers saved from the UK government's list and the general list; no installation
+        has yet fetched one for itself. If a list changes shape, nothing is imported and the page says so. Both of
+        these lists' licences ask for a credit, which the portal shows with the holidays.
     </p>
     <p>
         To add one, open <a href="<?php echo $esc($feedsUrl); ?>">Outside calendars</a> and choose

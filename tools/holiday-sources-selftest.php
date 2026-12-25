@@ -98,8 +98,13 @@ hs_ok('A1b Scotland has 2nd January, England does not',
     && in_array('2nd January', array_column(HolidaySources::parseUk($uk, 'england-and-wales')['entries'], 'title'), true) === false);
 $w = HolidaySources::parseUk($ukWrapped, 'scotland');
 hs_ok('A1c the same list under a `divisions` wrapper reads the same', $w['complete'] === true && $w['entries'] === HolidaySources::parseUk($uk, 'scotland')['entries']);
+$ukNotes = array_column(HolidaySources::parseUk($uk, 'england-and-wales')['entries'], 'notes');
 hs_ok('A1d a note ("Substitute day") travels as the description',
-    in_array('Substitute day', array_column(HolidaySources::parseUk($uk, 'england-and-wales')['entries'], 'notes'), true) === true);
+    in_array("Substitute day\n\n" . HolidaySources::UK_CREDIT, $ukNotes, true) === true);
+hs_ok('A1e every UK holiday carries the Open Government Licence credit, and no other source\'s',
+    array_filter($ukNotes, static fn (string $n): bool => str_ends_with($n, HolidaySources::UK_CREDIT) === false
+        || str_contains($n, 'OpenHolidays') === true) === []
+    && str_contains(HolidaySources::UK_CREDIT, 'Open Government Licence v3.0') === true);
 
 hs_head('A2. The UK list: every kind of bad answer is refused WHOLE');
 $decoded = json_decode($uk, true);
@@ -163,6 +168,29 @@ foreach ([
 ] as $label => $body) {
     hs_ok('A4e ' . $label . ' is refused whole', HolidaySources::parseGeneral($body, null)['complete'] === false);
 }
+
+$gNotes = array_column($g['entries'], 'notes');
+hs_ok('A4f every general-list holiday carries the OpenHolidays / Open Database License credit, and no other source\'s',
+    array_unique($gNotes) === [HolidaySources::GENERAL_CREDIT]
+    && str_contains(HolidaySources::GENERAL_CREDIT, 'Contains information from OpenHolidays') === true
+    && str_contains(HolidaySources::GENERAL_CREDIT, HolidaySources::ODBL_URL) === true);
+hs_ok('A4g only the two built-in kinds have a credit', HolidaySources::creditFor('data-service') === null
+    && HolidaySources::creditFor('official-address') === null && HolidaySources::creditFor('uk-official') === HolidaySources::UK_CREDIT
+    && HolidaySources::creditFor('general-list') === HolidaySources::GENERAL_CREDIT);
+// 🧨 Planted fault: a COPY of the class with the credit dropped from parseGeneral().
+$planted = str_replace(
+    ["'notes' => self::GENERAL_CREDIT];", 'final class HolidaySources', "require_once __DIR__ . DIRECTORY_SEPARATOR . 'UkGovServices.php';"],
+    ["'notes' => ''];", 'final class HolidaySourcesPlanted', ''],
+    (string) file_get_contents(dirname(__DIR__) . '/web/_core/HolidaySources.php'),
+    $plantCount
+);
+$plantFile = (string) tempnam(sys_get_temp_dir(), 'hsplant');
+file_put_contents($plantFile, $planted);
+require $plantFile;
+unlink($plantFile);
+$bad = \Portal\Core\HolidaySourcesPlanted::parseGeneral($general, null);
+hs_ok('A4h PLANT: with the credit dropped from parseGeneral(), the check above would fail',
+    $plantCount === 3 && array_unique(array_column($bad['entries'], 'notes')) !== [HolidaySources::GENERAL_CREDIT]);
 
 hs_head('A5. A data service the administrator described');
 $map = ['listPath' => 'data.items', 'datePath' => 'day', 'titlePath' => 'info.label', 'notesPath' => 'memo'];

@@ -80,6 +80,45 @@ final class HolidaySources
     /** The general list's address; the country, language and years are added to it. */
     public const GENERAL_URL = 'https://openholidaysapi.org/PublicHolidays';
 
+    // =========================================================================
+    // 📜 The credit lines the data licences require
+    // =========================================================================
+    // The UK government's list is under the Open Government Licence v3.0, and
+    // OpenHolidays' data is under the Open Database License (ODbL, section 4.3).
+    // Both require words naming the source to reach anybody who sees the data.
+    // These constants are the ONE copy of those words: every page takes them
+    // from here (through creditFor()), never types them again. The other two
+    // kinds (an address or data service an administrator typed) have no credit
+    // here, because the portal cannot know their terms.
+
+    public const OPENHOLIDAYS_HOME = 'https://www.openholidaysapi.org/';
+    public const ODBL_URL          = 'https://opendatacommons.org/licenses/odbl/1-0/';
+    public const OGL_URL           = 'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/';
+
+    public const UK_CREDIT = 'Contains public sector information licensed under the Open Government Licence v3.0 ('
+        . self::OGL_URL . ').';
+
+    /** The sentence after the licence says what parseGeneral() does to the data. */
+    public const GENERAL_CREDIT = 'Contains information from OpenHolidays (' . self::OPENHOLIDAYS_HOME . '), which is '
+        . 'made available here under the Open Database License (ODbL) (' . self::ODBL_URL . '). Changed: only the '
+        . 'public holidays for this place are kept, one entry for each day, with the English name where there is one.';
+
+    /** The same credits for print, where the sheet has little room (the year planner). */
+    public const UK_CREDIT_SHORT = 'Contains public sector information licensed under the Open Government Licence v3.0.';
+
+    public const GENERAL_CREDIT_SHORT = 'Contains information from OpenHolidays (openholidaysapi.org), made available '
+        . 'under the Open Database License (opendatacommons.org/licenses/odbl/1-0/).';
+
+    /** The credit for one kind of source, or null where the portal has none to give. */
+    public static function creditFor(string $source, bool $short = false): ?string
+    {
+        return match ($source) {
+            'uk-official'  => $short === true ? self::UK_CREDIT_SHORT : self::UK_CREDIT,
+            'general-list' => $short === true ? self::GENERAL_CREDIT_SHORT : self::GENERAL_CREDIT,
+            default        => null,
+        };
+    }
+
     /** Every kind of source a holiday row can have. */
     public const KINDS = ['uk-official', 'official-address', 'data-service', 'general-list'];
 
@@ -327,7 +366,12 @@ final class HolidaySources
             $entries[] = [
                 'date'  => $date,
                 'title' => trim($title),
-                'notes' => is_string($event['notes'] ?? null) === true ? trim((string) $event['notes']) : '',
+                // The note becomes the event's description, so the credit the
+                // licence requires goes with each holiday (into the calendar
+                // feeds too). An existing holiday gains it at its next check,
+                // which rewrites every description.
+                'notes' => trim((is_string($event['notes'] ?? null) === true ? trim((string) $event['notes']) : '')
+                    . "\n\n" . self::UK_CREDIT),
             ];
         }
 
@@ -384,7 +428,7 @@ final class HolidaySources
                 if ($span >= self::MAX_SPAN_DAYS) {
                     return self::notComplete('One entry in the list covered far too many days, so none of it was used.');
                 }
-                $entries[] = ['date' => $day, 'title' => $name, 'notes' => ''];
+                $entries[] = ['date' => $day, 'title' => $name, 'notes' => self::GENERAL_CREDIT];
                 $day = gmdate('Y-m-d', (int) strtotime($day . ' 12:00:00 UTC') + 86400);
                 $span++;
             }

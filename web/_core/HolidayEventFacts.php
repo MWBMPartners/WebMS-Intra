@@ -99,6 +99,82 @@ final class HolidayEventFacts
         ];
     }
 
+    /**
+     * 📜 The licence credits for a page that lists events by name: only for the
+     * sources of the rows actually shown. Give it the `externalFeedID` of every
+     * row on the page (nulls and repeats are fine). An empty list means no
+     * credit is needed, and is also the answer before the holidays upgrade has
+     * run or when the question fails: it never throws.
+     *
+     * @param array<int, mixed> $feedIds
+     *
+     * @return list<string> The plain-text credits, from HolidaySources::creditFor().
+     */
+    public static function creditForFeeds(\mysqli $db, int $siteId, array $feedIds, bool $short = false): array
+    {
+        $ids = [];
+        foreach ($feedIds as $id) {
+            if ((int) $id > 0) {
+                $ids[(int) $id] = (int) $id;
+            }
+        }
+        if ($ids === [] || self::columnExists($db) === false) {
+            return [];
+        }
+        $sources = [];
+        try {
+            $stmt = $db->prepare(
+                'SELECT DISTINCT holidaySource FROM tblExternalFeeds WHERE siteID = ? AND holidaySource IS NOT NULL '
+                . 'AND feedID IN (' . implode(', ', array_fill(0, count($ids), '?')) . ') ORDER BY holidaySource'
+            );
+            if ($stmt === false) {
+                return [];
+            }
+            $values = array_values($ids);
+            $stmt->bind_param('i' . str_repeat('i', count($values)), $siteId, ...$values);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            while ($row = $result->fetch_assoc()) {
+                $sources[] = (string) $row['holidaySource'];
+            }
+            $stmt->close();
+        } catch (\Throwable) {
+            return [];
+        }
+        $credits = [];
+        foreach ($sources as $source) {
+            $credit = HolidaySources::creditFor($source, $short);
+            if ($credit !== null) {
+                $credits[] = $credit;
+            }
+        }
+
+        return $credits;
+    }
+
+    /**
+     * The same words as HTML: one paragraph, one line per credit, with the
+     * addresses as links. Empty when there is nothing to credit.
+     *
+     * @param list<string> $credits
+     */
+    public static function creditHtml(array $credits, string $attributes = 'class="small text-muted"'): string
+    {
+        if ($credits === []) {
+            return '';
+        }
+        $lines = [];
+        foreach ($credits as $credit) {
+            $line = htmlspecialchars($credit, ENT_QUOTES, 'UTF-8');
+            foreach ([HolidaySources::OPENHOLIDAYS_HOME, HolidaySources::ODBL_URL, HolidaySources::OGL_URL] as $url) {
+                $line = str_replace($url, '<a href="' . $url . '" rel="noopener noreferrer">' . $url . '</a>', $line);
+            }
+            $lines[] = $line;
+        }
+
+        return '<p ' . $attributes . ' data-holiday-credit>' . implode('<br>', $lines) . '</p>';
+    }
+
     /** Forget the column answer (for a test that adds or drops the column). */
     public static function forgetColumnAnswer(): void
     {

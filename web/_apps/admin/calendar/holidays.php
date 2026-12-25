@@ -221,6 +221,14 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <?php foreach ((array) $preview['sample'] as $line): ?><li><?php echo $esc($line); ?></li><?php endforeach; ?>
                         </ul>
                     <?php endif; ?>
+                    <?php
+                    // 📜 The credit people will see, beside the dates it covers.
+                    $previewCredit = \Portal\Core\HolidaySources::creditFor(
+                        ['official' => 'uk-official', 'general' => 'general-list'][(string) ($typed['kind'] ?? '')] ?? ''
+                    );
+                    if ($previewCredit !== null): ?>
+                        <p class="small mb-1">If you switch these on, people who see them are shown: <?php echo $esc($previewCredit); ?></p>
+                    <?php endif; ?>
                     <p class="small text-muted mb-0">Nothing has been saved. Press <em>Switch on</em> (or <em>Save the change</em>) below to use it.</p>
                 <?php else: ?>
                     <p class="small text-danger mb-0"><?php echo $esc($preview['message']); ?></p>
@@ -335,7 +343,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <label class="form-check-label small" for="hol-kind-general">A general list (OpenHolidays), only where no official source is known</label>
             </div>
             <div class="ms-4 mb-2">
-                <div class="small text-muted">It covers about 36 countries, not every country, and is never used for a country that has a built-in official list. The terms under which its data may be used have not been confirmed yet, so check them with its publisher before relying on it.</div>
+                <div class="small text-muted">It covers about 36 countries, not every country, and is never used for a country that has a built-in official list. Its data is under the Open Database License, so people who see these holidays are shown this line: <?php echo $esc(\Portal\Core\HolidaySources::GENERAL_CREDIT); ?></div>
                 <div class="form-check mt-1">
                     <input class="form-check-input" type="checkbox" name="noOfficial" value="1" id="hol-noofficial"<?php echo $val('noOfficial') === '1' ? ' checked' : ''; ?>>
                     <label class="form-check-label small" for="hol-noofficial">I know of no official calendar address or data service for this place.</label>

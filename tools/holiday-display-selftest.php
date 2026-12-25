@@ -55,6 +55,7 @@ const HD_NAME = 'Selftest HD';
 
 function hdRemoveWorld(): void
 {
+    q("DELETE FROM `tblNewsletter` WHERE `title` LIKE 'Selftest HD %'");
     q("DELETE FROM `tblEvents` WHERE `eventName` LIKE 'Selftest HD %'");
     q("DELETE FROM `tblExternalFeeds` WHERE `name` LIKE 'Selftest HD %'");
     hh_removePeople(HD_FROM, HD_TO);
@@ -273,11 +274,109 @@ function hdSaveChecks(): array
         str_contains($getAdmin['body'], 'data-holiday-whole-years') === true && str_contains($text, 'whole years') === true && str_contains($text, 'including dates that have already gone by') === true, substr($text, 0, 120));
     $on('G09b (R7) the page does not say an unlisted year is always left alone: it says what a change of place does to it',
         str_contains($text, 'unless you have just changed the place') === true, substr($text, 0, 120));
-    $on('G10 the general list\'s licence is stated only as not confirmed yet (no licence named as fact)',
-        str_contains($text, 'have not been confirmed yet') === true && stripos($text, 'Open Database Licence') === false && stripos($text, 'ODbL') === false);
+    $on('G10 the general list\'s licence is named, with the credit line people will see',
+        str_contains($text, 'Open Database License') === true && str_contains($text, 'Contains information from OpenHolidays') === true
+        && stripos($text, 'not been confirmed') === false);
 
     return $r;
 }
+
+/**
+ * H. The data licences' credit lines (#1272): on every page that lists a public
+ * holiday by name, only for the source shown, and nowhere else. An organisation
+ * has ONE holiday calendar (`uq_feed_holiday_slot`), so each source is checked
+ * in turn on the same calendar.
+ *
+ * @return array<string,array{0:bool,1:string}>
+ */
+function hdCreditChecks(): array
+{
+    global $member, $adminIn, $feedHoliday, $evCred, $evOrdinary, $evHolidayPub, $soon, $news;
+    hdReset();
+    q('UPDATE `tblExternalFeeds` SET `holidayRegion` = \'england-and-wales\', `isActive` = 1 WHERE `feedID` = ?', 'i', [$feedHoliday]);
+    // Level with the start: the save page's checks may have re-worked who sees it.
+    q('UPDATE `tblEvents` SET `importLevel` = \'public\' WHERE `eventID` = ?', 'i', [$evHolidayPub]);
+    $r  = [];
+    $on = static function (string $label, bool $passed, string $detail = '') use (&$r): void {
+        $r[$label] = [$passed, $detail];
+    };
+    $get  = static fn (string $path, ?array $who = null): array => req($who === null ? $member['jar'] : $who['jar'], 'GET', $path);
+    $text = static fn (string $body): string => (string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($body), ENT_QUOTES, 'UTF-8'));
+    $source = static function (?string $kind) use ($feedHoliday): void {
+        q('UPDATE `tblExternalFeeds` SET `holidaySource` = ? WHERE `feedID` = ?', 'si', [$kind, $feedHoliday]);
+    };
+    $ogl  = 'Contains public sector information licensed under the Open Government Licence v3.0';
+    $odbl = 'Contains information from OpenHolidays';
+    $none = static fn (string $body): bool => str_contains($text($body), $ogl) === false && str_contains($text($body), $odbl) === false
+        && str_contains($body, 'data-holiday-credit') === false;
+    $event = '/calendar/event?slug=' . rawurlencode(hdSlug($evCred));
+    $plan  = '/calendar/year-planner?format=print&year=' . substr($soon, 0, 4);
+
+    foreach (['uk' => ['uk-official', $ogl, $odbl], 'general' => ['general-list', $odbl, $ogl]] as $k => [$kind, $own, $other]) {
+        $source($kind);
+        // Its own credit, once, and nothing of the other source's.
+        $only = static fn (string $body): bool => str_contains($text($body), $own) === true && str_contains($text($body), $other) === false
+            && substr_count($body, 'data-holiday-credit') === 1;
+        $page = $get($event);
+        $on('H01 ' . $k . ': an event page with no description shows its source\'s credit, linked', $only($page['body']) === true
+            && str_contains($page['body'], 'rel="noopener noreferrer"') === true, said($page));
+        foreach (['H03' => 'list', 'H04' => 'month', 'H05' => 'year'] as $label => $view) {
+            $page = $get('/calendar?view=' . $view . '&date=' . $soon);
+            $on($label . ' ' . $k . ': the ' . $view . ' view shows the credit once', $only($page['body']) === true, said($page));
+        }
+        $dash = $get('/');
+        $on('H06 ' . $k . ': the Dashboard\'s "Coming up" shows the credit once', str_contains($dash['body'], HD_NAME . ' Soon holiday') === true && $only($dash['body']) === true, said($dash));
+        $api     = $get('/api/events/list?limit=100');
+        $credits = (array) (json_decode($api['body'], true)['data']['credits'] ?? []);
+        $on('H07 ' . $k . ': the events API lists that credit under `credits`', count($credits) === 1 && str_contains((string) $credits[0], $own) === true, said($api));
+        $page = $get($plan);
+        $on('H08 ' . $k . ': the printed year planner carries the short credit', str_contains($page['body'], 'yp-credit') === true
+            && str_contains($text($page['body']), $own) === true && str_contains($text($page['body']), $other) === false, said($page));
+        $mail = $get('/newsletter/preview?id=' . $news, $adminIn);
+        $on('H08b ' . $k . ': the newsletter\'s events block carries the credit', str_contains($mail['body'], HD_NAME . ' Soon holiday') === true && $only($mail['body']) === true, said($mail));
+    }
+
+    $source('uk-official');
+    q('UPDATE `tblEvents` SET `description` = \'A note of its own.\' WHERE `eventID` = ?', 'i', [$evCred]);
+    $described = $get($event);
+    $on('H02 an event page with a description adds no second credit line', str_contains($described['body'], 'data-holiday-credit') === false && str_contains($described['body'], 'A note of its own.') === true, said($described));
+    q('UPDATE `tblEvents` SET `description` = NULL WHERE `eventID` = ?', 'i', [$evCred]);
+    $ordinary = $get('/calendar/event?slug=' . rawurlencode(hdSlug($evOrdinary)));
+    $on('H02b an ordinary copied-in event has no credit', $none($ordinary['body']) === true);
+    // The visitor's list holds one PUBLIC holiday (title only), and so its credit;
+    // the members-only one is not there. With nothing public, no credit at all.
+    $visitor = req('', 'GET', '/calendar?view=list');
+    q('UPDATE `tblEvents` SET `importLevel` = \'members\' WHERE `eventID` = ?', 'i', [$evHolidayPub]);
+    $hidden = req('', 'GET', '/calendar?view=list');
+    q('UPDATE `tblEvents` SET `importLevel` = \'public\' WHERE `eventID` = ?', 'i', [$evHolidayPub]);
+    $on('H10 a signed-out visitor is shown a credit only when a holiday is listed to them', str_contains($visitor['body'], HD_NAME . ' Public basic holiday') === true
+        && str_contains($text($visitor['body']), $ogl) === true && str_contains($visitor['body'], HD_NAME . ' Soon') === false
+        && $hidden['status'] === 200 && str_contains($hidden['body'], HD_NAME . ' Public') === false && $none($hidden['body']) === true, said($hidden));
+
+    // Ordinary calendars only: the same events, from a calendar that is no longer a holiday source.
+    $source(null);
+    $plain = true;
+    foreach (['/calendar?view=list', '/calendar?view=month&date=' . $soon, '/', $plan] as $path) {
+        $page  = $get($path);
+        $plain = $plain && $page['status'] === 200 && $none($page['body']) === true;
+    }
+    $mail = $get('/newsletter/preview?id=' . $news, $adminIn);
+    $api  = $get('/api/events/list?limit=100');
+    $on('H09 with only ordinary calendars no page, e-mail or API answer carries a credit', $plain === true && $none($mail['body']) === true
+        && array_key_exists('credits', json_decode($api['body'], true)['data'] ?? ['credits' => 1]) === false, said($api));
+    $source('uk-official');
+
+    return $r;
+}
+
+// The world the credit checks add: a holiday three days from now (so it is among
+// the Dashboard's next three) and a newsletter with an events block.
+$soon   = gmdate('Y-m-d', time() + 3 * 86400);
+$evCred = hdEvent('Soon holiday', $feedHoliday, $soon);
+q('UPDATE `tblSettings` SET `settingValue` = \'1\' WHERE `settingKey` = \'newsletter.enabled\' AND `siteID` IS NULL');
+q('INSERT INTO `tblNewsletter` (`siteID`, `title`, `subject`) VALUES (1, \'Selftest HD news\', \'News\')');
+$news = (int) q('SELECT LAST_INSERT_ID() AS i')[0]['i'];
+q('INSERT INTO `tblNewsletterContent` (`newsletterID`, `position`, `blockType`, `payload`) VALUES (?, 1, \'events\', \'{"days":30}\')', 'i', [$news]);
 
 // =============================================================================
 // ✅ The real run
@@ -285,6 +384,11 @@ function hdSaveChecks(): array
 head('A-D. The real pages');
 $base = hdChecks();
 foreach ($base as $label => [$passed, $detail]) {
+    ok($label, $passed, $detail);
+}
+
+head('H. The data licences\' credit lines');
+foreach (hdCreditChecks() as $label => [$passed, $detail]) {
     ok($label, $passed, $detail);
 }
 
@@ -411,5 +515,23 @@ hdPlantSave('P6 the save page forgets its administrator check', '_apps/admin/cal
 hdPlantSave('P7 the save page forgets its form token check', '_apps/admin/calendar/holidays-save.php', "if (Auth::verifyCsrf(is_string(\$_POST['csrf_token'] ?? null) === true ? (string) \$_POST['csrf_token'] : '') === false) {", 'if (false) {', ['G04']);
 hdPlantSave('P8 the page goes back to promising the dates are checked now', '_core/HolidayCalendar.php', "return ['ok' => true, 'message' => 'Saved.' . \$uk['note']];", "return ['ok' => true, 'message' => 'Saved. The dates are checked again now.'];", ['G06']);
 hdPlantSave('P9 the page loses its whole-years warning', '_apps/admin/calendar/holidays.php', 'including dates that have already gone by.', 'and so on.', ['G09']);
-hdPlantSave('P10 the page states the licence as fact again', '_apps/admin/calendar/holidays.php', 'The terms under which its data may be used have not been confirmed yet, so check them with its publisher before relying on it.', 'Its data is published under the Open Database Licence (credit: OpenHolidays).', ['G10']);
+hdPlantSave('P10 the page loses the licence and the credit', '_apps/admin/calendar/holidays.php', 'Its data is under the Open Database License, so people who see these holidays are shown this line: <?php echo $esc(\\Portal\\Core\\HolidaySources::GENERAL_CREDIT); ?>', 'The terms under which its data may be used have not been confirmed yet.', ['G10']);
+
+// ---- the plants for the credit lines (H) ----
+/** A plant judged on the credit checks only. @param list<string> $mustBeRed */
+function hdPlantCredit(string $name, string $find, string $replace, array $mustBeRed): void
+{
+    $original = hh_plant('_core/HolidayEventFacts.php', $find, $replace);
+    $got      = hdCreditChecks();
+    $red      = array_keys(array_filter($got, static fn (array $v): bool => $v[0] === false));
+    $back     = hh_unplant('_core/HolidayEventFacts.php', $original);
+    $redOk    = true;
+    foreach ($mustBeRed as $prefix) {
+        $redOk = $redOk && array_filter($red, static fn (string $l): bool => str_starts_with($l, $prefix)) !== [];
+    }
+    ok('F ' . $name . ': the named checks went red (' . implode(', ', $mustBeRed) . '); red: ' . implode(' ', array_map(static fn (string $l): string => substr($l, 0, 3), $red)), $redOk);
+    ok('F ' . $name . ': the file was put back byte for byte', $back === true);
+}
+hdPlantCredit('P11 creditForFeeds() always answers nothing', "        \$ids = [];\n        foreach (\$feedIds as \$id) {", "        return [];\n        \$ids = [];\n        foreach (\$feedIds as \$id) {", ['H03', 'H04', 'H05', 'H06', 'H08']);
+hdPlantCredit('P12 creditForFeeds() always answers a credit', "        \$ids = [];\n        foreach (\$feedIds as \$id) {", "        return [HolidaySources::UK_CREDIT];\n        \$ids = [];\n        foreach (\$feedIds as \$id) {", ['H09']);
 hh_finish();

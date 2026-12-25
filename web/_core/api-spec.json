@@ -2040,6 +2040,14 @@
                           "type": "object",
                           "description": "The page of events, with the paging figures nested beside them. **This operation used to point at a shared `PaginatedListResponse` shape that nothing actually returned** — flat paging and an array called `items`. That shape was removed on 30 October 2026; the real reply is below.",
                           "properties": {
+                            "credits": {
+                              "type": "array",
+                              "description": "Present only when an event listed is a public holiday from a source whose licence requires a credit. Show these lines wherever you show those events. Plain text, one line per source.",
+                              "items": {
+                                "type": "string",
+                                "description": "One credit line, with the addresses written out."
+                              }
+                            },
                             "events": {
                               "type": "array",
                               "description": "The events on this page. Each omits `description`, `locationWebURL`, `locationPhone` and `locationEmail`, which come only from `detail`.",
@@ -4855,7 +4863,7 @@
           "Events"
         ],
         "summary": "List published events for the current site (v1)",
-        "description": "Requires scope `events:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/events/list`. **Who sees which events (#514):** a signed-in session sees what the calendar would show that person — public events, members-only events of an organisation they are an active member of (or administer), and events imported from outside calendars by their own level. An API key sees the organisation's own published events as before, and an event imported from an outside calendar exactly when a signed-out visitor could see it, in the same detail — unless its calendar, or a choice or rule covering it, is set 'Don't show via API'. Details are limited where `detailsLimited` is true (only title, date and time are sent). An event the caller may not see is simply absent from the list and from the counts.",
+        "description": "Requires scope `events:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/events/list`. **Who sees which events (#514):** a signed-in session sees what the calendar would show that person — public events, members-only events of an organisation they are an active member of (or administer), and events imported from outside calendars by their own level. An API key sees the organisation's own published events as before, and an event imported from an outside calendar exactly when a signed-out visitor could see it, in the same detail — unless its calendar, or a choice or rule covering it, is set 'Don't show via API'. Details are limited where `detailsLimited` is true (only title, date and time are sent). An event the caller may not see is simply absent from the list and from the counts. The answer may also carry `data.credits`, the licence credit lines to show with any public holidays listed.",
         "security": [
           {
             "bearerAuth": []

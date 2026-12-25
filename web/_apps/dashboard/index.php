@@ -864,6 +864,12 @@ if ($showFirstRun === true) {
             </div>
         <?php endforeach; ?>
         </div>
+        <?php
+        // 📜 The data licences' credit for any public holiday listed above.
+        echo \Portal\Core\HolidayEventFacts::creditHtml(
+            \Portal\Core\HolidayEventFacts::creditForFeeds($mysqli, $siteId, array_column($comingUp, 'externalFeedID'))
+        );
+        ?>
     <?php endif; ?>
 </section>
 <?php endif; ?>

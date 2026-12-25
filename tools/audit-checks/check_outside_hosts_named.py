@@ -180,6 +180,11 @@ NOT_ABOUT_ANYBODY: dict[str, tuple[str, str]] = {
     "dashboard.hcaptcha.com": (LINK, "Where an administrator gets robot-check keys (admin page)."),
     "learn.microsoft.com": (LINK, "Set-up guidance on an admin page."),
     "www.php.net": (LINK, "A help link on a server-information page."),
+    # 📜 The credit lines the holiday data's licences require (#1272): printed
+    #    on pages and in the newsletter; followed only if a person clicks.
+    "www.openholidaysapi.org": (LINK, "The source named in the OpenHolidays credit line."),
+    "opendatacommons.org": (LINK, "The Open Database License's text, linked from the OpenHolidays credit line."),
+    "www.nationalarchives.gov.uk": (LINK, "The Open Government Licence's text, linked from the bank-holiday credit line."),
     # --- names inside a file format ----------------------------------------------
     "www.w3.org": (NAME_ONLY, "XML and SVG namespace names."),
     "adaptivecards.io": (NAME_ONLY, "The Adaptive Card format's schema name inside a Teams chat message; it is a label in the message, never contacted."),
@@ -624,6 +629,15 @@ PER_FILE: dict[str, dict[str, int]] = {
     # 🇬🇧 U1 (D-291): the UK government services library asks www.gov.uk in three
     #    places and Ordnance Survey's api.os.uk in two. HolidaySources keeps its
     #    own address until it is moved over to the library (a later package).
+    'www.openholidaysapi.org': {
+        '_core/HolidaySources.php': 1,
+    },
+    'opendatacommons.org': {
+        '_core/HolidaySources.php': 1,
+    },
+    'www.nationalarchives.gov.uk': {
+        '_core/HolidaySources.php': 1,
+    },
     'www.gov.uk': {
         '_core/DocumentLinks.php': 1,
         '_core/HolidaySources.php': 1,

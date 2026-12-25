@@ -2486,6 +2486,7 @@ reads as reassurance. Run the loop above — it takes seconds.
 - A bad, cut, empty or failed answer removes nothing; a year the source does not hold keeps what it had. The event page of a holiday shows a "Public holiday" badge and takes no answers.
 - Admin, Integrations, Geocoding keeps an optional Ordnance Survey key (own, or the installation's), sealed and never shown again. It is used by the Ordnance Survey look-ups below.
 - Tested on hand-made examples of each list's published shape, and real UK and OpenHolidays answers saved on 25 December 2026 were read once; no installation has made a live call.
+- The licence credit (Open Government Licence v3.0 for the UK list, Open Database License for OpenHolidays) is in each holiday's description and at the foot of pages, newsletters, year planner prints and API answers that list it.
 
 ## UK government services (D-291, D-292)
 - Admin, Integrations, UK government services: one page for the bank holidays list, GOV.UK search, GOV.UK page details and the two Ordnance Survey postcode look-ups (place names free, addresses paid). Everything is off until an organisation's administrator switches it on; whoever runs the installation can withhold any service from every organisation (the stricter choice wins). The page lists the other services in the three families with the plain reason none is offered.

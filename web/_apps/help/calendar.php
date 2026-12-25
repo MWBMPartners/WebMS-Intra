@@ -187,6 +187,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </ul>
     <p>The category colour is also picked up by the auto-generated legend at the top of the year planner.</p>
     <p>Public holidays brought in from the official list get their own category, "Public holidays", in text-only style, and an event page for one shows a badge and takes no answers. An administrator sets this up at Outside calendars, Public holidays.</p>
+    <p>The licences of two of the lists ask for the source to be named. So a holiday from the UK government's list or from the general list (OpenHolidays) carries a short credit line: in its description, and once at the foot of pages, the newsletter and the printed year planner that list it by name. It cannot be switched off.</p>
 </section>
 
 <!-- 6️⃣ Admin: Month themes -->

@@ -1145,6 +1145,14 @@ endif;
                 <div class="mb-4">
                     <p><?php echo nl2br(htmlspecialchars($event['description'], ENT_QUOTES, 'UTF-8')); ?></p>
                 </div>
+            <?php elseif ($holiday !== null): ?>
+                <?php
+                // 📜 A public holiday's description carries the data licence's
+                //    credit; say it here only when there is no description to
+                //    show (a title-only view, or one not yet re-checked).
+                $holidayCredit = \Portal\Core\HolidaySources::creditFor((string) $holiday['source']);
+                echo \Portal\Core\HolidayEventFacts::creditHtml($holidayCredit === null ? [] : [$holidayCredit]);
+                ?>
             <?php endif; ?>
 
             <!-- 👤 People -->
