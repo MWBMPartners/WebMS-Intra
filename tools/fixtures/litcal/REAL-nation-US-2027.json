@@ -1,0 +1,1381 @@
+{
+ "litcal": [
+  {
+   "event_key": "Advent1_vigil",
+   "event_idx": 1194,
+   "name": "First Sunday of Advent Vigil Mass",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 7,
+   "grade_lcl": "celebration with precedence over solemnities",
+   "grade_abbr": "S✝",
+   "grade_display": "",
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-11-28T00:00:00+00:00",
+   "year": 2026,
+   "month": 11,
+   "month_short": "Nov",
+   "month_long": "November",
+   "day": 28,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "is_vigil_mass": true,
+   "is_vigil_for": "Advent1",
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "Advent1",
+   "event_idx": 639,
+   "name": "First Sunday of Advent",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 7,
+   "grade_lcl": "celebration with precedence over solemnities",
+   "grade_abbr": "S✝",
+   "grade_display": "",
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-11-29T00:00:00+00:00",
+   "year": 2026,
+   "month": 11,
+   "month_short": "Nov",
+   "month_long": "November",
+   "day": 29,
+   "day_of_the_week_iso8601": 7,
+   "day_of_the_week_short": "Sun",
+   "day_of_the_week_long": "Sunday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "has_vigil_mass": true,
+   "has_vesper_i": true,
+   "has_vesper_ii": true,
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StAndrewAp",
+   "event_idx": 727,
+   "name": "Saint Andrew, Apostle",
+   "color": [
+    "red"
+   ],
+   "color_lcl": [
+    "red"
+   ],
+   "grade": 4,
+   "grade_lcl": "FEAST",
+   "grade_abbr": "F",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-11-30T00:00:00+00:00",
+   "year": 2026,
+   "month": 11,
+   "month_short": "Nov",
+   "month_long": "November",
+   "day": 30,
+   "day_of_the_week_iso8601": 1,
+   "day_of_the_week_short": "Mon",
+   "day_of_the_week_long": "Monday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 0,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "AdventWeekday1Tuesday",
+   "event_idx": 731,
+   "name": "Tuesday of the 1st Week of Advent",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 0,
+   "grade_lcl": "weekday",
+   "grade_abbr": "w",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-01T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 1,
+   "day_of_the_week_iso8601": 2,
+   "day_of_the_week_short": "Tue",
+   "day_of_the_week_long": "Tuesday",
+   "readings": {
+    "first_reading": "Isaiah 11:1-10",
+    "responsorial_psalm": "Psalm 72:1-2, 7-8, 12-13, 17",
+    "gospel_acclamation": "",
+    "gospel": "Luke 10:21-24"
+   },
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "AdventWeekday1Wednesday",
+   "event_idx": 732,
+   "name": "Wednesday of the 1st Week of Advent",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 0,
+   "grade_lcl": "weekday",
+   "grade_abbr": "w",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-02T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 2,
+   "day_of_the_week_iso8601": 3,
+   "day_of_the_week_short": "Wed",
+   "day_of_the_week_long": "Wednesday",
+   "readings": {
+    "first_reading": "Isaiah 25:6-10a",
+    "responsorial_psalm": "Psalm 23:1-3a, 3b-4, 5, 6",
+    "gospel_acclamation": "",
+    "gospel": "Matthew 15:29-37"
+   },
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StFrancisXavier",
+   "event_idx": 849,
+   "name": "Saint Francis Xavier, Priest",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 3,
+   "grade_lcl": "Memorial",
+   "grade_abbr": "M",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-12-03T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 3,
+   "day_of_the_week_iso8601": 4,
+   "day_of_the_week_short": "Thu",
+   "day_of_the_week_long": "Thursday",
+   "readings": {
+    "first_reading": "1 Corinthians 9:16-19, 22-23",
+    "responsorial_psalm": "Psalm 117:1bc, 2",
+    "gospel_acclamation": "Matthew 28:19a, 20b",
+    "gospel": "Mark 16:15-20"
+   },
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "AdventWeekday1Friday",
+   "event_idx": 734,
+   "name": "Friday of the 1st Week of Advent",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 0,
+   "grade_lcl": "weekday",
+   "grade_abbr": "w",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-04T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 4,
+   "day_of_the_week_iso8601": 5,
+   "day_of_the_week_short": "Fri",
+   "day_of_the_week_long": "Friday",
+   "readings": {
+    "first_reading": "Isaiah 29:17-24",
+    "responsorial_psalm": "Psalm 27:1, 4, 13-14",
+    "gospel_acclamation": "",
+    "gospel": "Matthew 9:27-31"
+   },
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StJohnDamascene",
+   "event_idx": 952,
+   "name": "Saint John Damascene, Priest and Doctor of the Church",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 2,
+   "grade_lcl": "optional memorial",
+   "grade_abbr": "m",
+   "grade_display": null,
+   "common": [
+    "Pastors:For One Pastor",
+    "Doctors"
+   ],
+   "common_lcl": "From the Common of Pastors: For One Pastor; or From the Common of Doctors",
+   "type": "fixed",
+   "date": "2026-12-04T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 4,
+   "day_of_the_week_iso8601": 5,
+   "day_of_the_week_short": "Fri",
+   "day_of_the_week_long": "Friday",
+   "readings": {
+    "first_reading": "2 Timothy 1:13-14, 2:1-3",
+    "responsorial_psalm": "Psalm 19:8, 9, 10, 11",
+    "gospel_acclamation": "John 14:23",
+    "gospel": "Matthew 25:14-30"
+   },
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "AdventWeekday1Saturday",
+   "event_idx": 735,
+   "name": "Saturday of the 1st Week of Advent",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 0,
+   "grade_lcl": "weekday",
+   "grade_abbr": "w",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-05T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 5,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "Isaiah 30:19-21, 23-26",
+    "responsorial_psalm": "Psalm 147:1-2, 3-4, 5-6",
+    "gospel_acclamation": "Isaiah 33:22",
+    "gospel": "Matthew 9:35-38;10:1, 5a, 6-8"
+   },
+   "psalter_week": 1,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "Advent2_vigil",
+   "event_idx": 1195,
+   "name": "Second Sunday of Advent Vigil Mass",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 7,
+   "grade_lcl": "celebration with precedence over solemnities",
+   "grade_abbr": "S✝",
+   "grade_display": "",
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-05T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 5,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "is_vigil_mass": true,
+   "is_vigil_for": "Advent2",
+   "psalter_week": 2,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "Advent2",
+   "event_idx": 640,
+   "name": "Second Sunday of Advent",
+   "color": [
+    "purple"
+   ],
+   "color_lcl": [
+    "purple"
+   ],
+   "grade": 7,
+   "grade_lcl": "celebration with precedence over solemnities",
+   "grade_abbr": "S✝",
+   "grade_display": "",
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-06T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 6,
+   "day_of_the_week_iso8601": 7,
+   "day_of_the_week_short": "Sun",
+   "day_of_the_week_long": "Sunday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "has_vigil_mass": true,
+   "has_vesper_i": true,
+   "has_vesper_ii": true,
+   "psalter_week": 2,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StAmbrose",
+   "event_idx": 851,
+   "name": "Saint Ambrose, Bishop and Doctor of the Church",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 3,
+   "grade_lcl": "Memorial",
+   "grade_abbr": "M",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-12-07T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 7,
+   "day_of_the_week_iso8601": 1,
+   "day_of_the_week_short": "Mon",
+   "day_of_the_week_long": "Monday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 2,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "ImmaculateConception_vigil",
+   "event_idx": 1220,
+   "name": "The Immaculate Conception of the Blessed Virgin Mary, Patronal feastday of the United States of America Vigil Mass",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 6,
+   "grade_lcl": "SOLEMNITY",
+   "grade_abbr": "S",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-12-07T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 7,
+   "day_of_the_week_iso8601": 1,
+   "day_of_the_week_short": "Mon",
+   "day_of_the_week_long": "Monday",
+   "readings": {
+    "first_reading": "Genesis 3:9-15, 20",
+    "responsorial_psalm": "Psalm 98:1, 2-3ab, 3cd-4",
+    "second_reading": "Ephesians 1:3-6, 11-12",
+    "gospel_acclamation": "Luke 1:28",
+    "gospel": "Luke 1:26-38"
+   },
+   "is_vigil_mass": true,
+   "is_vigil_for": "ImmaculateConception",
+   "psalter_week": 0,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent",
+   "holy_day_of_obligation": true
+  },
+  {
+   "event_key": "ImmaculateConception",
+   "event_idx": 677,
+   "name": "The Immaculate Conception of the Blessed Virgin Mary, Patronal feastday of the United States of America",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 6,
+   "grade_lcl": "SOLEMNITY",
+   "grade_abbr": "S",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-12-08T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 8,
+   "day_of_the_week_iso8601": 2,
+   "day_of_the_week_short": "Tue",
+   "day_of_the_week_long": "Tuesday",
+   "readings": {
+    "first_reading": "Genesis 3:9-15, 20",
+    "responsorial_psalm": "Psalm 98:1, 2-3ab, 3cd-4",
+    "second_reading": "Ephesians 1:3-6, 11-12",
+    "gospel_acclamation": "Luke 1:28",
+    "gospel": "Luke 1:26-38"
+   },
+   "has_vigil_mass": true,
+   "has_vesper_i": true,
+   "has_vesper_ii": true,
+   "psalter_week": 0,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent",
+   "holy_day_of_obligation": true
+  },
+  {
+   "event_key": "JuanDiego",
+   "event_idx": 980,
+   "name": "Saint Juan Diego Cuauhtlatoatzin",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 2,
+   "grade_lcl": "optional memorial",
+   "grade_abbr": "m",
+   "grade_display": null,
+   "common": [
+    "Holy Men and Women:For One Saint"
+   ],
+   "common_lcl": "From the Common of Holy Men and Women: For One Saint",
+   "type": "fixed",
+   "date": "2026-12-09T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 9,
+   "day_of_the_week_iso8601": 3,
+   "day_of_the_week_short": "Wed",
+   "day_of_the_week_long": "Wednesday",
+   "readings": {
+    "first_reading": "1 Corinthians 1:26-31",
+    "responsorial_psalm": "Psalm 131:1bcde, 2, 3",
+    "gospel_acclamation": "Matthew 11:25",
+    "gospel": "Matthew 11:25-30"
+   },
+   "psalter_week": 2,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "OurLadyOfLoreto",
+   "event_idx": 982,
+   "name": "Blessed Virgin Mary of Loreto",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 2,
+   "grade_lcl": "optional memorial",
+   "grade_abbr": "m",
+   "grade_display": null,
+   "common": [
+    "Blessed Virgin Mary"
+   ],
+   "common_lcl": "From the Common of the Blessed Virgin Mary",
+   "type": "fixed",
+   "date": "2026-12-10T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 10,
+   "day_of_the_week_iso8601": 4,
+   "day_of_the_week_short": "Thu",
+   "day_of_the_week_long": "Thursday",
+   "readings": {
+    "first_reading": "Isaiah 7: 10-14; 8: 10",
+    "responsorial_psalm": "Luke 1: 46-47, 48-49, 50-51, 52-53, 54-55",
+    "gospel_acclamation": "Luke 1: 28",
+    "gospel": "Luke 1: 26-38"
+   },
+   "psalter_week": 2,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StDamasusIPope",
+   "event_idx": 954,
+   "name": "Saint Damasus I, Pope",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 2,
+   "grade_lcl": "optional memorial",
+   "grade_abbr": "m",
+   "grade_display": null,
+   "common": [
+    "Pastors:For a Pope"
+   ],
+   "common_lcl": "From the Common of Pastors: For a Pope",
+   "type": "fixed",
+   "date": "2026-12-11T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 11,
+   "day_of_the_week_iso8601": 5,
+   "day_of_the_week_short": "Fri",
+   "day_of_the_week_long": "Friday",
+   "readings": {
+    "first_reading": "Acts 20:17-18a, 28-32, 36",
+    "responsorial_psalm": "Psalm 110:1, 2, 3, 4",
+    "gospel_acclamation": "John 15:15b",
+    "gospel": "John 15:9-17"
+   },
+   "psalter_week": 2,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "OurLadyOfGuadalupe",
+   "event_idx": 979,
+   "name": "[ USA ] Our Lady of Guadalupe",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 4,
+   "grade_lcl": "FEAST",
+   "grade_abbr": "F",
+   "grade_display": null,
+   "common": [
+    "Blessed Virgin Mary"
+   ],
+   "common_lcl": "From the Common of the Blessed Virgin Mary",
+   "type": "fixed",
+   "date": "2026-12-12T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 12,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "Zechariah 2:14-17|Revelation 11:19a; 12:1-6a, 10ab",
+    "responsorial_psalm": "Judith 13:18bcde, 19",
+    "gospel_acclamation": "",
+    "gospel": "Luke 1:26-38|Luke 1:39-47"
+   },
+   "psalter_week": 0,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StJohnCross",
+   "event_idx": 854,
+   "name": "Saint John of the Cross, Priest and Doctor of the Church",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 3,
+   "grade_lcl": "Memorial",
+   "grade_abbr": "M",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-12-14T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 14,
+   "day_of_the_week_iso8601": 1,
+   "day_of_the_week_short": "Mon",
+   "day_of_the_week_long": "Monday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 3,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StPeterCanisius",
+   "event_idx": 955,
+   "name": "Saint Peter Canisius, Priest and Doctor of the Church",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 1,
+   "grade_lcl": "commemoration",
+   "grade_abbr": "m*",
+   "grade_display": null,
+   "common": [
+    "Pastors:For One Pastor",
+    "Doctors"
+   ],
+   "common_lcl": "From the Common of Pastors: For One Pastor; or From the Common of Doctors",
+   "type": "fixed",
+   "date": "2026-12-21T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 21,
+   "day_of_the_week_iso8601": 1,
+   "day_of_the_week_short": "Mon",
+   "day_of_the_week_long": "Monday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 4,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "StJohnKanty",
+   "event_idx": 957,
+   "name": "Saint John of Kanty, Priest",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 1,
+   "grade_lcl": "commemoration",
+   "grade_abbr": "m*",
+   "grade_display": null,
+   "common": [
+    "Pastors:For One Pastor",
+    "Holy Men and Women:For Those Who Practiced Works of Mercy"
+   ],
+   "common_lcl": "From the Common of Pastors: For One Pastor; or From the Common of Holy Men and Women: For Those Who Practiced Works of Mercy",
+   "type": "fixed",
+   "date": "2026-12-23T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 23,
+   "day_of_the_week_iso8601": 3,
+   "day_of_the_week_short": "Wed",
+   "day_of_the_week_long": "Wednesday",
+   "readings": {
+    "first_reading": "James 2:14-17",
+    "responsorial_psalm": "Psalm 112:1bc-2, 3-4, 5-7, 6-8, 9",
+    "gospel_acclamation": "John 3:34",
+    "gospel": "Luke 6:27-38"
+   },
+   "psalter_week": 4,
+   "liturgical_season": "ADVENT",
+   "liturgical_season_lcl": "Advent"
+  },
+  {
+   "event_key": "Christmas_vigil",
+   "event_idx": 1190,
+   "name": "Christmas Vigil Mass",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 7,
+   "grade_lcl": "celebration with precedence over solemnities",
+   "grade_abbr": "S✝",
+   "grade_display": "",
+   "common": [],
+   "common_lcl": "",
+   "type": "fixed",
+   "date": "2026-12-24T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 24,
+   "day_of_the_week_iso8601": 4,
+   "day_of_the_week_short": "Thu",
+   "day_of_the_week_long": "Thursday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "is_vigil_mass": true,
+   "is_vigil_for": "Christmas",
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas",
+   "holy_day_of_obligation": true
+  },
+  {
+   "event_key": "Christmas",
+   "event_idx": 635,
+   "name": "Christmas",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 7,
+   "grade_lcl": "celebration with precedence over solemnities",
+   "grade_abbr": "S✝",
+   "grade_display": "",
+   "common": [],
+   "common_lcl": "",
+   "type": "fixed",
+   "date": "2026-12-25T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 25,
+   "day_of_the_week_iso8601": 5,
+   "day_of_the_week_short": "Fri",
+   "day_of_the_week_long": "Friday",
+   "readings": {
+    "night": {
+     "first_reading": "",
+     "responsorial_psalm": "",
+     "second_reading": "",
+     "gospel_acclamation": "",
+     "gospel": ""
+    },
+    "dawn": {
+     "first_reading": "",
+     "responsorial_psalm": "",
+     "second_reading": "",
+     "gospel_acclamation": "",
+     "gospel": ""
+    },
+    "day": {
+     "first_reading": "",
+     "responsorial_psalm": "",
+     "second_reading": "",
+     "gospel_acclamation": "",
+     "gospel": ""
+    }
+   },
+   "has_vigil_mass": true,
+   "has_vesper_i": true,
+   "has_vesper_ii": true,
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas",
+   "holy_day_of_obligation": true
+  },
+  {
+   "event_key": "StStephenProtomartyr",
+   "event_idx": 728,
+   "name": "Saint Stephen, The First Martyr",
+   "color": [
+    "red"
+   ],
+   "color_lcl": [
+    "red"
+   ],
+   "grade": 4,
+   "grade_lcl": "FEAST",
+   "grade_abbr": "F",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-12-26T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 26,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "HolyFamily_vigil",
+   "event_idx": 1222,
+   "name": "Holy Family of Jesus, Mary and Joseph Vigil Mass",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 5,
+   "grade_lcl": "FEAST OF THE LORD",
+   "grade_abbr": "F✝",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-26T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 26,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "is_vigil_mass": true,
+   "is_vigil_for": "HolyFamily",
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "HolyFamily",
+   "event_idx": 684,
+   "name": "Holy Family of Jesus, Mary and Joseph",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 5,
+   "grade_lcl": "FEAST OF THE LORD",
+   "grade_abbr": "F✝",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2026-12-27T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 27,
+   "day_of_the_week_iso8601": 7,
+   "day_of_the_week_short": "Sun",
+   "day_of_the_week_long": "Sunday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "has_vigil_mass": true,
+   "has_vesper_i": true,
+   "has_vesper_ii": true,
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "HolyInnocents",
+   "event_idx": 730,
+   "name": "The Holy Innocents, Martyrs",
+   "color": [
+    "red"
+   ],
+   "color_lcl": [
+    "red"
+   ],
+   "grade": 4,
+   "grade_lcl": "FEAST",
+   "grade_abbr": "F",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2026-12-28T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 28,
+   "day_of_the_week_iso8601": 1,
+   "day_of_the_week_short": "Mon",
+   "day_of_the_week_long": "Monday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "StThomasBecket",
+   "event_idx": 959,
+   "name": "Saint Thomas Becket, Bishop and Martyr",
+   "color": [
+    "white",
+    "red"
+   ],
+   "color_lcl": [
+    "white",
+    "red"
+   ],
+   "grade": 1,
+   "grade_lcl": "commemoration",
+   "grade_abbr": "m*",
+   "grade_display": null,
+   "common": [
+    "Martyrs:For One Martyr",
+    "Pastors:For a Bishop"
+   ],
+   "common_lcl": "From the Common of Martyrs: For One Martyr; or From the Common of Pastors: For a Bishop",
+   "type": "fixed",
+   "date": "2026-12-29T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 29,
+   "day_of_the_week_iso8601": 2,
+   "day_of_the_week_short": "Tue",
+   "day_of_the_week_long": "Tuesday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "StSylvesterIPope",
+   "event_idx": 961,
+   "name": "Saint Sylvester I, Pope",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 1,
+   "grade_lcl": "commemoration",
+   "grade_abbr": "m*",
+   "grade_display": null,
+   "common": [
+    "Pastors:For a Pope"
+   ],
+   "common_lcl": "From the Common of Pastors: For a Pope",
+   "type": "fixed",
+   "date": "2026-12-31T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 31,
+   "day_of_the_week_iso8601": 4,
+   "day_of_the_week_short": "Thu",
+   "day_of_the_week_long": "Thursday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "MaryMotherOfGod_vigil",
+   "event_idx": 594,
+   "name": "Mary, Mother of God Vigil Mass",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 6,
+   "grade_lcl": "SOLEMNITY",
+   "grade_abbr": "S",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "fixed",
+   "date": "2026-12-31T00:00:00+00:00",
+   "year": 2026,
+   "month": 12,
+   "month_short": "Dec",
+   "month_long": "December",
+   "day": 31,
+   "day_of_the_week_iso8601": 4,
+   "day_of_the_week_short": "Thu",
+   "day_of_the_week_long": "Thursday",
+   "readings": {
+    "first_reading": "Numbers 6:22-27",
+    "responsorial_psalm": "Psalm 66 (67)",
+    "second_reading": "Galatians 4:4-7",
+    "gospel_acclamation": "Hebrews 1:1-2",
+    "gospel": "Luke 2:16-21"
+   },
+   "is_vigil_mass": true,
+   "is_vigil_for": "MaryMotherOfGod",
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas",
+   "holy_day_of_obligation": true
+  },
+  {
+   "event_key": "MaryMotherOfGod",
+   "event_idx": 38,
+   "name": "Mary, Mother of God",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 6,
+   "grade_lcl": "SOLEMNITY",
+   "grade_abbr": "S",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "fixed",
+   "date": "2027-01-01T00:00:00+00:00",
+   "year": 2027,
+   "month": 1,
+   "month_short": "Jan",
+   "month_long": "January",
+   "day": 1,
+   "day_of_the_week_iso8601": 5,
+   "day_of_the_week_short": "Fri",
+   "day_of_the_week_long": "Friday",
+   "readings": {
+    "first_reading": "Numbers 6:22-27",
+    "responsorial_psalm": "Psalm 66 (67)",
+    "second_reading": "Galatians 4:4-7",
+    "gospel_acclamation": "Hebrews 1:1-2",
+    "gospel": "Luke 2:16-21"
+   },
+   "has_vigil_mass": true,
+   "has_vesper_i": true,
+   "has_vesper_ii": true,
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas",
+   "holy_day_of_obligation": true
+  },
+  {
+   "event_key": "StsBasilGreg",
+   "event_idx": 157,
+   "name": "Saints Basil the Great and Gregory Nazianzen, Bishops and Doctors of the Church",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 3,
+   "grade_lcl": "Memorial",
+   "grade_abbr": "M",
+   "grade_display": null,
+   "common": [
+    "Proper"
+   ],
+   "common_lcl": "Proper",
+   "type": "fixed",
+   "date": "2027-01-02T00:00:00+00:00",
+   "year": 2027,
+   "month": 1,
+   "month_short": "Jan",
+   "month_long": "January",
+   "day": 2,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "Ephesians 4:1-7,11-13",
+    "responsorial_psalm": "Psalm 23",
+    "gospel_acclamation": "Matthew 23:9b,10b",
+    "gospel": "Matthew 23:8-12"
+   },
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "BaptismLord_vigil",
+   "event_idx": 602,
+   "name": "Baptism of the Lord Vigil Mass",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 5,
+   "grade_lcl": "FEAST OF THE LORD",
+   "grade_abbr": "F✝",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2027-01-09T00:00:00+00:00",
+   "year": 2027,
+   "month": 1,
+   "month_short": "Jan",
+   "month_long": "January",
+   "day": 9,
+   "day_of_the_week_iso8601": 6,
+   "day_of_the_week_short": "Sat",
+   "day_of_the_week_long": "Saturday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "is_vigil_mass": true,
+   "is_vigil_for": "BaptismLord",
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  },
+  {
+   "event_key": "BaptismLord",
+   "event_idx": 48,
+   "name": "Baptism of the Lord",
+   "color": [
+    "white"
+   ],
+   "color_lcl": [
+    "white"
+   ],
+   "grade": 5,
+   "grade_lcl": "FEAST OF THE LORD",
+   "grade_abbr": "F✝",
+   "grade_display": null,
+   "common": [],
+   "common_lcl": "",
+   "type": "mobile",
+   "date": "2027-01-10T00:00:00+00:00",
+   "year": 2027,
+   "month": 1,
+   "month_short": "Jan",
+   "month_long": "January",
+   "day": 10,
+   "day_of_the_week_iso8601": 7,
+   "day_of_the_week_short": "Sun",
+   "day_of_the_week_long": "Sunday",
+   "readings": {
+    "first_reading": "",
+    "responsorial_psalm": "",
+    "second_reading": "",
+    "gospel_acclamation": "",
+    "gospel": ""
+   },
+   "liturgical_year": "YEAR B",
+   "has_vigil_mass": true,
+   "has_vesper_i": true,
+   "has_vesper_ii": true,
+   "psalter_week": 0,
+   "liturgical_season": "CHRISTMAS",
+   "liturgical_season_lcl": "Christmas"
+  }
+ ],
+ "settings": {
+  "year": 2027,
+  "epiphany": "SUNDAY_JAN2_JAN8",
+  "ascension": "SUNDAY",
+  "corpus_christi": "SUNDAY",
+  "locale": "en_US",
+  "return_type": "JSON",
+  "year_type": "LITURGICAL",
+  "eternal_high_priest": false,
+  "holydays_of_obligation": {
+   "Christmas": true,
+   "Epiphany": false,
+   "Ascension": true,
+   "CorpusChristi": false,
+   "MaryMotherOfGod": true,
+   "ImmaculateConception": true,
+   "Assumption": true,
+   "StJoseph": false,
+   "StsPeterPaulAp": false,
+   "AllSaints": true
+  },
+  "national_calendar": "US"
+ },
+ "metadata": {
+  "version": "5.7",
+  "timestamp": 1797490413,
+  "date_time": "2026-12-17T07:53:33+01:00"
+ },
+ "messages": [
+  "'31st Sunday of Ordinary Time' is superseded by the SOLEMNITY 'All Saints' in the year 2026.",
+  "'10th Sunday of Ordinary Time' is superseded by the <i>celebration with precedence over solemnities</i> 'Corpus Christi' in the year 2026."
+ ]
+}
