@@ -182,6 +182,9 @@ final class GovUkDocuments
                 ? 'GOV.UK has withdrawn that page, so it was not added.'
                 : 'GOV.UK says that page has moved, so it was not added. Search again for its new place.'];
         }
+        if (($data['state'] ?? '') === 'moved') {
+            return ['ok' => false, 'sentence' => 'GOV.UK says that page has moved, so nothing was added. Search again for its new address.'];
+        }
         $title = mb_substr((string) ($data['title'] ?? ''), 0, 255);
         if ($title === '') {
             return ['ok' => false, 'sentence' => 'GOV.UK gave no title for that page, so nothing was added.'];

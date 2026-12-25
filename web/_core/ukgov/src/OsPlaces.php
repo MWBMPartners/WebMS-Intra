@@ -109,7 +109,11 @@ final class OsPlaces
             if (is_array($entry) !== true) {
                 return Outcome::failed(Outcome::NOT_UNDERSTOOD);
             }
-            $nation = Nation::fromCode($entry['COUNTRY_CODE'] ?? null);
+            $code = $entry['COUNTRY_CODE'] ?? null;
+            if (is_string($code) === true && strtoupper(trim($code)) === Nation::UNASSIGNED_CODE) {
+                continue;
+            }
+            $nation = Nation::fromCode($code);
             if ($nation === null) {
                 return Outcome::failed(Outcome::NOT_UNDERSTOOD);
             }

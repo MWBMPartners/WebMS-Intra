@@ -37,9 +37,10 @@ final class Nation
 
     /**
      * What Ordnance Survey's one-letter country code means. E, W, S and N are
-     * the four nations; L (Channel Islands), M (Isle of Man) and J (Jersey) are
-     * not part of the UK. HAND-READ from the service's guide, not yet seen in a
-     * real answer (the plan's "Gate 0"): an unknown letter is refused, never guessed.
+     * the four nations; L (Channel Islands) and M (Isle of Man) are not part of
+     * the UK. The letters are as Ordnance Survey's published code list gives them
+     * (checked 25 December 2026; no real answer seen, there being no key). An
+     * unknown letter is refused, never guessed.
      */
     private const CODES = [
         'E' => self::ENGLAND,
@@ -48,7 +49,6 @@ final class Nation
         'N' => self::NORTHERN_IRELAND,
         'L' => self::OUTSIDE_UK,
         'M' => self::OUTSIDE_UK,
-        'J' => self::OUTSIDE_UK,
     ];
 
     /** What Ordnance Survey's place-name service writes for a country. */
@@ -62,6 +62,14 @@ final class Nation
         'jersey'           => self::OUTSIDE_UK,
         'guernsey'         => self::OUTSIDE_UK,
     ];
+
+    /**
+     * The letter Ordnance Survey uses for a record it has put in NO country,
+     * because it lies outside the land boundaries it uses. It was once read as
+     * "Jersey", which is wrong (Gate 0, #1272). It says nothing about the
+     * postcode, so such a record is left out of the answer.
+     */
+    public const UNASSIGNED_CODE = 'J';
 
     /** The nation for a one-letter country code, or null if the letter is not known. */
     public static function fromCode(mixed $code): ?string

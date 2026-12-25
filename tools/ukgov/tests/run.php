@@ -62,7 +62,7 @@ use MWBM\UkServices\OsPlaces;
 use MWBM\UkServices\Postcode;
 
 /** How many proofs the cases part must report. Change it when a proof is added or removed. */
-const EXPECTED_PROOFS = 171;
+const EXPECTED_PROOFS = 175;
 
 $arguments = array_slice($argv, 1);
 $lib = dirname(__DIR__, 3) . '/web/_core';
@@ -157,7 +157,7 @@ function planted(): array
         ['show a search hit whose link leaves GOV.UK', 'ukgov/src/GovUkSearch.php', "if (GovUkPath::isSafe(\$hit['link'] ?? null) !== true || \$title === '') {", "if (\$title === '') {", 'U10'],
         ['read the HTML of a GOV.UK page', 'ukgov/src/GovUkContent.php', "'updatedAt'   => \$updatedText,", "'updatedAt'   => \$updatedText, 'body' => (\$data['details']['body'] ?? ''),", 'U11'],
         ['believe a page that is not the page asked about', 'ukgov/src/GovUkContent.php', " || (\$data['base_path'] ?? null) !== \$path", '', 'U11'],
-        ['allow an answer to nest without limit', 'connections/src/Reading.php', 'private const MAX_DEPTH = 12;', 'private const MAX_DEPTH = 100000;', 'U13'],
+        ['allow an answer to nest without limit', 'connections/src/Reading.php', 'private const MAX_DEPTH = 32;', 'private const MAX_DEPTH = 100000;', 'U13'],
         ['mark a service that is not built as built', 'ukgov/src/Catalogue.php', "'name' => 'GOV.UK Notify',\n            'family' => 'GOV.UK website',\n            'built' => false,", "'name' => 'GOV.UK Notify',\n            'family' => 'GOV.UK website',\n            'built' => true,", 'U12'],
         ['let any text be a key', 'ukgov/src/OsKeyText.php', "if (preg_match('/^[A-Za-z0-9_-]{8,128}\\z/', \$key) !== 1) {", 'if (false) {', 'U09'],
         ['let a bare failure word through unchanged', 'connections/src/Outcome.php', "if (\$word === self::OK || isset(self::SENTENCES[\$word]) !== true) {", 'if (false) {', 'U13'],
@@ -438,11 +438,14 @@ function runCases(string $lib): int
     $note(OsPlaces::parse($fixture('os-places-none'))->data === ['nation' => 'none', 'count' => 0], 'U08', 'Places: nothing found is "none"');
     $dump = json_encode($places->data) . var_export($places, true);
     $note(strpos($dump, 'DOWNING') === false && strpos($dump, '100023336956') === false && strpos($dump, 'ADDRESS') === false && strpos($dump, 'SW1A') === false, 'U08', 'Places: NO address text, house number or property number is copied out of the answer');
-    foreach (['E' => 'england', 'W' => 'wales', 'S' => 'scotland', 'N' => 'northern-ireland', 'L' => 'outside-uk', 'M' => 'outside-uk', 'J' => 'outside-uk', 'e' => 'england'] as $code => $nation) {
+    foreach (['E' => 'england', 'W' => 'wales', 'S' => 'scotland', 'N' => 'northern-ireland', 'L' => 'outside-uk', 'M' => 'outside-uk', 'J' => 'none', 'e' => 'england'] as $code => $nation) {
         $raw3 = json_decode($fixture('os-places-england'), true);
         $raw3['results'] = [['DPA' => ['COUNTRY_CODE' => $code]]];
         $note(OsPlaces::parse((string) json_encode($raw3))->data['nation'] === $nation, 'U08', "Places: country letter $code is $nation");
     }
+    $raw4 = json_decode($fixture('os-places-england'), true);
+    $raw4['results'] = [['DPA' => ['COUNTRY_CODE' => 'J']], ['DPA' => ['COUNTRY_CODE' => 'E']]];
+    $note(OsPlaces::parse((string) json_encode($raw4))->data['nation'] === 'england', 'U08', 'Places: a record with no country (J) is left out, not counted as abroad');
     foreach (['no header' => '{"results":[]}', 'not JSON' => 'x', 'a result with no DPA' => '{"header":{},"results":[{"LPI":{}}]}'] as $what => $body) {
         $note(OsPlaces::parse($body)->word === 'not-understood', 'U08', "Places: $what is refused");
     }
@@ -506,6 +509,13 @@ function runCases(string $lib): int
     $note(GovUkContent::parse($fixture('content-withdrawn'), '/bank-holidays')->data['state'] === 'withdrawn', 'U11', 'Content: a withdrawn page says "withdrawn"');
     $note(GovUkContent::parse($fixture('content-redirect'), '/bank-holidays')->data['state'] === 'moved', 'U11', 'Content: a redirect says "moved"');
     $note(GovUkContent::parse($fixture('content-gone'), '/bank-holidays')->word === 'not-found', 'U11', 'Content: a page marked gone is "not-found"');
+    // Real answers saved on 25 December 2026 (Gate 0).
+    $real = static fn (string $name): string => (string) file_get_contents(dirname(__DIR__, 2) . '/fixtures/ukgov/REAL-' . $name . '.json');
+    foreach (['content-live' => 'live', 'content-redirect' => 'moved', 'content-withdrawn' => 'withdrawn'] as $name => $state) {
+        $body = $real($name);
+        $read = GovUkContent::parse($body, (string) (json_decode($body, true, 512)['base_path'] ?? ''));
+        $note($read->ok === true && $read->data['state'] === $state, 'U11', "Content: the REAL $state answer is read as $state");
+    }
     $note(strpos(json_encode($live->data), 'HTML that must never') === false && array_keys($live->data) === ['title', 'description', 'updatedAt', 'state'], 'U11', 'Content: the page\'s own HTML is never read, so none can reach a screen');
     $note(GovUkContent::parse($fixture('content-live'), '/something-else')->word === 'not-understood', 'U11', 'Content: an answer for a different page than the one asked about is refused');
     $path = static fn (string $p): bool => GovUkPath::isSafe($p);

@@ -36,8 +36,12 @@ namespace MWBM\Connections;
 
 final class Reading
 {
-    /** How deeply an answer may nest. Real answers here nest four or five levels. */
-    private const MAX_DEPTH = 12;
+    /**
+     * How deeply an answer may nest. It was 12, chosen from hand-made answers; the
+     * real GOV.UK content answer for /bank-holidays nests 15 deep, so it was
+     * refused as "not understood" (Gate 0, 25 December 2026, #1272).
+     */
+    private const MAX_DEPTH = 32;
 
     /**
      * Ask for an address; give back the body as the data of a successful

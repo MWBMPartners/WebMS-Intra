@@ -90,7 +90,9 @@ final class GovUkContent
             return Outcome::failed(Outcome::NOT_FOUND);
         }
         $title = Reading::plainText($data['title'] ?? null, 300);
-        if (is_string($schema) !== true || $title === '') {
+        // A moved page has no title: GOV.UK really answers `"title": null` for a
+        // redirect (Gate 0, #1272). Asking for one first made "moved" unreachable.
+        if (is_string($schema) !== true || ($title === '' && $schema !== 'redirect')) {
             return Outcome::failed(Outcome::NOT_UNDERSTOOD);
         }
         $state = 'live';
