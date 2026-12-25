@@ -531,8 +531,9 @@ allow the portal to ask these hosts, over https, from the server (not from anybo
 Nothing about a member is sent. `www.gov.uk` receives the request for the published list, the words an administrator
 typed in the search box, or the path of a public page; `api.os.uk` receives the organisation's postcode and the key,
 only when an administrator presses a button. Every service is off until an organisation's administrator switches it on,
-and whoever runs the installation can withhold any of them. None of this has yet been tried against the real
-services. The guide for administrators is Help, UK Government Services.
+and whoever runs the installation can withhold any of them. No installation has yet made a live call to
+these services (real GOV.UK answers were saved and checked on 25 December 2026; no successful Ordnance Survey
+answer has been seen). The guide for administrators is Help, UK Government Services.
 
 ## What the installer leaves on the hosting account
 

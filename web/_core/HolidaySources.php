@@ -27,13 +27,14 @@
  *                     they know of none. Never called "worldwide": it covers
  *                     only some countries, and the pages say so.
  *
- * WHAT THIS HAS NEVER BEEN RUN AGAINST. The real addresses were not
- * reachable from the machine that built this (no outside network). The readers
- * are written from the published descriptions of each answer and tested on
- * hand-made fixtures (`tools/fixtures/holidays/`, labelled as such). A wrong
- * guess about a shape fails SAFE: the answer is refused as a whole, nothing is
- * written or removed, and the run history says so. Nothing here may be
- * described as tested against the real services.
+ * WHAT THIS HAS NEVER BEEN RUN AGAINST. No installation has made a live call.
+ * The readers were written from the published descriptions of each answer and
+ * tested on hand-made fixtures (`tools/fixtures/holidays/`, labelled as such);
+ * on 25 December 2026 (#1272) real GOV.UK and OpenHolidays answers were saved
+ * there and read once by these readers. No official calendar address or data
+ * service has been tried. A wrong guess about a shape fails SAFE: the answer is
+ * refused as a whole, nothing is written or removed, and the run history says
+ * so. Nothing here may be described as tested against the live services.
  *
  * COMPLETE OR REFUSED (#645). An answer is read only if it is whole: it
  * decodes, the chosen nation or country list is present and not empty, and

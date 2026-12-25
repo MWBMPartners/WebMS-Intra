@@ -194,7 +194,7 @@ $link = static fn (string $path): string => htmlspecialchars(Site::url($path), E
         <li>The title, description and date come from GOV.UK's own answer, never from what is typed in the form. A page GOV.UK has withdrawn or moved is refused at that point.</li>
         <li>The link keeps <strong>when GOV.UK says the page last changed</strong> and <strong>when the portal last asked</strong>. Members see the title, "GOV.UK" and the date, and
             their own browser goes straight to GOV.UK when they click, so GOV.UK sees that visit as it would any visit.</li>
-        <li><strong>Check for changes</strong>, beside the document, asks GOV.UK again. It may say the page has changed, been withdrawn or is no longer there.
+        <li><strong>Check for changes</strong>, beside the document, asks GOV.UK again. It may say the page has changed, moved, been withdrawn or is no longer there.
             A page GOV.UK has not put in its content service also reads "no longer there". A check that fails to reach GOV.UK keeps the old facts. Each organisation may make at most <strong>200 of these checks a day</strong> (a check that fails still counts); after that the button says so and asks nothing until the count has room again.</li>
         <li><strong>Nothing is checked by itself.</strong> Only a press of that button asks.</li>
     </ul>
@@ -218,9 +218,11 @@ $link = static fn (string $path): string => htmlspecialchars(Site::url($path), E
 <div class="portal-card p-4 mb-4" id="not-tested">
     <h2 class="h4 mb-3"><i class="fa-solid fa-flask me-2 text-primary"></i>What has not been tested</h2>
     <div class="alert alert-warning mb-0">
-        <strong>None of these services has yet been tried against the real government services.</strong> They were built from the services' published
-        guides and tested against hand-made sample answers and a stand-in server. If a real answer differs from the guide, the portal says it did not
-        understand the answer, rather than guessing. Please try <strong>Try it</strong> on each service you switch on, and tell us what the card says if it fails.
+        <strong>No installation has yet made a live call to any of these services.</strong> Real answers from GOV.UK were saved and checked on
+        25 December 2026, but no successful Ordnance Survey answer has ever been seen (there was no key) and no GOV.UK "no longer there" page
+        has been seen. The rest was built from the services' published guides and tested against hand-made sample answers and a stand-in server.
+        If a real answer differs, the portal says it did not understand the answer, rather than guessing. Please use <strong>Try it</strong> on each
+        service you switch on, and tell us what the card says if it fails.
         The prices and limits written here and on the cards were found in Ordnance Survey's and GOV.UK's own pages and may have changed: check them there.
     </div>
 </div>

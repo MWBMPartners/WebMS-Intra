@@ -1,6 +1,6 @@
 {
  "base_path": "/bank-holidays",
- "title": "Redirect",
+ "title": null,
  "document_type": "redirect",
  "schema_name": "redirect",
  "redirects": [

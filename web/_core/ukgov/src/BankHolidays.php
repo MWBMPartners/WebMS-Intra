@@ -9,8 +9,8 @@
  * request for a public file. No key is needed. The government lets others keep
  * the list for an hour; an application should ask no more than about daily.
  *
- * THE SHAPE OF THE ANSWER (read from the program that makes it, not from a
- * saved live answer: see the plan's "Gate 0"). An object with exactly the
+ * THE SHAPE OF THE ANSWER (read from the program that makes it; a real answer
+ * saved on 25 December 2026, #1272, has the same shape). An object with exactly the
  * three keys `england-and-wales`, `scotland` and `northern-ireland`; each holds
  * `division` and `events`, and each event has `title`, `date` (YYYY-MM-DD),
  * `notes` and `bunting`. There is NO wrapping `divisions` key in this answer.

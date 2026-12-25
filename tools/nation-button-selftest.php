@@ -360,12 +360,21 @@ function nbChecks(bool $full = true): array
         && (svLog('search_names_v1_find')[0]['sent'] ?? ['x']) === [], $q);
     svReset();
     svServe('search_names_v1_find', fixture('os-names-none'));
-    $unk = nbSuggest('admin1', 'ZZ9 9ZZ');
-    $on('C04 a postcode Ordnance Survey does not know gives a plain sentence and no nation', str_contains($unk['page']['body'], 'data-nation-answer="none"') === true && str_contains(nbWords($unk['page']['body']), 'No suggestion was made') === true && str_contains($unk['page']['body'], 'data-nation-answer="found"') === false);
+    $unk = nbSuggest('admin1', 'AB1 9ZZ');
+    $on('C04 a postcode Ordnance Survey does not know gives a plain sentence and no nation', str_contains($unk['page']['body'], 'data-nation-answer="none"') === true && str_contains(nbWords($unk['page']['body']), 'did not give a nation for that postcode, so no suggestion was made') === true && str_contains($unk['page']['body'], 'data-nation-answer="found"') === false, nbWords($unk['page']['body']));
     svReset();
     svServe('search_names_v1_find', '{"nope": 1}');
     $unr = nbSuggest('admin1', 'SW1A 2AA');
     $on('C05 an answer that cannot be read is said plainly, never half used', str_contains(nbWords($unr['page']['body']), 'No suggestion was made') === true && str_contains($unr['page']['body'], 'data-nation-answer="found"') === false);
+    // Every address the paid service lists carries the letter J ("no country"): the postcode IS known, so the words must not say otherwise.
+    nbPress('admin1', 'osPlaces', 'enable');
+    svReset();
+    svServe('search_names_v1_find', fixture('os-names-none'));
+    svServe('search_places_v1_postcode', str_replace('"COUNTRY_CODE": "E"', '"COUNTRY_CODE": "J"', fixture('os-places-england')));
+    $allJ = nbSuggest('admin1', 'SW1A 2AA');
+    $on('C07 addresses that all have no country (letter J) give the same plain sentence and no nation',
+        count(svLog('search_places_v1_postcode')) === 1 && str_contains($allJ['page']['body'], 'data-nation-answer="none"') === true
+        && str_contains(nbWords($allJ['page']['body']), 'did not give a nation for that postcode') === true && str_contains($allJ['page']['body'], 'data-nation-answer="found"') === false, nbWords($allJ['page']['body']));
     svReset();
     svServe('search_names_v1_find', '', 401);
     $refused = nbSuggest('admin1', 'SW1A 2AA');
@@ -472,7 +481,7 @@ function nbChecks(bool $full = true): array
             && ($asks === true || preg_match('#data-nation-answer="found"#', $one['page']['body']) === 0), $words);
     }
 
-    // F2: both on, today's twenty used, Names found nothing: the page says the limit is reached, not "does not know".
+    // F2: both on, today's twenty used, Names found nothing: the page says the limit is reached, not "did not give a nation".
     nbReset();
     nbPress('admin1', 'osNames', 'enable');
     nbPress('admin1', 'osPlaces', 'enable');
@@ -484,8 +493,8 @@ function nbChecks(bool $full = true): array
     svServe('search_places_v1_postcode', fixture('os-places-england'));
     $lm = nbSuggest('admin1', NB_PC);
     $lmWords = nbWords($lm['page']['body']);
-    $on('H02 with both services on, Names finding nothing and today\'s twenty Places look-ups used, the page says the limit is reached (not "does not know") and Places is not asked',
-        str_contains($lmWords, '20 Ordnance Survey Places look-ups for today') === true && str_contains($lmWords, 'does not know that postcode') === false
+    $on('H02 with both services on, Names finding nothing and today\'s twenty Places look-ups used, the page says the limit is reached (not "did not give a nation") and Places is not asked',
+        str_contains($lmWords, '20 Ordnance Survey Places look-ups for today') === true && str_contains($lmWords, 'did not give a nation for that postcode') === false
         && svLog('search_places_v1_postcode') === [], substr($lmWords, (int) strpos($lmWords, 'No suggestion'), 200));
 
     // F3: the paid service is asked only when the free one found nothing (or is not on), never when the free one FAILED.
@@ -575,8 +584,8 @@ nbPlant('P4 the page offers the button whatever the switches say', '_core/UkGovS
     "        \$states = [\n            'osNames'  => self::state(\$db, \$siteId, 'osNames'),",
     "        return null;\n        \$states = [\n            'osNames'  => self::state(\$db, \$siteId, 'osNames'),", ['A06', 'B01', 'B04']);
 nbPlant('P5 the postcode is echoed in the not-found sentence', '_core/UkGovServices.php',
-    "default            => 'Ordnance Survey does not know that postcode, so no suggestion was made.',",
-    "default            => 'Ordnance Survey does not know that postcode ' . \$postcode . ', so no suggestion was made.',", ['D01']);
+    "default            => 'Ordnance Survey did not give a nation for that postcode, so no suggestion was made.',",
+    "default            => 'Ordnance Survey did not give a nation for that postcode ' . \$postcode . ', so no suggestion was made.',", ['D01']);
 nbPlant('P6 a post is accepted whatever source is chosen', '_apps/admin/calendar/holidays-save.php',
     "if (in_array(\$post['kind'], ['', 'official'], true) === false) {",
     "if (false) {", ['F01']);

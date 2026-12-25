@@ -11,7 +11,7 @@ A small library for asking the UK government's public services a question and re
 | `web/_core/connections/` | The general part (`MWBM\Connections`): `Fetcher` (the one thing an application supplies), `Answer`, `Outcome` (nine fixed words) and `Reading` (turning every way a fetch can fail into one of those words, and reading JSON and text safely). Any later connection, such as the Adventist church list, sits on this too. |
 | `web/_core/ukgov/` | The UK services (`MWBM\UkServices`): `Catalogue` (all 17 services, in words), `BankHolidays`, `GovUkSearch`, `GovUkContent`, `OsNames`, `OsPlaces`, and helpers `Postcode`, `Nation`, `GovUkPath`, `OsKeyText`. |
 | `tools/ukgov/` | This README and the library's own tests. |
-| `tools/fixtures/ukgov/` | The saved answers the tests use. **All hand-made** (see its README). |
+| `tools/fixtures/ukgov/` | The answers the tests use: hand-made ones, and real ones saved on 25 December 2026 (see its README). |
 | `tools/stands-alone-reader.php` | The reader of the stand-alone check, shared with the mail library's. |
 
 **Lifting it out** means copying `web/_core/connections/`, `web/_core/ukgov/`, `tools/ukgov/`, `tools/fixtures/ukgov/` and `tools/stands-alone-reader.php`, keeping their places.
@@ -41,4 +41,4 @@ $nation = (new MWBM\UkServices\OsNames($fetcher))->nationOf('SW1A 2AA', $key);  
 
 `php tools/ukgov/tests/run.php` needs PHP only: no database, no server, no outside network. It reads each saved answer through a pretend fetcher, tries damaged and hostile ones, then PLANTS faults (one edit in a copy of the libraries) and demands that the proof meant to catch each goes red. `php tools/ukgov/tests/stands-alone.php` (run by `tools/audit-checks/check_ukgov_stands_alone.py`) reads every file as PHP tokens and demands that nothing reaches for the portal; it proves itself on planted files first.
 
-**What none of this proves:** that the real services answer in the shapes the fixtures have. The machine this was built on could not reach `www.gov.uk` or `api.os.uk`. Somebody with access must save one real answer per service ("Gate 0" in the plan) before a service is offered as working.
+**What none of this proves:** that the real services answer in the shapes the hand-made fixtures have. "Gate 0" (saving real answers) was part done on 25 December 2026 (#1272): real GOV.UK content answers are saved and tested, but no Ordnance Survey success answer has been seen (no key), no GOV.UK "gone" page has been seen, and no installation has made a live call.

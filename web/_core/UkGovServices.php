@@ -39,9 +39,11 @@
  * library's fixed words, and the activity log gets the service name and one
  * outcome word.
  *
- * WHAT THIS CANNOT DO: tell a real service's answer from a stand-in's. Nothing
- * here has been tried against the real services (Gate 0 in the plan), so the page
- * says plainly when a real call fails.
+ * WHAT THIS CANNOT DO: tell a real service's answer from a stand-in's. No
+ * installation has made a live call, no Ordnance Survey success answer has been
+ * seen (there is no key) and no GOV.UK "gone" page has been seen. Real GOV.UK
+ * answers were saved on 25 December 2026 (#1272), so the page says plainly when a
+ * real call fails.
  *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -449,7 +451,7 @@ final class UkGovServices
         return ['ok' => false, 'nation' => null, 'sentence' => match ($nation) {
             Nation::OUTSIDE_UK => 'Ordnance Survey says that postcode is outside the four nations of the United Kingdom (for example the Channel Islands or the Isle of Man), so no suggestion was made.',
             Nation::MIXED      => 'Ordnance Survey says that postcode covers more than one nation, so no suggestion was made. Choose the nation yourself.',
-            default            => 'Ordnance Survey does not know that postcode, so no suggestion was made.',
+            default            => 'Ordnance Survey did not give a nation for that postcode, so no suggestion was made.',
         }];
     }
 

@@ -27,9 +27,10 @@
  *      must go red, and the file is put back byte for byte.
  *
  * WHAT IT CANNOT PROVE. The stand-in speaks plain HTTP, so the certificate check
- * and the https-only rule are not exercised here. Every GOV.UK answer is
- * hand-made: nothing here says what the REAL GOV.UK answers (Gate 0 in the plan
- * is not done), and no real service was contacted. Apache is imitated, not run.
+ * and the https-only rule are not exercised here. Every GOV.UK answer here is
+ * hand-made (the moved one is shaped like the real one: no title); no real
+ * service is contacted. The library's own tests read the saved real answers.
+ * Apache is imitated, not run.
  *
  * Usage:  SELFTEST_DB_NAME=selftest_… SELFTEST_DB_PORT=… SELFTEST_DB_PASS=… \
  *             php tools/govuk-documents-selftest.php
@@ -364,7 +365,7 @@ function gdChecks(): array
     $on('D09 every unsafe path (other host, .., //, ?, #, %, backslash, space, newline, empty) is refused: no row, no request', count(govukRows()) === 1 && noAsk());
     foreach ([
         ['/guidance/withdrawn', contentBody('/guidance/withdrawn', 'W', '2025-01-01T00:00:00+00:00', ['withdrawn_notice' => ['explanation' => 'x']]), 200, 'withdrawn'],
-        ['/guidance/moved', contentBody('/guidance/moved', 'M', '2025-01-01T00:00:00+00:00', ['schema_name' => 'redirect']), 200, 'moved'],
+        ['/guidance/moved', contentBody('/guidance/moved', 'M', '2025-01-01T00:00:00+00:00', ['title' => null, 'schema_name' => 'redirect']), 200, 'moved'],
         ['/guidance/missing', '', 404, 'did not have'],
         ['/guidance/other', contentBody('/guidance/somewhere-else'), 200, 'not in a form'],
         ['/guidance/broken', '', 500, 'Nothing was added'],
@@ -404,7 +405,7 @@ function gdChecks(): array
     svServe(contentName(GD_PATH), contentBody(GD_PATH, 'T', '2025-09-01T12:00:00+00:00', ['withdrawn_notice' => ['explanation' => 'x']]));
     post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $docId]);
     $on('E04 withdrawn by GOV.UK reads withdrawn', $facts()['sourceState'] === 'withdrawn');
-    svServe(contentName(GD_PATH), contentBody(GD_PATH, 'T', '2025-09-01T12:00:00+00:00', ['schema_name' => 'redirect']));
+    svServe(contentName(GD_PATH), contentBody(GD_PATH, 'T', '2025-09-01T12:00:00+00:00', ['title' => null, 'schema_name' => 'redirect']));
     post('admin1', GD_PAGE . '/recheck', ['documentID' => (string) $docId]);
     $on('E05 moved reads moved', $facts()['sourceState'] === 'moved');
     svServe(contentName(GD_PATH), '', 404);

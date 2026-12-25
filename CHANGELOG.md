@@ -3,6 +3,12 @@
 
 ## [Unreleased] (alpha)
 
+### Gate 0: the real GOV.UK and Ordnance Survey answers (25 December 2026; #1272)
+
+- A real GOV.UK content answer nests 15 deep and was refused at 12; a real moved page has `"title": null`, so "moved" could never be reported; Ordnance Survey's country letter `J` means "no country", not Jersey. All three fixed, with real answers saved under `tools/fixtures/`.
+- The sentence shown when no nation comes back now says Ordnance Survey did not give one (not that it does not know the postcode).
+- Still not seen: an Ordnance Survey success answer, a GOV.UK "gone" page, any live call from an installation. Codex has not reviewed this.
+
 ### Suggest my nation, the GOV.UK check limit and the check rounds' fixes (22 December 2026; D-288, D-290, D-291, D-292)
 
 - **Public holidays, Suggest my nation:** a button beside the UK government's list that suggests a nation from the organisation's postcode (`UkGovServices::nationForPostcode()`); a BT postcode is answered from its letters, the free Ordnance Survey service is asked first and the paid one only when it finds nothing; nothing is chosen or saved and the postcode is never kept.

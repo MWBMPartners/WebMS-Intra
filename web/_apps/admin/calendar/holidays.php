@@ -28,10 +28,10 @@
  * of "Show me the dates", "Switch on", "Change" or "Check now" does, and the
  * handler (`holidays-save`) carries the form token and the admission check.
  *
- * WHAT HAS NOT BEEN TESTED. The portal's readers were written from the
- * published descriptions of each list and tested on hand-made examples; the
- * real services were not reachable when this was built. A list that does not
- * look as expected is refused as a whole and nothing is changed, so the worst
+ * WHAT HAS NOT BEEN TESTED. No installation has made a live call. The portal's
+ * readers were written from the published descriptions of each list and tested
+ * on hand-made examples; real UK and OpenHolidays answers saved on 25 December
+ * 2026 (#1272) were read once. A list that does not look as expected is refused as a whole and nothing is changed, so the worst
  * outcome is "nothing arrived", said on this page.
  *
  * @package   Portal\App\Admin

@@ -32,8 +32,10 @@
  * or an answer we cannot read) changes nothing and keeps the old facts. "No
  * longer there" is the one failure that IS an answer, and is recorded as `gone`.
  *
- * WHAT THIS CANNOT DO. It cannot tell whether a real GOV.UK answer looks like
- * the hand-made ones the tests use (Gate 0 in the plan has not been done), and
+ * WHAT THIS CANNOT DO. It has not been run live: no installation has made a real
+ * call. Real GOV.UK content answers (live, moved, withdrawn) were saved on
+ * 25 December 2026 (#1272) and the library reads them in its tests, but no "gone"
+ * page has been seen; the screens' own tests use hand-made answers. Also,
  * a page GOV.UK has not made available through its content service answers "no
  * longer there" although it exists; the words say "GOV.UK did not have this page
  * when we asked", never that it was removed.
@@ -181,9 +183,6 @@ final class GovUkDocuments
             return ['ok' => false, 'sentence' => ($data['state'] ?? '') === 'withdrawn'
                 ? 'GOV.UK has withdrawn that page, so it was not added.'
                 : 'GOV.UK says that page has moved, so it was not added. Search again for its new place.'];
-        }
-        if (($data['state'] ?? '') === 'moved') {
-            return ['ok' => false, 'sentence' => 'GOV.UK says that page has moved, so nothing was added. Search again for its new address.'];
         }
         $title = mb_substr((string) ($data['title'] ?? ''), 0, 255);
         if ($title === '') {

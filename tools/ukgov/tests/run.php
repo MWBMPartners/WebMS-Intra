@@ -13,11 +13,13 @@
  *   php tools/ukgov/tests/run.php --no-plants     leave out the planted faults (quicker)
  *   php tools/ukgov/tests/run.php --lib=FOLDER    run the proofs against another copy (FOLDER holds ukgov/ and connections/)
  *
- * ⚠️ EVERY ANSWER USED HERE IS HAND-MADE (`tools/fixtures/ukgov/HANDMADE-*`, and
- * its README). The machine this was written on cannot reach the real services,
- * so nothing here shows that GOV.UK or Ordnance Survey answer in these shapes.
- * It shows that the library reads that shape correctly and refuses damage.
- * The plan calls the saving of a real answer "Gate 0"; it is not done.
+ * ⚠️ ALMOST EVERY ANSWER USED HERE IS HAND-MADE (`tools/fixtures/ukgov/HANDMADE-*`,
+ * and its README). The machine this was written on could not reach the real
+ * services, so for those nothing shows that GOV.UK or Ordnance Survey answer in
+ * that shape, only that the library reads it correctly and refuses damage.
+ * The plan calls the saving of a real answer "Gate 0". It was part done on
+ * 25 December 2026 (#1272): the GOV.UK content answers (live, moved, withdrawn)
+ * are read from `REAL-*.json` below. There is no Ordnance Survey success answer.
  *
  * HOW IT IS BUILT: one file playing two parts.
  *   1. THE ORGANISER (as you start it). Runs the proofs in a process of their
