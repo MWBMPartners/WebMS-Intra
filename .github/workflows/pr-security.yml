@@ -1841,6 +1841,15 @@ jobs:
         if: always()
         run: node tools/noticeboard-board-browser-selftest.mjs
 
+      # 📌 #575, #1141, #1275: the noticeboard page never fetches Babel from a
+      #    public server, and the host script from the real page sends saves one
+      #    at a time with the newest form token. A real browser; it REFUSES
+      #    rather than skipping without one.
+      - name: 'The noticeboard page fetches nothing from outside and saves in turn (#1275)'
+        id: noticeboard_babel_browser
+        if: always()
+        run: node tools/noticeboard-babel-browser-selftest.mjs
+
       # 🌍 #942, D-133: the installer's country suggestion promises to send
       #    nothing anywhere. Every installer answer carries a strict Content
       #    Security Policy (web/_install/csp.php). It refuses scripts without the
