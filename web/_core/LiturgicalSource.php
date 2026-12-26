@@ -29,7 +29,7 @@
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
  * @version   1.6.0
- * @link      https://github.com/MWBMPartners/WebMS-Intra/blob/main/docs/decisions/299-catholic-calendar-for-the-five-countries-the-service-has.md
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/blob/main/docs/decisions/299-catholic-calendar-for-the-five-national-calendars.md
  * @link      https://litcal.johnromanodorazio.com/api/v5
  * -----------------------------------------------------------------------------
  */
@@ -86,7 +86,10 @@ final class LiturgicalSource
 
     public static function isOurAddress(string $url): bool
     {
-        return str_starts_with($url, self::BASE);
+        // EXACT, never a prefix: an ordinary outside calendar may subscribe to
+        // the same service (for example with ?returntype=ICS), and must be left
+        // to the ordinary reader.
+        return str_starts_with($url, self::BASE) && isset(self::NATIONS[substr($url, strlen(self::BASE))]) === true;
     }
 
     // =========================================================================

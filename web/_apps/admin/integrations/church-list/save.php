@@ -120,7 +120,10 @@ if ($action === 'accept') {
     }
     // The code is six letters or digits: chainFor() has already proved that.
     Logger::activity('ChurchList', 'chose ' . $code, $userId);
-    $done('Saved. Members see nothing until you press "Show members this page".', 'success');
+    // Choosing again keeps the "Show members" tick, so say which is true.
+    $done((ChurchList::match($db, $siteId)['showMembers'] ?? false) === true
+        ? 'Saved. Members can see the page, so they see this choice now.'
+        : 'Saved. Members see nothing until you press "Show members this page".', 'success');
 }
 
 if ($action === 'keep-ours') {

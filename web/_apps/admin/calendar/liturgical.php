@@ -16,7 +16,7 @@
  * @copyright 2026-present MWBM Partners Ltd (t/a MWservices)
  * @license   All Rights Reserved
  * @version   1.6.0
- * @link      https://github.com/MWBMPartners/WebMS-Intra/blob/main/docs/decisions/299-catholic-calendar-for-the-five-countries-the-service-has.md
+ * @link      https://github.com/MWBMPartners/WebMS-Intra/blob/main/docs/decisions/299-catholic-calendar-for-the-five-national-calendars.md
  * -----------------------------------------------------------------------------
  */
 

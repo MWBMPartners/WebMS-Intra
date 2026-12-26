@@ -113,6 +113,11 @@ function lcAnswer(string $nation, int $year, ?callable $edit = null): string
     $raw  = (string) file_get_contents(__DIR__ . '/fixtures/litcal/REAL-civil-' . $nation . '-2027.json');
     $data = (array) json_decode(str_replace('"2027-', '"' . $year . '-', $raw), true);
     $data['settings']['year'] = $year;
+    // The real answers are for 2027. A leap year needs 29 February too, or the
+    // reader rightly refuses the answer and this test fails for a whole year.
+    if (checkdate(2, 29, $year) === true) {
+        $data['litcal'][] = ['event_key' => 'LeapDay', 'date' => $year . '-02-29T00:00:00+00:00', 'grade' => 0, 'name' => 'Weekday'];
+    }
     if ($edit !== null) {
         $data = $edit($data);
     }

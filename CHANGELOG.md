@@ -7,7 +7,7 @@
 
 - **Church list** (migration 517): `Portal\Core\ChurchList` over the stand-alone library `web/_core/churchlist/`; Admin, Integrations, Church list; Our place in the church; off by default.
 - **Liturgical calendar** (migration 518): `LiturgicalSource` (stored answers, request limits) and `LiturgicalCalendar`; `FeedImporter` reads stored answers, never a calendar file.
-- Tests use a stand-in and saved answers. Neither live service was asked by the portal's code. Not independently checked. Codex has not reviewed this.
+- Tests use a stand-in and saved answers. Neither live service was asked by the portal's code. Checked by a separate Opus agent, whose six findings are fixed (the fixes themselves were not checked again). Codex has not reviewed this.
 
 ### Product fixes (26 December 2026)
 

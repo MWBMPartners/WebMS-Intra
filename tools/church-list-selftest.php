@@ -388,7 +388,7 @@ $before = count(clLog());
 clPost($who['admin1'], 'check-now');
 clPost($who['admin1'], 'check-now');
 ok('13 Check now twice: one request', count(clLog()) === $before + 1, (string) (count(clLog()) - $before));
-ok('13 the second press is refused politely', str_contains(clFlash($who['admin1']), 'less than an hour ago') === true || str_contains(clFlash($who['admin1']), 'The list') === true);
+ok('13 the second press is refused politely', str_contains(clFlash($who['admin1']), 'less than an hour ago') === true, clFlash($who['admin1']));
 
 // =============================================================================
 head('14  two organisations never cross');

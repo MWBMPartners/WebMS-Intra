@@ -233,7 +233,10 @@ final class ChurchList
         $db->query("INSERT IGNORE INTO `tblChurchListFetch` (`listKey`) VALUES ('" . self::LIST_KEY . "')");
         $db->query(
             'UPDATE `tblChurchListFetch` SET `lastAttemptUtc` = UTC_TIMESTAMP(), '
-            . '`leaseUntilUtc` = UTC_TIMESTAMP() + INTERVAL ' . self::LEASE_SECS . ' SECOND '
+            . '`leaseUntilUtc` = UTC_TIMESTAMP() + INTERVAL ' . self::LEASE_SECS . ' SECOND, '
+            // Set BEFORE asking: a run killed while it waits must not be asked
+            // again five minutes later. fetchAndStore() sets the real moment.
+            . '`nextDueUtc` = UTC_TIMESTAMP() + INTERVAL ' . self::RETRY_SECS . ' SECOND '
             . "WHERE `listKey` = '" . self::LIST_KEY . "' AND (`leaseUntilUtc` IS NULL OR `leaseUntilUtc` < UTC_TIMESTAMP()) AND " . $when
         );
 
