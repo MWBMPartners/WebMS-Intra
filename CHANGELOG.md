@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Product fixes (26 December 2026)
+
+- **Install script over an older database.** `web/_sql/full_schema.sql` updated `tblAttendanceServiceTypes.ageGroup` without first adding it, so the installer's "carry on" choice stopped with error 1054 on a database made before migration 509. The script now adds 509's columns, index and link when they are missing (the same guarded statements as the migration).
+
 ### Public door self-test repaired (26 December 2026; #1276)
 
 - `tools/public-door-selftest.php` crashed half way since 21 December: a later block emptied the list of refusals. Planted faults and two expected orders are re-aimed at the current code (notices are soonest first and link to their own page). `posters.json`'s schema now allows an `http://` notice page address where the portal's own stored address is http, as it already did for `media.url`.
