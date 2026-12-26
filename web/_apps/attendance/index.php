@@ -99,8 +99,11 @@ if ($filterType !== '') {
             }
         }
     } else {
-        // Not one of this organisation's types: nothing, quietly.
-        $conditions[] = '1 = 0';
+        // Not one of this organisation's types: nothing, quietly. Written as a
+        // test on a real column (no session is numbered 0) and NOT as `1 = 0`:
+        // with a condition that is always false MySQL refuses the grouped query
+        // further down (error 1055), so the page answered 500.
+        $conditions[] = 's.sessionID = 0';
     }
 }
 if ($filterFrom !== '') {

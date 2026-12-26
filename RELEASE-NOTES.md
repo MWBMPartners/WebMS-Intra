@@ -57,6 +57,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 ## Unreleased
 
 - Installer: choosing to carry on with an existing database no longer stops with "Unknown column 'ageGroup'" on a database from before attendance classes.
+- Attendance list: an address asking for a service type that does not exist, was deleted or belongs to another organisation now shows an empty list instead of an error page.
 - Public holidays credits now also show on your public website (the events list, the framed page and the countdown), on an event's public page and in calendar files, even where only the title and date are shown.
 - Public holidays credits: the data licences require the source to be named, so holidays from the UK government's list and from OpenHolidays now carry a credit line, in the event description and once at the foot of each page, newsletter and printed year planner that lists them by name (the events list other programs can read carries it too). Holidays already in the Calendar gain the description line at their next check.
 - **This update, in short.** It adds stay signed in, public holidays, UK government services, a choice of denomination, and Sabbath School classes with attendance reports. Everything new is switched off, or changes nothing, until an administrator chooses it.
