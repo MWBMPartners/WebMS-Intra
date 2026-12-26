@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Public door self-test repaired (26 December 2026; #1276)
+
+- `tools/public-door-selftest.php` crashed half way since 21 December: a later block emptied the list of refusals. Planted faults and two expected orders are re-aimed at the current code (notices are soonest first and link to their own page). `posters.json`'s schema now allows an `http://` notice page address where the portal's own stored address is http, as it already did for `media.url`.
+
 ### Credit lines the holiday data licences require (25 December 2026; #1272)
 
 - OpenHolidays' data is under the Open Database License and the UK bank holidays under the Open Government Licence v3.0. Holidays now carry the credit in their description; pages that list them by name show it once (calendar views, Dashboard, newsletter, year planner print/PDF, an event page with no description); the events API has an optional `credits` list. The Public holidays page names the licence instead of "not confirmed yet".

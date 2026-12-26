@@ -121,9 +121,9 @@
           "maxLength": 300
         },
         "page": {
-          "description": "The address of this notice's own public page (where it can be shared, scanned, added to a calendar and printed), or null when the door has no address to build it on. Always https.",
+          "description": "The address of this notice's own public page (where it can be shared, scanned, added to a calendar and printed), or null when the door has no address to build it on. It is the door's own address, like media.url: https, or http only where the portal's own stored address is http. The portal's script and framed page link to it only when it is https.",
           "type": ["string", "null"],
-          "pattern": "^https://",
+          "pattern": "^https?://",
           "maxLength": 1100
         },
         "altText": {

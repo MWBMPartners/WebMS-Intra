@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const PDS_EXPECTED_CHECKS = 399; // #1257 adds NT01-NT12 to the 387 below; #880 adds C14b-C14f and P23b to the 381 below; #882 (D-129) and #898 add N01-N21, H06, PN1-PN18 to the 341 below; #895 (D-121) adds Q01-Q15 and PQ1-PQ17 to the 309 below; 170 in P4a; #493 P4b adds J01-J11, W01-W04, T10 and PJ1-PJ11; P4c adds V01-V19, VP01-VP16, T11, PV01-PV14, (round 1) T12 and PV15-PV18, and (round 2) PV19-PV20; P4d adds U01-U25 and PU01-PU18, and (round 1) U16b, U19b, U21b, U24b and PU19-PU23, U20 replaced; (round 2) U26 and U27, every sentence from doorReachWords(); (round 3) U28; (round 4) U28 with seven states
+const PDS_EXPECTED_CHECKS = 447; // #1276: the noticeboard blocks (PB, NT, NTB and others) added 44 without moving this; #1272 adds C06b, C06c, P16b and P16c; #1257 adds NT01-NT12 to the 387 below; #880 adds C14b-C14f and P23b to the 381 below; #882 (D-129) and #898 add N01-N21, H06, PN1-PN18 to the 341 below; #895 (D-121) adds Q01-Q15 and PQ1-PQ17 to the 309 below; 170 in P4a; #493 P4b adds J01-J11, W01-W04, T10 and PJ1-PJ11; P4c adds V01-V19, VP01-VP16, T11, PV01-PV14, (round 1) T12 and PV15-PV18, and (round 2) PV19-PV20; P4d adds U01-U25 and PU01-PU18, and (round 1) U16b, U19b, U21b, U24b and PU19-PU23, U20 replaced; (round 2) U26 and U27, every sentence from doorReachWords(); (round 3) U28; (round 4) U28 with seven states
 
 $sep  = DIRECTORY_SEPARATOR;
 $repo = dirname(__DIR__);
@@ -870,7 +870,7 @@ $pShown = $makePoster('PDS poster shown', $siteA, ['mediaType' => 'image', 'medi
     'scheduleType' => 'weekly', 'weekday' => '2', 'eventTime' => '10:30:00', 'location' => 'PDS Hall', 'link' => 'https://events.selftest.invalid/toddlers']);
 $pUnticked = $makePoster('PDS poster unticked', $siteA, ['mediaType' => 'image', 'mediaUrl' => '/noticeboard/media?f=' . $upA2, 'showOnWebsite' => '0']);
 $pOutside  = $makePoster('PDS poster outside picture', $siteA, ['mediaType' => 'image', 'mediaUrl' => 'https://images.selftest.invalid/a.png',
-    'link' => 'http://plain.selftest.invalid/', 'scheduleType' => 'once', 'eventDate' => $tomorA]);
+    'link' => 'http://plain.selftest.invalid/', 'scheduleType' => 'once', 'eventDate' => $nowA->format('Y-m-d')]);
 $pBorrow   = $makePoster('PDS poster naming B upload', $siteA, ['mediaType' => 'image', 'mediaUrl' => '/noticeboard/media?f=' . $upB]);
 $pDeleted  = $makePoster('PDS poster deleted', $siteA, ['isDeleted' => '1']);
 $pUntil    = $makePoster('PDS poster until yesterday', $siteA, ['websiteUntil' => $yesterA]);
@@ -1965,6 +1965,24 @@ check('C06 under "one box per calendar" the calendar-ticked copied-in event IS s
     [$cc !== null, $cc['detailsLimited'] ?? null, array_key_exists('description', $cc ?? []) === true ? $cc['description'] : 'missing',
         array_key_exists('location', $cc ?? []) === true ? $cc['location'] : 'missing'], [true, true, null, null]);
 $capture('events', 'a-calendar-rule', $feedA('events.json?limit=50'));
+// 📜 #1272: a holiday shown as title and date only still carries its source's licence credit.
+$holidaySource = static function (?string $kind) use ($db): void {
+    $db->query('UPDATE `tblExternalFeeds` SET `holidaySource` = ' . ($kind === null ? 'NULL, `holidayCountry` = NULL' : "'{$kind}', `holidayCountry` = 'GB'")
+        . " WHERE `name` = 'PDS outside calendar'");
+};
+$plainAnswer = json_decode($feedA('events.json?limit=50')['body'], true);
+$holidaySource('uk-official');
+$creditAnswer = $feedA('events.json?limit=50');
+$creditJson   = json_decode($creditAnswer['body'], true);
+$creditOne    = $copiedUnder();
+check('C06b the feed lists the licence credit, and on that event, only once its calendar is a holiday source; no calendar number is sent',
+    [array_key_exists('credits', $plainAnswer), count($creditJson['credits'] ?? []), str_contains((string) ($creditJson['credits'][0] ?? ''), 'Open Government Licence v3.0'),
+        ($creditOne['credit'] ?? null) === ($creditJson['credits'][0] ?? ''), str_contains($creditAnswer['body'], 'externalFeedID')],
+    [false, 1, true, true, false]);
+$capture('events', 'a-holiday-credit', $creditAnswer);
+$creditPage = $feedA('page.html?limit=50')['body'];
+check('C06c the framed page prints that credit once', [substr_count($creditPage, 'class="door__credit"'), str_contains($creditPage, 'Open Government Licence v3.0')], [1, true]);
+$holidaySource(null);
 $setInstallation('public.events.copiedRule', 'event');
 check('C07 under "one tick per event" the same event is NOT shown', $copiedUnder(), null);
 $setEv($eCopied, ['importSource' => 'date']);
@@ -1995,7 +2013,7 @@ check('C12 an outside https picture is passed through; a plain-http link is drop
         array_key_exists('link', $byT['PDS poster outside picture'] ?? []) === true ? $byT['PDS poster outside picture']['link'] : 'missing',
         $byT['PDS poster outside picture']['when'] ?? null,
         array_key_exists('media', $byT['PDS poster naming B upload'] ?? []) === true ? $byT['PDS poster naming B upload']['media'] : 'missing'],
-    ['https://images.selftest.invalid/a.png', null, ['type' => 'once', 'date' => $tomorA], null]);
+    ['https://images.selftest.invalid/a.png', null, ['type' => 'once', 'date' => $nowA->format('Y-m-d')], null]);
 check('C13 nothing in the posters answer names a database number or the poster\'s sort order',
     [str_contains($pr['body'], 'posterID'), str_contains($pr['body'], 'sortOrder'), str_contains($pr['body'], '"siteID"')], [false, false, false]);
 $md = $feedA('media/' . $upA);
@@ -2289,15 +2307,15 @@ $oj = json_decode($one['body'], true);
 $pbAccent = static fn (array $r): mixed => (json_decode($r['body'], true)['board'] ?? ['accent' => 'no board object'])['accent'];
 check('PB03 the answer names its board and (none chosen) no accent; the format version is unchanged',
     [$oj['board'] ?? null, $oj['version'] ?? null], [['name' => 'PDS on the door', 'accent' => null], json_decode($noBoard['body'], true)['version'] ?? null]);
-$refusals = [];
+$boardRefusals = [];
 foreach (['off the door' => (string) $pbOff, 'private' => (string) $pbPrivate, 'archived' => (string) $pbGone, 'another organisation' => '999999999',
           'not a number' => 'abc', 'a combined board' => (string) $pbCombined, 'a list' => '1,2'] as $label => $raw) {
     $r = $feedA('posters.json?board=' . rawurlencode($raw));
-    $refusals[$label] = [$r['status'], md5($r['body']), $r['headers']['content-type'] ?? ''];
+    $boardRefusals[$label] = [$r['status'], md5($r['body']), $r['headers']['content-type'] ?? ''];
 }
-check('PB04 every way of naming a board the door will not show answers the SAME 404, byte for byte', [count(array_unique(array_map('json_encode', $refusals))), array_values(array_unique(array_column($refusals, 0)))], [1, [404]]);
+check('PB04 every way of naming a board the door will not show answers the SAME 404, byte for byte', [count(array_unique(array_map('json_encode', $boardRefusals))), array_values(array_unique(array_column($boardRefusals, 0)))], [1, [404]]);
 $pg = $feedA('page.html?show=posters&board=' . $pbOff);
-check('PB05 the framed page for such a board is the same 404 as the feed\'s', [$pg['status'], md5($pg['body'])], [$refusals['off the door'][0], $refusals['off the door'][1]]);
+check('PB05 the framed page for such a board is the same 404 as the feed\'s', [$pg['status'], md5($pg['body'])], [$boardRefusals['off the door'][0], $boardRefusals['off the door'][1]]);
 $pgOk = $feedA('page.html?show=posters&board=' . $pbOn);
 check('PB06 the framed page for a door board answers 200 and holds only that board\'s notices', [$pgOk['status'], str_contains($pgOk['body'], 'PDS pb on door'), str_contains($pgOk['body'], 'PDS pb off door')], [200, true, false]);
 // A notice of a board that is off the door has no public page and no public picture.
@@ -2997,17 +3015,20 @@ $v3p = $pageFacts($pagePublicA('?show=posters')['body']);
 // A has an APPROVED public address, so addressFor() points the door's media at
 // it whichever form the page is asked on (C11): both forms draw the same
 // pictures. A plain-http picture or link is dropped (VP01 drives that).
-check('V03 show=posters gives A\'s posters in the board\'s order; a picture only over https — the door\'s own media address, and an outside https picture — the same on both forms of address; a link only to https (the plain-http one dropped)',
+/** The link every notice carries to its own page (#1257). */
+$vOwn = static fn (int $id): array => ['href' => 'https://' . $hostA . '/notice/' . $id, 'target' => '_blank', 'rel' => 'noopener noreferrer nofollow', 'ref' => 'no-referrer', 'text' => 'Open this notice'];
+check('V03 show=posters gives A\'s posters soonest first, each with a link to its own notice page; a picture only over https — the door\'s own media address, and an outside https picture — the same on both forms of address; a link only to https (the plain-http one dropped)',
     [$v3w['parts'] ?? null, $v3w['titles'] ?? null, $v3p['pics'] ?? null, $v3w['pics'] ?? null, $v3p['links'] ?? null],
-    [['posters'], ['PDS poster shown', 'PDS poster outside picture', 'PDS poster naming B upload'],
-        [['src' => 'https://' . $hostA . '/media/' . $upA, 'ref' => 'no-referrer', 'alt' => ''], ['src' => 'https://images.selftest.invalid/a.png', 'ref' => 'no-referrer', 'alt' => '']],
-        [['src' => 'https://' . $hostA . '/media/' . $upA, 'ref' => 'no-referrer', 'alt' => ''], ['src' => 'https://images.selftest.invalid/a.png', 'ref' => 'no-referrer', 'alt' => '']],
-        [['href' => 'https://events.selftest.invalid/toddlers', 'target' => '_blank', 'rel' => 'noopener noreferrer nofollow', 'ref' => 'no-referrer', 'text' => 'Find out more']]]);
+    [['posters'], ['PDS poster outside picture', 'PDS poster shown', 'PDS poster naming B upload'],
+        [['src' => 'https://images.selftest.invalid/a.png', 'ref' => 'no-referrer', 'alt' => ''], ['src' => 'https://' . $hostA . '/media/' . $upA, 'ref' => 'no-referrer', 'alt' => '']],
+        [['src' => 'https://images.selftest.invalid/a.png', 'ref' => 'no-referrer', 'alt' => ''], ['src' => 'https://' . $hostA . '/media/' . $upA, 'ref' => 'no-referrer', 'alt' => '']],
+        [$vOwn($pOutside), ['href' => 'https://events.selftest.invalid/toddlers', 'target' => '_blank', 'rel' => 'noopener noreferrer nofollow', 'ref' => 'no-referrer', 'text' => 'Find out more'],
+            $vOwn($pShown), $vOwn($pBorrow)]]);
 $v4 = $pageFacts($pageA('?show=both')['body']);
 $v5 = $pageFacts($pageA('?show=both&limit=1')['body']);
 check('V04 show=both gives events then posters, each headed; limit=1 gives one of EACH',
     [$v4['parts'] ?? null, $v4['headings'] ?? null, count($v4['titles'] ?? []), $v5['titles'] ?? null],
-    [['events', 'posters'], ['Events', 'Noticeboard'], 5, ['PDS A running now', 'PDS poster shown']]);
+    [['events', 'posters'], ['Events', 'Noticeboard'], 5, ['PDS A running now', 'PDS poster outside picture']]);
 // Times: on the event's own clock, from the STORED reading (#777). The next
 // morning London's clocks go forward was worked out in J10 ($jGapDay).
 $vGap = $makeEvent('PDS A in the missing hour', $siteA, 'Europe/London', $jGapDay . ' 01:30:00', $jGapDay . ' 03:00:00');
@@ -3295,15 +3316,15 @@ $plantPure = static function (string $from, string $to, callable $read) use ($ch
 foreach ([
     ['VP02', "'<title>' . self::text(\$title)", "'<title>' . \$title", 'the organisation\'s name in the <title>', static fn (array $f): bool => ($f['title'] ?? null) !== $vpWant['title']],
     ['VP03', "<p class=\\\"door__title\\\">\" . self::text(\$ev['title'] ?? '')", "<p class=\\\"door__title\\\">\" . (\$ev['title'] ?? '')", 'an event\'s title', static fn (array $f): bool => ($f['titles'][0] ?? null) !== $vpWant['titles'][0]],
-    ['VP04', "'<p class=\"door__when\">' . self::text(\$when)", "'<p class=\"door__when\">' . \$when", 'an event\'s time and its zone label', static fn (array $f): bool => ($f['whens'][0] ?? null) !== $vpWant['whens'][0]],
+    ['VP04', "                \$out .= '<p class=\"door__when\">' . self::text(\$when)", "                \$out .= '<p class=\"door__when\">' . \$when", 'an event\'s time and its zone label', static fn (array $f): bool => ($f['whens'][0] ?? null) !== $vpWant['whens'][0]],
     ['VP05', "'<p class=\"door__where\">' . self::text(\$where)", "'<p class=\"door__where\">' . \$where", 'an event\'s place and address', static fn (array $f): bool => ($f['wheres'][0] ?? null) !== $vpWant['wheres'][0]],
     ['VP06', "'<p class=\"door__about\">' . self::text(\$about)", "'<p class=\"door__about\">' . \$about", 'an event\'s description', static fn (array $f): bool => ($f['abouts'] ?? null) !== $vpWant['abouts']],
-    ['VP07', "'<p class=\"door__kicker\">' . self::text(\$kicker)", "'<p class=\"door__kicker\">' . \$kicker", 'a poster\'s kicker', static fn (array $f): bool => ($f['kickers'] ?? null) !== $vpWant['kickers']],
+    ['VP07', "                \$out .= '<p class=\"door__kicker\">' . self::text(\$kicker)", "                \$out .= '<p class=\"door__kicker\">' . \$kicker", 'a poster\'s kicker', static fn (array $f): bool => ($f['kickers'] ?? null) !== $vpWant['kickers']],
     ['VP08', "'<p class=\"door__title\">' . self::text(\$p['title'] ?? '')", "'<p class=\"door__title\">' . (\$p['title'] ?? '')", 'a poster\'s title', static fn (array $f): bool => ($f['titles'][3] ?? null) !== $vpWant['titles'][3]],
     ['VP09', "'<p class=\"door__when\">' . self::text(\$posterWhen)", "'<p class=\"door__when\">' . \$posterWhen", 'a poster\'s day and time', static fn (array $f): bool => ($f['whens'][3] ?? null) !== $vpWant['whens'][3]],
-    ['VP10', "'<p class=\"door__where\">' . self::text(\$place)", "'<p class=\"door__where\">' . \$place", 'a poster\'s place', static fn (array $f): bool => ($f['wheres'][2] ?? null) !== $vpWant['wheres'][2]],
+    ['VP10', "                \$out .= '<p class=\"door__where\">' . self::text(\$place)", "                \$out .= '<p class=\"door__where\">' . \$place", 'a poster\'s place', static fn (array $f): bool => ($f['wheres'][2] ?? null) !== $vpWant['wheres'][2]],
     ['VP11', "'<p class=\"door__link\"><a href=\"' . self::text(\$safe)", "'<p class=\"door__link\"><a href=\"' . \$safe", 'a link\'s address', static fn (array $f): bool => ($f['links'] ?? null) !== $vpWant['links']],
-    ['VP12', "'<img class=\"door__picture\" src=\"' . self::text(\$src)", "'<img class=\"door__picture\" src=\"' . \$src", 'a picture\'s address', static fn (array $f): bool => ($f['pics'] ?? null) !== $vpWant['pics']],
+    ['VP12', "                \$out .= '<img class=\"door__picture\" src=\"' . self::text(\$src)", "                \$out .= '<img class=\"door__picture\" src=\"' . \$src", 'a picture\'s address', static fn (array $f): bool => ($f['pics'] ?? null) !== $vpWant['pics']],
     ['VP13', "\$safe = is_string(\$address) === true ? self::httpsOrNull(\$address) : null;", "\$safe = is_string(\$address) === true ? \$address : null;", 'https only, for links', static fn (array $f): bool => ($f['links'] ?? null) !== $vpWant['links']],
     ['VP14', "\$src     = is_string(\$picture) === true ? self::httpsOrNull(\$picture) : null;", "\$src     = is_string(\$picture) === true ? \$picture : null;", 'https only, for pictures', static fn (array $f): bool => ($f['pics'] ?? null) !== $vpWant['pics']],
     ['VP15', "if (\$zone !== '' && \$orgClock !== '' && \$zone !== \$orgClock) {", "if (\$zone !== '') {", 'the zone label only where the clock differs', static fn (array $f): bool => ($f['whens'][1] ?? null) !== $vpWant['whens'][1]],
@@ -4871,6 +4892,20 @@ check('P15 with "published and not deleted" taken out, the deleted, draft and ca
 $p = $plant('_core/PublicDoor.php', "'ELSE ' . \$dayEnds . ' END) >= ' . \$now['sql'],", "'ELSE ' . \$dayEnds . ' END) >= ' . \$now['sql'] . ' - INTERVAL 30 DAY',",
     static fn (): bool => in_array('PDS A finished', $titles($feedA('events.json?limit=50'), 'events') ?? [], true));
 check('P16 with "not finished yet" loosened, a finished event is given out', [$p['applied'], $p['result']], [true, true]);
+$withHoliday = static function (callable $read) use ($holidaySource, $setInstallation): mixed {
+    $setInstallation('public.events.copiedRule', 'calendar');
+    $holidaySource('uk-official');
+    $out = $read();
+    $holidaySource(null);
+    $setInstallation('public.events.copiedRule', 'event');
+    return $out;
+};
+$p = $plant('_core/PublicDoor.php', '$credits[$line] = $line;', '',
+    static fn (): mixed => $withHoliday(static fn (): bool => array_key_exists('credits', json_decode($feedA('events.json?limit=50')['body'], true))));
+check('P16b with the feed\'s credit list left empty, the holiday is given out with no `credits` (C06b catches it)', [$p['applied'], $p['result']], [true, false]);
+$p = $plant('_core/PublicDoor.php', '$events[\'events\'], $orgClock, $both, $events[\'credits\'] ?? []', '$events[\'events\'], $orgClock, $both',
+    static fn (): mixed => $withHoliday(static fn (): int => substr_count($feedA('page.html?limit=50')['body'], 'class="door__credit"')));
+check('P16c with the credit not handed to the framed page, it prints none (C06c catches it)', [$p['applied'], $p['result']], [true, 0]);
 $p = $plant('_core/PublicDoor.php', '$row  = EventVisibility::redact($row, (int) $row[\'canSeeFull\'] === 1);', '$row  = EventVisibility::redact($row, true);',
     static function () use ($setInstallation, $copiedUnder): mixed {
         $setInstallation('public.events.copiedRule', 'calendar');
@@ -4885,8 +4920,8 @@ check('P18 with the copied-in rule in force replaced by the looser one, the cale
 $p = $plant('_core/PublicDoor.php', "if (\$used === false) {\n            return null;\n        }", "if (false) {\n            return null;\n        }",
     static fn (): int => $feedA('media/' . $upA2)['status']);
 check('P19 with "a public poster uses it" taken out, an unticked poster\'s upload is served', [$p['applied'], $p['result']], [true, 200]);
-$p = $plant('_core/PublicDoor.php', 'SELECT `mimeType` FROM `tblNoticeboardUploads` WHERE `siteID` = ? AND `storedName` = ? LIMIT 1',
-    'SELECT `mimeType` FROM `tblNoticeboardUploads` WHERE `siteID` + 0 * ? >= 0 AND `storedName` = ? LIMIT 1',
+$p = $plant('_core/PublicDoor.php', 'SELECT `mimeType` FROM `tblNoticeboardUploads` WHERE `siteID` = ? AND `storedName` = ?',
+    'SELECT `mimeType` FROM `tblNoticeboardUploads` WHERE `siteID` + 0 * ? >= 0 AND `storedName` = ?',
     static fn (): int => $feedA('media/' . $upB)['status']);
 check('P20 with "this organisation\'s upload" taken out of the media reader, B\'s upload is served through A\'s door (A\'s ticked poster names it)', [$p['applied'], $p['result']], [true, 200]);
 $p = $plant('_core/PublicDoor.php', 'if (isset($own[$stored]) === false || self::isMediaName($stored) === false || $mediaBase === \'\') {',
@@ -5425,9 +5460,9 @@ $p = $plant('_core/PublicDoor.php', "if (\$show !== 'events' && AppRegistry::isE
         return $s;
     });
 check('PV02 with the page\'s Noticeboard question taken out, its posters are drawn with the Noticeboard switched off (V16 catches it)', [$p['applied'], $p['result']], [true, 200]);
-$pageSend = 'self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly);';
+$pageSend = 'self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly, $css);';
 $p = $plant('_core/PublicDoor.php', $pageSend,
-    'self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsValue(PublicWebsiteSetup::frameOriginsStored($db, $siteId)), $testCopy, $testersOnly);',
+    'self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsValue(PublicWebsiteSetup::frameOriginsStored($db, $siteId)), $testCopy, $testersOnly, $css);',
     static function () use ($setOwn, $setInstallation, $siteA, $pageA): bool {
         $setOwn($siteA, 'public.frame.origins', 'https://www.selftest.invalid');
         $setInstallation('public.frame.permitted', 'no');
@@ -5438,7 +5473,7 @@ $p = $plant('_core/PublicDoor.php', $pageSend,
     });
 check('PV03 with frame-ancestors built from the stored list rather than frameAncestorsFor(), the installation\'s "no" is ignored and the listed website may frame the page (V12 catches it)',
     [$p['applied'], $p['result']], [true, true]);
-$p = $plant('_core/PublicDoor.php', $pageSend, "self::sendPageHeaders(\"'none'\", \$testCopy, \$testersOnly);",
+$p = $plant('_core/PublicDoor.php', $pageSend, "self::sendPageHeaders(\"'none'\", \$testCopy, \$testersOnly, \$css);",
     static function () use ($setOwn, $siteA, $pageA): bool {
         $setOwn($siteA, 'public.frame.origins', 'https://www.selftest.invalid');
         $csp = $pageA()['headers']['content-security-policy'] ?? '';
@@ -5457,7 +5492,7 @@ check('PV05 with X-Frame-Options DENY sent whatever is listed, a browser honouri
 $p = $plant('_core/PublicDoor.php', "if (\$frameAncestors === \"'none'\") {", 'if (false) {',
     static fn (): string => $pageA()['headers']['x-frame-options'] ?? '');
 check('PV06 with X-Frame-Options never sent, a browser too old for frame-ancestors would let ANY website frame a page that lists none (V09 catches it)', [$p['applied'], $p['result']], [true, '']);
-$p = $plant('_core/PublicDoor.php', "base64_encode(hash('sha256', self::PAGE_CSS, true))", "base64_encode(hash('sha256', '', true))",
+$p = $plant('_core/PublicDoor.php', "base64_encode(hash('sha256', \$css, true))", "base64_encode(hash('sha256', '', true))",
     static function () use ($pageA, $pageCspFor, $pageFacts): bool {
         $r = $pageA();
         return ($r['headers']['content-security-policy'] ?? '') === $pageCspFor($pageFacts($r['body']), "'none'");
@@ -5545,8 +5580,8 @@ $tPubPageHeaders = static function () use ($http, $hostA, $cookieOf, $people, $p
     return ['same' => $pageHeaders($r) === $pageHeadersWant($pageCspFor($pageFacts($r['body']), "'none'"), 'DENY', 'private, no-store', 'Cookie',
         'noindex, nofollow, noarchive'), 'csp' => $r['headers']['content-security-policy'] ?? '', 'xfo' => $r['headers']['x-frame-options'] ?? ''];
 };
-$p = $plant('_core/PublicDoor.php', 'self::sendPageHeaders(PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly);',
-    'self::sendPageHeaders(($testCopy === true && Site::doorOnPublicHost() === true) ? \'*\' : PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly);',
+$p = $plant('_core/PublicDoor.php', $pageSend,
+    'self::sendPageHeaders(($testCopy === true && Site::doorOnPublicHost() === true) ? \'*\' : PublicWebsiteSetup::frameAncestorsFor($db, $siteId), $testCopy, $testersOnly, $css);',
     $tPubPageHeaders, 'alpha');
 check('PV19 (N4) with the frame rule loosened to "*" on a test copy\'s PUBLIC ADDRESS only, the tester\'s page says frame-ancestors * there and T12 no longer matches',
     [$p['applied'], $p['result']['same'] ?? null, str_contains((string) ($p['result']['csp'] ?? ''), 'frame-ancestors *;')], [true, false, true]);
