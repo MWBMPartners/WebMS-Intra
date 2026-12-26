@@ -56,6 +56,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- This update is version 1.6.0.
 - Admin, Organisations: a save from a second tab or an old page now says "Nothing was saved" and keeps what you typed in the box, ready to press Save again.
 - Two-step verification: switching it off now also forgets your remembered devices.
 - Photos: approving a photo now checks the album is your organisation's, and says so if the file cannot be moved.
