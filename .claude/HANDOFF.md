@@ -1,17 +1,27 @@
-# Handoff — 23 December 2026
+# Handoff — 26 December 2026, 10:00 (usage limit may stop the run; it resets at 15:00)
 
-## Where things are
-- Branch `feat/settings-delegation` (PR #1244 into `alpha`; `web/_core/version.php` still says 1.5.0 and must NOT be raised by hand — the update that carries this work is named 1.6.0, D-287). Tip before the docs sweep: `2f89f93`. Nothing on this branch has been through Codex, a real-browser run on the finished pages, or the five-engine migration harness.
-- **Built for the 1.6.0 update:** stay signed in (D-286, D-289), public holidays (D-288, D-290) with Suggest my nation, UK government services and GOV.UK pages in Documents (D-291, D-292), denominations (D-294, D-295), attendance classes, short codes and reports (D-295 to D-297), linked files (D-253, D-254). `RELEASE-NOTES.md` "Unreleased" is one grouped update.
-- **Waits on Gate 0 (network hosts for this session):** the Adventist organisation list (D-293) and the Catholic calendar are NOT built; nothing real from GOV.UK, Ordnance Survey or OpenHolidays was ever called, so every UK/holiday claim is "tested on hand-made answers". The OpenHolidays terms still have to be read before release.
-- **Regression run of 22-23 December** (MariaDB 10.11, PHP 8.3, root): `.claude-work/regression-run-2026-12-22.md` — every red is explained there; no fault in our code was found by it.
+## Where the work is
+- Working branch `feat/settings-delegation`, pushed at `e929d332` plus this handoff. No open pull request (#1244, #1253, #1266 are merged).
+- Feature build (Adventist list D-298, Catholic calendar D-299): branch `feat-26dec`, worktree `.claude-work/worktrees/feat`, plans `.claude-work/plan-orgmast-v2.md` and `plan-litcal-v2.md`, progress in `.claude-work/notes-feat-progress.md`. First commit `23238ae5`; the builder was still running.
+- Other local worktrees used today: `.claude-work/worktrees/gate0` (holds the working branch tip), `sec` (merged), `resume-25dec` (test runs).
 
-## Next, in this order
-1. Gate 0: when the hosts are allowed, build the two waiting features; somebody saves one real answer per UK service into `tools/fixtures/ukgov/` and reads the terms.
-2. On a machine with MySQL 8.0/8.4, PHP 8.4+, Docker, rclone and php-cgi: run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow (migrations 513 to 516 were not replayed there). The report lists which tests could only be judged there.
-3. Name the new self-tests in a workflow (the report lists the ones no workflow names), then `gh pr ready 1244`, squash-merge with `--match-head-commit`; build the pilot zip as a **live**-channel package (`bash tools/package/build.sh <commit> live <empty-dir>`).
-4. Open from earlier work: #1241, #1243, #1245, #1246 (high), #1195, #1194, #1224, #1226, #1227, deploy alignment #1230. Next free decision number: D-298.
+## Done since 23 December (each checked by a separate Opus agent, clean; no Codex review, as the owner chose)
+- Gate 0: real answers from the outside services saved and terms read (`.claude-work/notes-gate0-25dec.md`); three reader faults fixed.
+- Licence credit lines for imported public holidays (OpenHolidays ODbL, UK OGL). Judgements await the owner's confirmation on #1272.
+- `public-door` self-test repaired (#1276).
+- Upgrade over an older database failed on every engine (509's columns): fixed. All seven phases then passed on MySQL 8.0.36, 8.4.11, 9.7.4, MariaDB 11.4.13, 12.3.3.
+- Attendance list 500 on an unknown type; stale tests; #1275 (now wired into pr-security.yml).
+- #1269 remembered devices, #1268 calendar refresh race, #1264 photo location data (and uploaded photos could not be displayed at all), #1227 item 1.
 
-## Worth knowing
-- The zip's web folder is `public_html`, private folders beside it (D-244). Every update zip takes a new version number (D-248).
-- A Codex catch-up review is owed for the whole branch.
+## Next, in order
+1. Finish the feature build; independent Opus check; fix; merge into `feat/settings-delegation`.
+2. Full test run on the new tip: `SELFTEST_DB_IN_MEMORY=0 tools/run-all-selftests.sh` (in-memory database fills up), and `tools/e2e-migrations/run.sh` with FULL versions (E2E_MYSQL_VERSION=8.4.11 etc.). This Mac lacks `mysql`/`mysqldump` (use shims through `docker run`), `pdftotext` and `chattr`; dompdf: `tools/download-dompdf.sh <dir>` then SELFTEST_DOMPDF_DIR.
+3. Raise the version to 1.6.0 (D-287), change the release workflow's alpha counter so the build is `1.6.0-alpha.4` (D-300), one pull request into `alpha`, fix what its checks find, merge, confirm the pre-release zip is published. The owner approved opening and merging it on 26 December.
+4. After the merge: close #1269, #1268, #1264, #1275, #1276 with `status: done`; comment on #1227.
+
+## Owner's instruction
+Proceed autonomously as far as possible before building and releasing 1.6.x. Keep this handoff current.
+
+## Open, not blocking the release
+#1277 (install script over an unfinished install from `main`), #1278 (photo follow-ups), #1279 (merge-marker check misses docs), #1241 (needs owner), #1243, #1224, #1194, #1230, #1195 (after pilot).
+Unpushed work on this Mac: branch `feat/ux-update` (#1248, two commits plus uncommitted notes; its D-249 number clashes). Junk branches `mine`, `side`, `theirs`, `trunk`: deleting waits for the owner. No `release-candidate` branch exists.
