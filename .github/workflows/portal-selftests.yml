@@ -2445,7 +2445,7 @@ jobs:
           SELFTEST_DB_NAME: selftest_attclasses
         run: |
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attclasses"
-          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attclasses < web/_sql/full_schema.sql > /dev/null
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP --default-character-set=utf8mb4 selftest_attclasses < web/_sql/full_schema.sql > /dev/null
           php tools/attendance-classes-selftest.php
 
       - name: "Attendance recording by class: form, save and API (D-295)"
@@ -2844,7 +2844,7 @@ jobs:
         run: |
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_nboriginals"
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_nboriginals < web/_sql/full_schema.sql > /dev/null
-          sudo -E env "PATH=$PATH" php -d memory_limit=512M tools/noticeboard-originals-selftest.php
+          sudo env "PATH=$PATH" "SELFTEST_DB_HOST=$SELFTEST_DB_HOST" "SELFTEST_DB_PORT=$SELFTEST_DB_PORT" "SELFTEST_DB_USER=$SELFTEST_DB_USER" "SELFTEST_DB_PASS=$SELFTEST_DB_PASS" "SELFTEST_DB_NAME=$SELFTEST_DB_NAME" php -d memory_limit=512M tools/noticeboard-originals-selftest.php
 
 
       # ☁️ The off-site backup's settings really decide what a run does (#671).
