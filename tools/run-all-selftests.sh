@@ -665,11 +665,11 @@ if [ "$NEED_DB" -eq 1 ]; then
                     CREATE USER IF NOT EXISTS '$who'@'%' IDENTIFIED BY 'selftest-user';
                     GRANT ALL PRIVILEGES ON \`$database\`.* TO '$who'@'%';" > /dev/null || exit 2
                 docker exec -i -e MYSQL_PWD='selftest-user' "$MAIN" mysql -u"$who" \
-                    -h 127.0.0.1 --protocol=TCP "$database" < web/_sql/full_schema.sql > /dev/null || exit 2
+                    -h 127.0.0.1 --protocol=TCP --default-character-set=utf8mb4 "$database" < web/_sql/full_schema.sql > /dev/null || exit 2
                 ;;
             *)
                 ask "$MAIN" -e "DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\`" > /dev/null || exit 2
-                ask "$MAIN" "$db" < web/_sql/full_schema.sql > /dev/null || exit 2
+                ask "$MAIN" --default-character-set=utf8mb4 "$db" < web/_sql/full_schema.sql > /dev/null || exit 2
                 ;;
         esac
         built=$((built + 1))

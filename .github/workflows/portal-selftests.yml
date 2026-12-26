@@ -3004,6 +3004,18 @@ jobs:
           sudo apt-get install -y rclone
           rclone version
 
+      # What three suites refuse to run without: pdftotext, the PDF library,
+      # and the right to lock a file (noticeboard-originals uses `chattr +i`,
+      # given here to that one program on a machine that is thrown away).
+      - name: Give the suite its PDF tools and the right to lock a file
+        if: steps.php86_setup.outcome == 'success'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils libcap2-bin
+          sudo setcap cap_linux_immutable+ep "$(readlink -f "$(command -v chattr)")"
+          bash tools/download-dompdf.sh "$RUNNER_TEMP/suite-dompdf/dompdf"
+          echo "SELFTEST_DOMPDF_DIR=$RUNNER_TEMP/suite-dompdf/dompdf" >> "$GITHUB_ENV"
+
       - name: Run the whole self-test suite on PHP 8.6
         id: suite86
         if: steps.php86_setup.outcome == 'success'
