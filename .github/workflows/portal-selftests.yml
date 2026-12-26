@@ -646,7 +646,9 @@ jobs:
     # (14 December 2026: both runs stopped at the same 60-minute mark, one of
     # them with ten steps still to go). Ninety leaves room without letting a
     # stuck run sit for hours.
-    timeout-minutes: 90
+    # 180 since 26 December 2026: at its first real run on GitHub the job was
+    # about half way after 50 minutes.
+    timeout-minutes: 180
     strategy:
       # One version failing must not hide the other's result.
       fail-fast: false
