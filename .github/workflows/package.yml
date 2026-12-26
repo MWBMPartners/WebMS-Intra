@@ -28,8 +28,8 @@
 #   alpha               v<number>-alpha.N      pre-release       alpha
 #
 # <number> is the one in web/_core/version.php at the commit. It is raised
-# when a release is prepared and never on alpha or beta (D-024), so the three
-# pre-release branches count N upwards under the same number.
+# when an update is prepared (D-248, D-287), not by a push to alpha or beta.
+# The three pre-release branches count N upwards, and on across numbers (D-300).
 #
 # The zip is called webms-intra-<tag without its v>.zip, with .sha256 beside
 # it. A build that is given no release name is called
