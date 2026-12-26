@@ -13,11 +13,10 @@
 - Attendance list 500 on an unknown type; stale tests; #1275 (now wired into pr-security.yml).
 - #1269 remembered devices, #1268 calendar refresh race, #1264 photo location data (and uploaded photos could not be displayed at all), #1227 item 1.
 
-## Next, in order
-1. Full test run and two migration runs on `e20820bd` (running in the background from `.claude-work/worktrees/resume-25dec`).
-2. Documentation sweep for 1.6.0.
-3. Open the pull request into `alpha` AS A DRAFT (`auto-merge-alpha.yml` would otherwise merge as soon as required checks pass), wait until every check is green, then `gh pr ready` and merge; confirm the pre-release `v1.6.0-alpha.4` appears. The owner approved opening and merging on 26 December.
-4. After the merge: close #1269, #1268, #1264, #1275, #1276 with `status: done`; comment on #1227.
+## Next, in order (26 December, 11:45)
+1. PR #1280 (into `alpha`) is open as a DRAFT. GitHub's checks are running on `20394e1b` or later; five faults they found are fixed. Run `gh pr checks 1280`, fix anything red.
+2. When every check is green: `gh pr ready 1280`, then `gh pr merge 1280 --squash --match-head-commit <sha>` (auto-merge may do it). Confirm the pre-release `v1.6.0-alpha.4` appears (`gh release list`). The owner approved opening and merging.
+3. After the merge: close #1269, #1268, #1264, #1275, #1276 with `status: done`; comment on #1227.
 
 ## Owner's instruction
 Proceed autonomously as far as possible before building and releasing 1.6.x. Keep this handoff current.
