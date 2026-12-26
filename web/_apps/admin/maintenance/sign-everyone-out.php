@@ -107,7 +107,8 @@ $csrf = Auth::csrfToken();
 <?php endif; ?>
 
 <p>This ends <strong>every sign-in on the portal</strong>, in every organisation. Each person is signed out the next
-    time their browser asks the portal for anything, and sees the sign-in page. They sign in again as usual: nothing is lost.</p>
+    time their browser asks the portal for anything, and sees the sign-in page. They sign in again as usual: nothing is lost.
+    Anybody using two-step sign-in is asked for their code again, even on a device they had chosen to trust.</p>
 <ul>
     <li><strong>It includes you.</strong> Your own sign-in is ended too, so you will be taken to the sign-in page.</li>
     <li>It does not stop anybody signing in again straight away, and it does not change anyone's password,

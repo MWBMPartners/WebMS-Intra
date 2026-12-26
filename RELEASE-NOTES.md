@@ -56,6 +56,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- When a password is changed or set (by the person or by an administrator), when everybody is signed out, and after a database restore, devices that had been trusted for two-step sign-in are asked for the code again.
 - Public holidays credits now also show on your public website (the events list, the framed page and the countdown), on an event's public page and in calendar files, even where only the title and date are shown.
 - Public holidays credits: the data licences require the source to be named, so holidays from the UK government's list and from OpenHolidays now carry a credit line, in the event description and once at the foot of each page, newsletter and printed year planner that lists them by name (the events list other programs can read carries it too). Holidays already in the Calendar gain the description line at their next check.
 - **This update, in short.** It adds stay signed in, public holidays, UK government services, a choice of denomination, and Sabbath School classes with attendance reports. Everything new is switched off, or changes nothing, until an administrator chooses it.

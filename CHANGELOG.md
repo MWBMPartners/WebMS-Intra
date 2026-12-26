@@ -3,6 +3,11 @@
 
 ## [Unreleased] (alpha)
 
+### Remembered two-step devices no longer outlive a password set by an administrator, "sign everybody out" or a restore (26 December 2026; #1269)
+
+- Every path that ends sessions (`Auth::endOtherSessionsOf()`, `endEverySession()`, `endEverySessionAfterRestore()`) now cancels remembered devices too, and `tblTrustedDevices` can only be restored with the whole database.
+- Not independently checked. Codex has not reviewed this.
+
 ### Public door self-test repaired (26 December 2026; #1276)
 
 - `tools/public-door-selftest.php` crashed half way since 21 December: a later block emptied the list of refusals. Planted faults and two expected orders are re-aimed at the current code (notices are soonest first and link to their own page). `posters.json`'s schema now allows an `http://` notice page address where the portal's own stored address is http, as it already did for `media.url`.

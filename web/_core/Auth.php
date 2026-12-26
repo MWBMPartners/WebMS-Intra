@@ -1269,9 +1269,14 @@ class Auth
      * Microsoft, Google and passkey sign-ins stay, and so do the browsers they
      * signed in with.
      *
+     * REMEMBERED DEVICES (two-factor trust, #1269) are cancelled here too, so
+     * that EVERY path that ends a person's sessions also makes the next sign-in
+     * ask for the code. It used to be left to each caller, and an
+     * administrator setting a password, "sign everybody out" and a restore
+     * forgot: somebody holding the old cookie and the new password, or the old
+     * password after a restore, skipped the code.
+     *
      * WHAT IT DOES NOT DO
-     *   - It does not touch remembered devices (two-factor trust). The reset
-     *     and change pages already revoke those, and still do.
      *   - It acts on each other browser's NEXT request. A page already open
      *     stays on screen until it is reloaded or used.
      *   - It does not open a transaction; see above.
@@ -1302,6 +1307,10 @@ class Auth
         //    would match again and stay signed in. A random step (1 to
         //    2,147,483,647, into a BIGINT) makes landing on the same number
         //    again a chance of about one in two thousand million.
+        // Before the number: it must happen even on a database with no
+        // `signInVersion` column, where the rest of this method gives up.
+        self::cancelTrustedDevices($db, $userId);
+
         $step = random_int(1, 2147483647);
         try {
             $stmt = $db->prepare('UPDATE `tblUsers` SET `signInVersion` = `signInVersion` + ? WHERE `userID` = ?');
@@ -1367,7 +1376,10 @@ class Auth
      * +1? A number must never come back (see endOtherSessionsOf()).
      *
      * COST, said plainly: after ANY whole restore, this installation's own
-     * snapshot included, everybody signs in again. That is the safe direction.
+     * snapshot included, everybody signs in again, and anybody with two-step
+     * sign-in is asked for the code again (remembered devices are cancelled,
+     * #1269: the snapshot may hold devices that have since been cancelled).
+     * That is the safe direction.
      *
      * No column yet (error 1054, migration 270 not run): an error is recorded
      * and false answered, so the caller can WARN; any other error is thrown, so
@@ -1381,6 +1393,8 @@ class Auth
      */
     public static function endEverySessionAfterRestore(\mysqli $db): bool
     {
+        self::cancelTrustedDevices($db, null);
+
         $step = random_int(1, 2147483647);
         try {
             $stmt = $db->prepare('UPDATE `tblUsers` SET `signInVersion` = `signInVersion` + ?');
@@ -5069,6 +5083,27 @@ class Auth
             $stmt->execute();
             $stmt->close();
         }
+    }
+
+    /**
+     * Cancel remembered devices on the connection given (so inside the
+     * caller's transaction): one person's, or everybody's when $userId is null.
+     * `lastSeenAt` is written back to itself: it has ON UPDATE, and the
+     * network-address clear-out holds a row for as long as it was last seen,
+     * so a mass cancel must not restart that clock (#1269).
+     */
+    private static function cancelTrustedDevices(\mysqli $db, ?int $userId): void
+    {
+        $sql  = 'UPDATE `tblTrustedDevices` SET `revokedAt` = NOW(), `lastSeenAt` = `lastSeenAt` WHERE `revokedAt` IS NULL';
+        $stmt = $db->prepare($userId === null ? $sql : $sql . ' AND `userID` = ?');
+        if ($stmt === false) {
+            return;
+        }
+        if ($userId !== null) {
+            $stmt->bind_param('i', $userId);
+        }
+        $stmt->execute();
+        $stmt->close();
     }
 
     /**

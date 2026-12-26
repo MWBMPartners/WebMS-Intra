@@ -102,7 +102,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED = 56; // eight added by #598 (part G, D-108)
+const EXPECTED = 57; // eight added by #598 (part G, D-108), one by #1269
 
 // 👥 The made-up people. Every one of these numbers is this test's own.
 const ADMIN    = 927001; // a global administrator, who does the editing
@@ -1009,7 +1009,15 @@ ok('G06 the administrator\'s own session still carries the ADMINISTRATOR\'s sign
 // (#598 check round 2, item 4).
 $adminElsewhere = $browserOf('selftest-586-admin', $oldPassword);
 $adminNew       = $newPassword . 'Ad9!';
+// #1269: a remembered device of the person whose password is set, and one of
+// somebody else's, to see which the save cancels.
+foreach ([ADMIN => 'c', WITHPWD => 'd'] as $deviceOwner => $letter) {
+    q("INSERT INTO tblTrustedDevices (userID, tokenHash, expiresAt) VALUES (?, ?, '2099-01-01 00:00:00')", 'is', [$deviceOwner, str_repeat($letter, 64)]);
+}
 $ownSave        = pressSave(ADMIN, $adminNew);
+$cancelledFor = static fn (int $id): bool => (int) (one('SELECT COUNT(*) AS n FROM tblTrustedDevices WHERE userID = ? AND revokedAt IS NOT NULL', 'i', [$id])['n'] ?? 0) === 1;
+ok('G09 setting a password on this page cancels THAT person\'s remembered devices, so the two-step code is asked again, and nobody else\'s (#1269)',
+    $cancelledFor(ADMIN) === true && $cancelledFor(WITHPWD) === false);
 ok('G07 an administrator setting their OWN password here stays signed in, the page says so in those words, and their other browser is signed out',
     $ownSave['type'] === 'success' && str_contains($ownSave['flash'], 'You are still signed in here') === true
         && str_contains($ownSave['flash'], 'signed out of every browser where they were signed in') === false
