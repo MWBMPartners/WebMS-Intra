@@ -21,7 +21,7 @@
  *
  * Usage:  SELFTEST_DB_NAME=selftest_… SELFTEST_DB_PORT=… SELFTEST_DB_PASS=… \
  *             php tools/church-list-selftest.php
- *         (SELFTEST_WEB_PORT default 9453; the database must hold full_schema.sql.)
+ *         (SELFTEST_WEB_PORT default 9455; the database must hold full_schema.sql.)
  * Exit:   0 only when every check ran and passed.
  *
  * @package   Portal\Tools
@@ -57,7 +57,7 @@ function clRemoveWorld(): void
     q('DELETE FROM `tblSites` WHERE `siteKey` = ?', 's', [CL_SITE]);
 }
 
-hh_boot(['tag' => 'chl', 'port' => 9453, 'removeWorld' => 'clRemoveWorld',
+hh_boot(['tag' => 'chl', 'port' => 9455, 'removeWorld' => 'clRemoveWorld',
     'settings' => ['multisite.enabled' => 'true', 'portal.maintenance.active' => '0', 'feeds.cron_token' => CL_TOKEN, 'portal.industry' => 'church']]);
 
 echo "Adventist church organisation list — self-test (D-298)\n";

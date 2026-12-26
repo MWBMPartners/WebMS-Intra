@@ -113,6 +113,11 @@ declare(strict_types=1);
 
 namespace Portal\Core;
 
+// Loaded here as well as by the portal's autoloader: some self-tests load
+// classes by hand.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'LiturgicalCalendar.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'LiturgicalSource.php';
+
 use DateTimeImmutable;
 use DateTimeZone;
 

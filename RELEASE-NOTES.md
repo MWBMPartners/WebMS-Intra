@@ -56,6 +56,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Adventist churches can switch on the church's own list of its organisations and show members where their church sits (union, division and so on). Off until an administrator chooses it; nothing about members is sent. The published list held no local churches when we looked.
+- Catholic calendar of feast days for churches, for the United States, Canada, Italy, the Netherlands and the Vatican (none for the United Kingdom or Ireland). Off until chosen. It comes from a volunteer-run service with no published terms of use.
 - Installer: choosing to carry on with an existing database no longer stops with "Unknown column 'ageGroup'" on a database from before attendance classes.
 - Attendance list: an address asking for a service type that does not exist, was deleted or belongs to another organisation now shows an empty list instead of an error page.
 - Public holidays credits now also show on your public website (the events list, the framed page and the countdown), on an event's public page and in calendar files, even where only the title and date are shown.

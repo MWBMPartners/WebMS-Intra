@@ -375,6 +375,9 @@ integrations-os-key|tools/integrations-os-key-selftest.php|selftest_osk|SELFTEST
 ukgov-services|tools/ukgov-services-selftest.php|selftest_ukgov|SELFTEST_WEB_PORT=9451
 govuk-documents|tools/govuk-documents-selftest.php|selftest_govukdoc|SELFTEST_WEB_PORT=9452
 nation-button|tools/nation-button-selftest.php|selftest_nationbtn|SELFTEST_WEB_PORT=9453
+liturgical-source|tools/liturgical-source-selftest.php|selftest_litsrc|
+liturgical-calendar|tools/liturgical-calendar-selftest.php|selftest_lit|SELFTEST_WEB_PORT=9454
+church-list|tools/church-list-selftest.php|selftest_chl|SELFTEST_WEB_PORT=9455
 content-translation|tools/content-translation-selftest.php|selftest_cttrans|web:content-translation SELFTEST_WEB_PORT=9671
 erasure-pages|tools/erasure-pages-selftest.php|selftest_erasurepages|web:erasure-pages SELFTEST_WEB_PORT=9071
 activity-description|tools/activity-description-selftest.php|selftest_actdesc|web:activity-description SELFTEST_WEB_PORT=9933
@@ -404,6 +407,7 @@ mail-queue|tools/mail-queue-selftest.php|selftest_mailqueue|web:mail-queue SELFT
 mail-queue-pages|tools/mail-queue-pages-selftest.php|selftest_mailqueuepages|web:mail-queue-pages SELFTEST_WEB_PORT=9800 SELFTEST_MAIL_PORT=9801
 maillib|tools/maillib/tests/run.php|-|
 ukgov-library|tools/ukgov/tests/run.php|-|
+churchlist-library|tools/churchlist/tests/run.php|-|
 offsite-settings|tools/offsite-settings-selftest.php|selftest_offsite|web:offsite-settings
 installer|tools/installer-selftest.php|-|web:installer SELFTEST_DB_PORT_2=33307 SELFTEST_WEB_PORT=9750
 db-strict-mode|tools/db-strict-mode-selftest.php|-|web:db-strict SELFTEST_DB_PORT=33308 SELFTEST_DB_NAME=selftest_strict

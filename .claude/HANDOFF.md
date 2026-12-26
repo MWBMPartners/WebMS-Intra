@@ -3,7 +3,7 @@
 ## Where things are
 - Branch `feat/settings-delegation` (PR #1244 into `alpha`; `web/_core/version.php` still says 1.5.0 and must NOT be raised by hand — the update that carries this work is named 1.6.0, D-287). Tip before the docs sweep: `2f89f93`. Nothing on this branch has been through Codex, a real-browser run on the finished pages, or the five-engine migration harness.
 - **Built for the 1.6.0 update:** stay signed in (D-286, D-289), public holidays (D-288, D-290) with Suggest my nation, UK government services and GOV.UK pages in Documents (D-291, D-292), denominations (D-294, D-295), attendance classes, short codes and reports (D-295 to D-297), linked files (D-253, D-254). `RELEASE-NOTES.md` "Unreleased" is one grouped update.
-- **Waits on Gate 0 (network hosts for this session):** the Adventist organisation list (D-293) and the Catholic calendar are NOT built; nothing real from GOV.UK, Ordnance Survey or OpenHolidays was ever called, so every UK/holiday claim is "tested on hand-made answers". The OpenHolidays terms still have to be read before release.
+- **Adventist list and Catholic calendar (D-298, D-299): built on local branch `feat-26dec`** (worktree `.claude-work/worktrees/feat`, not pushed, not independently checked, no Codex), off by default. Neither live service has been asked by the portal's code.
 - **Regression run of 22-23 December** (MariaDB 10.11, PHP 8.3, root): `.claude-work/regression-run-2026-12-22.md` — every red is explained there; no fault in our code was found by it.
 
 ## Next, in this order

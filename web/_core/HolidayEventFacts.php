@@ -41,6 +41,10 @@ declare(strict_types=1);
 
 namespace Portal\Core;
 
+// Loaded here as well as by the portal's autoloader: some self-tests load
+// classes by hand.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'LiturgicalCalendar.php';
+
 final class HolidayEventFacts
 {
     /** The three kinds of source (the column's own words). */
@@ -128,7 +132,7 @@ final class HolidayEventFacts
             }
             $stmt = $db->prepare(
                 'SELECT ef.name FROM tblEvents e '
-                . 'JOIN tblExternalFeeds ef ON ef.feedID = e.externalFeedID AND ef.siteID = e.siteID '
+                . 'INNER JOIN tblExternalFeeds ef ON ef.feedID = e.externalFeedID AND ef.siteID = e.siteID '
                 . 'WHERE e.eventID = ? AND e.siteID = ? AND e.externalFeedID IS NOT NULL AND ef.litcalNation IS NOT NULL LIMIT 1'
             );
             $stmt->bind_param('ii', $eventId, $siteId);

@@ -167,7 +167,18 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <?php endif; ?>
     <?php endif; ?>
 
+    <?php if ($chosen === 'catholic'): ?>
+        <p class="small text-muted">
+            A calendar of Catholic feast days, for five countries, is set up separately and stays off until you choose it:
+            <a href="<?php echo $h(Site::url('admin/calendar/liturgical')); ?>">Admin, Calendar, Catholic liturgical calendar</a>.
+        </p>
+    <?php endif; ?>
+
     <?php if ($chosen === 'sda'): ?>
+        <p class="small text-muted">
+            The church's own list of its organisations can show where this church sits. It stays off until you choose it:
+            <a href="<?php echo $h(Site::url('admin/integrations/church-list')); ?>">Admin, Integrations, Church list</a>.
+        </p>
         <p class="small text-muted">
             Sabbath quiet hours (no messages from Friday to Saturday sunset) are one switch for the whole installation,
             so they are never switched on from here. They are set at

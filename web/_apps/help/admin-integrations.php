@@ -88,6 +88,7 @@ $show = [
         <li>A key or password you save here is stored scrambled and never shown again.</li>
         <li>Settings that apply to every organisation on the installation (for example the Microsoft and Google connection details, the mail route, Zoom and push keys) can be changed only by a global administrator. An organisation's own administrator can see the state of them.</li>
         <li>The bank holidays list, GOV.UK pages and Ordnance Survey postcode look-ups have their own page, <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">UK government services</a>, and their own guide: <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">UK Government Services</a>. Every one is off until an administrator of the organisation switches it on.</li>
+        <li>An Adventist church can switch on the church's own organisation list (Admin, Integrations, Church list). See <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/church-list'), ENT_QUOTES, 'UTF-8'); ?>">Adventist church list</a>.</li>
     </ul>
 </section>
 

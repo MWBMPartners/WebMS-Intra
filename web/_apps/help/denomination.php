@@ -88,7 +88,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="portal-card p-4 mb-4">
     <h2 class="h4 mb-3"><i class="fa-solid fa-circle-info me-2 text-primary"></i>What this does not do</h2>
     <ul>
-        <li>It does not connect to any outside service or calendar.</li>
+        <li>Choosing a denomination does not connect to any outside service or calendar by itself. A Roman Catholic church
+            can separately switch on a <a href="<?php echo $helpLink('help/calendar-imports'); ?>">Catholic calendar of feast days</a>,
+            and an Adventist church the <a href="<?php echo $helpLink('help/church-list'); ?>">church organisation list</a>.
+            Both stay off until an administrator chooses them.</li>
         <li>It does not rename, move, switch on or delete anything you already have.</li>
         <li>Only the four answers above are offered for now. Other churches can choose &ldquo;Another church&rdquo;.</li>
     </ul>

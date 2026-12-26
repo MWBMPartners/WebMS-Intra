@@ -2646,9 +2646,9 @@ $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $wantGroups = [
     'switchable'   => ['gravatar', 'providerPhoto', 'memberMap'],
     'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'videoPlaceLink', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
-    'organisation' => ['signIn', 'mailercloud', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'googleGroups', 'documentLinks', 'videoUploads', 'transcription', 'translation',
+    'organisation' => ['signIn', 'mailercloud', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'googleGroups', 'documentLinks', 'churchList', 'liturgicalCalendar', 'videoUploads', 'transcription', 'translation',
                        'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody', 'publicHolidays',
-                       'govUkInformation', 'ordnanceSurvey', 'churchList', 'liturgicalCalendar'],
+                       'govUkInformation', 'ordnanceSurvey'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
 //    the first version said "from this portal's own server" of sign-in and payments).

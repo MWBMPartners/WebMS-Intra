@@ -3,6 +3,12 @@
 
 ## [Unreleased] (alpha)
 
+### Adventist church list and Catholic liturgical calendar (26 December 2026; D-298, D-299)
+
+- **Church list** (migration 517): `Portal\Core\ChurchList` over the stand-alone library `web/_core/churchlist/`; Admin, Integrations, Church list; Our place in the church; off by default.
+- **Liturgical calendar** (migration 518): `LiturgicalSource` (stored answers, request limits) and `LiturgicalCalendar`; `FeedImporter` reads stored answers, never a calendar file.
+- Tests use a stand-in and saved answers. Neither live service was asked by the portal's code. Not independently checked. Codex has not reviewed this.
+
 ### Product fixes (26 December 2026)
 
 - **Install script over an older database.** `web/_sql/full_schema.sql` updated `tblAttendanceServiceTypes.ageGroup` without first adding it, so the installer's "carry on" choice stopped with error 1054 on a database made before migration 509. The script now adds 509's columns, index and link when they are missing (the same guarded statements as the migration).
