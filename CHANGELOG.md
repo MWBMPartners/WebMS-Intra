@@ -3,6 +3,11 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.6.0 and the build name (26 December 2026; D-287, D-300)
+
+- `version.php` says 1.6.0.
+- The pre-release count in `package.yml` carries on across version numbers: a number with no build of a kind yet follows the newest earlier one, so the next is `v1.6.0-alpha.4`, not `.1`.
+
 ### Adventist church list and Catholic liturgical calendar (26 December 2026; D-298, D-299)
 
 - **Church list** (migration 517): `Portal\Core\ChurchList` over the stand-alone library `web/_core/churchlist/`; Admin, Integrations, Church list; Our place in the church; off by default.

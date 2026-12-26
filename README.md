@@ -401,7 +401,8 @@ forget.
 ([D-225](docs/decisions/225-every-release-branch-publishes-its-package-automatically.md)) —
 `package.yml` reads the version, makes the zip (one zip serves a new installation and an upgrade)
 and writes its notes from [RELEASE-NOTES.md](RELEASE-NOTES.md). `main` is released as
-`v<version>`; the other three as pre-releases `v<version>-rc.N`, `-beta.N` and `-alpha.N`. Add a
+`v<version>`; the other three as pre-releases `v<version>-rc.N`, `-beta.N` and `-alpha.N` (`N` carries on
+across version numbers). Add a
 plain-English line to `RELEASE-NOTES.md` with every change under `web/`. Nobody pushes a `v*` tag
 by hand, and a tag pushed by hand publishes nothing.
 

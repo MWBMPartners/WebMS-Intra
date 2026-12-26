@@ -2480,6 +2480,12 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Footer links: Help, Privacy, Contact (support address); version for administrators only.
 - Notification preferences label each choice's channel.
 
+## Adventist church list and Catholic calendar (D-298, D-299)
+- Both are off until an administrator of the organisation switches them on.
+- Adventist churches: the church's own published list of its organisations, with a choice of where the church belongs, shown to members only when an administrator says so (Admin, Integrations, Church list). The published list held no local churches when we looked.
+- Catholic feast days for Canada, Italy, the Netherlands, the United States and the Vatican (none for the United Kingdom or Ireland), from a volunteer-run service with no published terms of use.
+- Tested against stand-ins and saved answers; no installation has made a live call.
+
 ## Public holidays (D-288, D-290)
 - Admin, Calendar, Outside calendars, Public holidays: an administrator chooses the place (the portal suggests one from the organisation's country and postcode and chooses nothing for them), the source, and who sees the dates (members only, or everyone). "Show me the dates" reads the list and saves nothing; "Switch on" makes one holiday calendar for the organisation and checks at once; the daily outside-calendar job keeps it up to date. Check now, Change, Pause and Switch off and delete are on the page.
 - Sources: the UK government's bank holidays list (England and Wales, Scotland or Northern Ireland) is built in and always chosen first for the UK; an official calendar (.ics) address or a data service an administrator describes; a general list (OpenHolidays, only the countries it names) only where no official source is built in and the administrator ticks "I know of none".
