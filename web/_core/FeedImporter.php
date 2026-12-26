@@ -463,6 +463,15 @@ final class FeedImporter
         // moving every day makes "identical file" and "nothing to do"
         // different things.
         if (self::nothingHasChanged($db, $feed, $contentHash) === true) {
+            // 🏁 Not even "unchanged" may be recorded if the address has moved:
+            //    that would push the new address's first read hours away (#1268).
+            $db->begin_transaction();
+            $current = self::lockFeed($db, $feedId);
+            if ($current !== null && (string) $current['url'] !== $url) {
+                return self::releaseAsAddressChanged($db, $feedId);
+            }
+            $db->commit();
+
             return self::recordUnchanged($db, $feed, $runStart, $httpStatus, $bytes, $trigger, $byUserId);
         }
 
@@ -560,6 +569,13 @@ final class FeedImporter
                 $trigger,
                 $byUserId
             );
+        }
+        // 🏁 THE RACE (#1268): the address may have been changed while this
+        //    file was downloading. It is the OLD address's file, so writing it
+        //    would put the old calendar's events back (and could remove the
+        //    new one's). Asked under the lock, which every writer takes first.
+        if ((string) $locked['url'] !== $url) {
+            return self::releaseAsAddressChanged($db, $feedId);
         }
 
         // ---------------------------------------------------------------------
@@ -1269,6 +1285,30 @@ final class FeedImporter
     // =========================================================================
 
     /**
+     * Give up a refresh whose address was changed while it ran: nothing else is
+     * written, no history row, and the calendar is due again at once so the new
+     * address is read shortly. Called inside the refresh's transaction, which it
+     * commits (#1268).
+     *
+     * @return array{outcome:string, message:string, newPending:int}
+     */
+    private static function releaseAsAddressChanged(\mysqli $db, int $feedId): array
+    {
+        $release = $db->prepare(
+            'UPDATE tblExternalFeeds SET nextFetchAt = UTC_TIMESTAMP(), refreshLeaseUntil = NULL WHERE feedID = ?'
+        );
+        $release->bind_param('i', $feedId);
+        $release->execute();
+        $release->close();
+        $db->commit();
+
+        return self::answer(
+            'skipped',
+            'The calendar\'s address was changed while this check was running, so nothing was written. It will run again shortly.'
+        );
+    }
+
+    /**
      * The calendar's own row, without a lock.
      *
      * @return array<string,mixed>|null
@@ -1305,7 +1345,7 @@ final class FeedImporter
     private static function lockFeed(\mysqli $db, int $feedId): ?array
     {
         $stmt = $db->prepare(
-            'SELECT feedID, siteID, isActive, fetchEveryMins FROM tblExternalFeeds WHERE feedID = ? FOR UPDATE'
+            'SELECT feedID, siteID, url, isActive, fetchEveryMins FROM tblExternalFeeds WHERE feedID = ? FOR UPDATE'
         );
         $stmt->bind_param('i', $feedId);
         $stmt->execute();

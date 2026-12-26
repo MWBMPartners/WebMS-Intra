@@ -3,6 +3,11 @@
 
 ## [Unreleased] (alpha)
 
+### A refresh overlapping an address change writes nothing (26 December 2026; #1268)
+
+- `FeedImporter` re-reads the address under the calendar's lock, on the ordinary path and the "file unchanged" shortcut, and leaves the calendar due at once.
+- Not independently checked. Codex has not reviewed this.
+
 ### Remembered two-step devices no longer outlive a password set by an administrator, "sign everybody out" or a restore (26 December 2026; #1269)
 
 - Every path that ends sessions (`Auth::endOtherSessionsOf()`, `endEverySession()`, `endEverySessionAfterRestore()`) now cancels remembered devices too, and `tblTrustedDevices` can only be restored with the whole database.
