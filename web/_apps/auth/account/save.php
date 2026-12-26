@@ -27,6 +27,7 @@ use Portal\Core\Auth;
 use Portal\Core\I18n;
 use Portal\Core\Logger;
 use Portal\Core\NotifyPrefs;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 
 // -----------------------------------------------------------------------------
@@ -173,6 +174,22 @@ try {
     if (\Portal\Core\AccountMerge::mergedAwayUnderLock($mysqli, (int) $userId) === true) {
         $mysqli->rollback();
         header('Location: ' . Site::url('account') . '?error=merged', true, 302);
+        exit();
+    }
+    // 🔐 D-289: CHANGING the e-mail address (not saving the form with the same
+    //    one) asks EVERYBODY for a sign-in within the last five minutes. The
+    //    current address is read under the row's lock, so what is compared is
+    //    what is really stored. Name, phone and language need no fresh sign-in.
+    $currentStmt = $mysqli->prepare('SELECT emailAddress FROM tblUsers WHERE userID = ? FOR UPDATE');
+    $currentStmt->bind_param('i', $userId);
+    $currentStmt->execute();
+    $currentRow = $currentStmt->get_result()->fetch_assoc();
+    $currentStmt->close();
+    if ($currentRow === null
+        || (strtolower((string) $currentRow['emailAddress']) !== $emailAddress
+            && SelfServicePassword::recentlyProvedThemselves($userId) === false)) {
+        $mysqli->rollback();
+        header('Location: ' . Site::url('account') . '?error=needs_sign_in', true, 302);
         exit();
     }
     $updateStmt = $mysqli->prepare(

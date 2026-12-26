@@ -186,6 +186,22 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </li>
     </ul>
     <p>The category colour is also picked up by the auto-generated legend at the top of the year planner.</p>
+    <p>Public holidays brought in from the official list get their own category, "Public holidays", in text-only style, and an event page for one shows a badge and takes no answers. An administrator sets this up at Outside calendars, Public holidays.</p>
+    <p>The licences of two of the lists ask for the source to be named. So a holiday from the UK government's list or from the general list (OpenHolidays) carries a short credit line: in its description, and once at the foot of pages, the newsletter and the printed year planner that list it by name. The same line shows where only the title and date are shown: the events on your public website (including the countdown), an event's public page and calendar files. It cannot be switched off.</p>
+
+    <h3 class="h6 mt-4" id="catholic-calendar">Catholic calendar of feast days</h3>
+    <p>A church can switch on a calendar of Catholic feast days at <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/calendar/liturgical'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Calendar, Catholic liturgical calendar</a>.
+    It comes from the Liturgical Calendar API, a free service run by volunteers, for the United States, Canada, Italy,
+    the Netherlands and the Vatican only. There is none for the United Kingdom or Ireland. We found no terms of use for
+    the service, so check the dates against your own church's calendar, and it could stop without notice.</p>
+    <ul>
+        <li>It is off until an administrator chooses a calendar. "Show me" lists the days first and changes nothing.</li>
+        <li>This year and next are listed: the main days, and feasts and memorials if you tick the box. They take no answers.</li>
+        <li>The portal checks weekly. A failed or odd answer removes nothing.</li>
+        <li>Only the country, the year and, for Canada, the language are sent. Nothing about any person.</li>
+        <li>With public holidays on as well, a day such as Christmas appears twice: once as each.</li>
+        <li>Whoever runs the installation can withhold it; days already listed stay.</li>
+    </ul>
 </section>
 
 <!-- 6️⃣ Admin: Month themes -->
@@ -493,7 +509,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
          /admin/settings/attendance; migration 271 deleted it. -->
     <p>
         Your organisation's attendance figures &mdash; the attendance reports page (headcounts by month,
-        by service type and by headcount group), each recorded session's own headcount and the
+        week or service type and by headcount group, with charts, comparisons, a PDF report and a
+        spreadsheet of totals; see the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/attendance'), ENT_QUOTES, 'UTF-8'); ?>">Attendance reports guide</a>), each recorded session's own headcount and the
         &ldquo;Total Headcount This Month&rdquo; figure on the attendance page, the form for correcting a
         session already recorded, and the attendance spreadsheet download
         (<code>/attendance/export</code>) &mdash; can be seen by:

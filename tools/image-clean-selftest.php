@@ -180,24 +180,59 @@ ic_check('F1 stored as sent with a reason', [$r['ok'], $r['status'], $r['reason'
 $huge = imagecreatetruecolor(8000, 6000); // 48 million pixels, over the limit
 ob_start(); imagejpeg($huge, null, 10); file_put_contents($work . '/h.jpg', ob_get_clean());
 $r = ImageClean::persist($work . '/h.jpg', $dir . '/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh.jpg', 'image/jpeg', false);
-ic_check('F2 too large to open: stored as sent, with the reason', [$r['status'], $r['reason'] !== ''], [ImageClean::UNTOUCHED, true]);
-$huge2 = imagecreatetruecolor(4100, 4100); // 16.8 million pixels: over the lowered 16 million limit
-ob_start(); imagejpeg($huge2, null, 10); file_put_contents($work . '/h2.jpg', ob_get_clean());
+$sz = getimagesize($dir . '/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh.jpg');
+ic_check('F2 a JPEG too large to open is still cleaned, at its own size', [$r['status'], $r['resized'], $sz[0], $sz[1]], [ImageClean::CLEANED, false, 8000, 6000]);
+ob_start(); imagepng($huge); file_put_contents($work . '/h.png', ob_get_clean());
+$r = ImageClean::persist($work . '/h.png', $dir . '/h9999999999999999999999999999999.png', 'image/png', false);
+ic_check('F2a a PNG too large to open is stored as sent, with the reason', [$r['status'], str_contains($r['reason'], 'too large')], [ImageClean::UNTOUCHED, true]);
+unset($huge);
+file_put_contents($work . '/h2.jpg', ic_jpeg_with_exif(4100, 4100, 6)); // 16.8 million pixels: over the 16 million limit
 $r = ImageClean::persist($work . '/h2.jpg', $dir . '/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh2.jpg', 'image/jpeg', false);
-ic_check('F2b 16.8 million pixels is over the lowered limit: stored as sent', [$r['status'], str_contains($r['reason'], 'too large')], [ImageClean::UNTOUCHED, true]);
+$stripped = (string) file_get_contents($dir . '/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh2.jpg');
+ic_check('F2b over the limit: the position and make are gone without opening the picture', [$r['status'], ic_has_gps($stripped)], [ImageClean::CLEANED, false]);
+$f = $work . '/turn.jpg';
+file_put_contents($f, $stripped);
+ic_check('F2g and it keeps its "which way up" mark', (int) ((@exif_read_data($f))['Orientation'] ?? 0), 6);
 ic_check('F2c the limit is 16 million pixels', ImageClean::MAX_PIXELS, 16000000);
-// A server with little memory refuses sooner: 3000 x 3000 needs about 45 MB, over half of a 64 MB limit.
+// A server with little memory gives up opening sooner: 3000 x 3000 needs about 45 MB.
 $mid = imagecreatetruecolor(3000, 3000);
 ob_start(); imagejpeg($mid, null, 10); file_put_contents($work . '/m.jpg', ob_get_clean());
+ob_start(); imagepng($mid); file_put_contents($work . '/m.png', ob_get_clean());
+unset($mid);
 $oldLimit = (string) ini_get('memory_limit');
-ini_set('memory_limit', '64M');
-$r = ImageClean::persist($work . '/m.jpg', $dir . '/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.jpg', 'image/jpeg', false);
+ini_set('memory_limit', '48M');
+$rj = ImageClean::persist($work . '/m.jpg', $dir . '/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.jpg', 'image/jpeg', false);
+$rp = ImageClean::persist($work . '/m.png', $dir . '/m9999999999999999999999999999999.png', 'image/png', false);
 ini_set('memory_limit', $oldLimit);
-ic_check('F2d too big for a 64 MB server\'s memory: stored as sent, saying why', [$r['status'], str_contains($r['reason'], 'memory')], [ImageClean::UNTOUCHED, true]);
-ic_check('F2e the same picture is cleaned where memory is plentiful', ImageClean::persist($work . '/m.jpg', $dir . '/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.jpg', 'image/jpeg', false)['status'], ImageClean::CLEANED);
+ic_check('F2d too big for a small server\'s memory: a JPEG is cleaned without opening it', [$rj['status'], $rj['resized']], [ImageClean::CLEANED, false]);
+ic_check('F2h and a PNG is stored as sent, saying why', [$rp['status'], str_contains($rp['reason'], 'memory')], [ImageClean::UNTOUCHED, true]);
+ic_check('F2e the same picture is shrunk where memory is plentiful', ImageClean::persist($work . '/m.jpg', $dir . '/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.jpg', 'image/jpeg', false)['resized'], true);
 ic_check('F2f a turned photo is estimated at twice the size', [ImageClean::neededBytes(1000, 1000, 6), ImageClean::neededBytes(1000, 1000, 1)], [10000000, 5000000]);
 ic_check('F3 a missing file is a refusal, never a half-written one', ImageClean::persist($work . '/none.jpg', $dir . '/iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii.jpg', 'image/jpeg', false)['ok'], false);
 ic_check('F4 and leaves nothing behind', is_file($dir . '/iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii.jpg'), false);
+
+echo "G. Leaving the details out of a JPEG that is not opened\n";
+$seg = static fn (int $m, string $d): string => "\xFF" . chr($m) . pack('n', strlen($d) + 2) . $d;
+$base = ic_jpeg_with_exif(80, 40, 1);
+$extra = $seg(0xE0, "JFXX\0\x10THUMBNAIL-SECRET")
+    . $seg(0xE1, "http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>XMP-SECRET-PLACE</x:xmpmeta>")
+    . $seg(0xED, "Photoshop 3.0\0IPTC-SECRET")
+    . $seg(0xFE, 'COMMENT-SECRET')
+    . $seg(0xE2, "ICC_PROFILE\0\x01\x01KEEP-COLOURS");
+$g = substr($base, 0, 2) . $extra . substr($base, 2) . 'TRAILING-SECRET-MOTION-PHOTO';
+file_put_contents($work . '/g2.jpg', $g);
+$oldLimit = (string) ini_get('memory_limit');
+ini_set('memory_limit', (string) (memory_get_usage(true))); // no room to open it
+$r = ImageClean::clean($work . '/g2.jpg', 'image/jpeg');
+ini_set('memory_limit', $oldLimit);
+$out = (string) $r['bytes'];
+ic_check('G1 cleaned', [$r['status'], $r['resized']], [ImageClean::CLEANED, false]);
+ic_check('G2 no position or make', ic_has_gps($out), false);
+foreach (['THUMBNAIL-SECRET', 'XMP-SECRET', 'IPTC-SECRET', 'COMMENT-SECRET', 'TRAILING-SECRET'] as $k => $word) {
+    ic_check('G3.' . ($k + 1) . ' ' . $word . ' is gone', str_contains($out, $word), false);
+}
+ic_check('G4 the colour profile is kept', str_contains($out, 'KEEP-COLOURS'), true);
+ic_check('G5 it is still the same picture', array_slice((array) getimagesizefromstring($out), 0, 2), [80, 40]);
 
 ic_cleanup($root);
 echo "\n{$pass} passed, {$fail} failed\n";

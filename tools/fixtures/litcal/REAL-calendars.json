@@ -1,0 +1,200 @@
+{
+ "litcal_metadata": {
+  "national_calendars": [
+   {
+    "calendar_id": "VA",
+    "locales": [
+     "la_VA"
+    ],
+    "missals": [
+     "EDITIO_TYPICA_1970",
+     "EDITIO_TYPICA_1971",
+     "EDITIO_TYPICA_1975",
+     "EDITIO_TYPICA_2002",
+     "EDITIO_TYPICA_2008"
+    ],
+    "settings": {
+     "epiphany": "JAN6",
+     "ascension": "THURSDAY",
+     "corpus_christi": "THURSDAY",
+     "eternal_high_priest": false,
+     "holydays_of_obligation": {
+      "Christmas": true,
+      "Epiphany": true,
+      "Ascension": true,
+      "CorpusChristi": true,
+      "MaryMotherOfGod": true,
+      "ImmaculateConception": true,
+      "Assumption": true,
+      "StJoseph": true,
+      "StsPeterPaulAp": true,
+      "AllSaints": true
+     }
+    }
+   },
+   {
+    "calendar_id": "CA",
+    "locales": [
+     "en_CA",
+     "fr_CA"
+    ],
+    "missals": [
+     "CA_2011",
+     "CA_2016"
+    ],
+    "settings": {
+     "epiphany": "SUNDAY_JAN2_JAN8",
+     "ascension": "SUNDAY",
+     "corpus_christi": "SUNDAY",
+     "eternal_high_priest": false,
+     "holydays_of_obligation": {
+      "Christmas": true,
+      "Epiphany": false,
+      "Ascension": false,
+      "CorpusChristi": false,
+      "MaryMotherOfGod": true,
+      "ImmaculateConception": false,
+      "Assumption": false,
+      "StJoseph": false,
+      "StsPeterPaulAp": false,
+      "AllSaints": false
+     }
+    },
+    "wider_region": "Americas",
+    "dioceses": [
+     "charlo_ca"
+    ]
+   },
+   {
+    "calendar_id": "IT",
+    "locales": [
+     "it_IT"
+    ],
+    "missals": [
+     "IT_1983",
+     "IT_2020"
+    ],
+    "settings": {
+     "epiphany": "JAN6",
+     "ascension": "SUNDAY",
+     "corpus_christi": "SUNDAY",
+     "eternal_high_priest": false,
+     "holydays_of_obligation": {
+      "Christmas": true,
+      "Epiphany": true,
+      "Ascension": false,
+      "CorpusChristi": false,
+      "MaryMotherOfGod": true,
+      "ImmaculateConception": true,
+      "Assumption": true,
+      "StJoseph": false,
+      "StsPeterPaulAp": false,
+      "AllSaints": true
+     }
+    },
+    "wider_region": "Europe",
+    "dioceses": [
+     "agrige_it",
+     "romamo_it",
+     "socaap_it"
+    ]
+   },
+   {
+    "calendar_id": "NL",
+    "locales": [
+     "nl_NL"
+    ],
+    "missals": [
+     "NL_1978"
+    ],
+    "settings": {
+     "epiphany": "SUNDAY_JAN2_JAN8",
+     "ascension": "THURSDAY",
+     "corpus_christi": "SUNDAY",
+     "eternal_high_priest": true,
+     "holydays_of_obligation": {
+      "Christmas": true,
+      "Epiphany": false,
+      "Ascension": true,
+      "CorpusChristi": false,
+      "MaryMotherOfGod": true,
+      "ImmaculateConception": false,
+      "Assumption": true,
+      "StJoseph": false,
+      "StsPeterPaulAp": false,
+      "AllSaints": true
+     }
+    },
+    "wider_region": "Europe",
+    "dioceses": [
+     "bredad_nl",
+     "grolee_nl",
+     "haaams_nl",
+     "roermo_nl",
+     "rotter_nl",
+     "sherto_nl",
+     "utrech_nl"
+    ]
+   },
+   {
+    "calendar_id": "US",
+    "locales": [
+     "en_US"
+    ],
+    "missals": [
+     "US_2011"
+    ],
+    "settings": {
+     "epiphany": "SUNDAY_JAN2_JAN8",
+     "ascension": "SUNDAY",
+     "corpus_christi": "SUNDAY",
+     "eternal_high_priest": false,
+     "holydays_of_obligation": {
+      "Christmas": true,
+      "Epiphany": false,
+      "Ascension": true,
+      "CorpusChristi": false,
+      "MaryMotherOfGod": true,
+      "ImmaculateConception": true,
+      "Assumption": true,
+      "StJoseph": false,
+      "StsPeterPaulAp": false,
+      "AllSaints": true
+     }
+    },
+    "wider_region": "Americas",
+    "dioceses": [
+     "boston_us"
+    ]
+   }
+  ],
+  "national_calendars_keys": [
+   "VA",
+   "CA",
+   "IT",
+   "NL",
+   "US"
+  ],
+  "diocesan_calendars_keys": [
+   "charlo_ca",
+   "agrige_it",
+   "romamo_it",
+   "socaap_it",
+   "bredad_nl",
+   "grolee_nl",
+   "haaams_nl",
+   "roermo_nl",
+   "rotter_nl",
+   "sherto_nl",
+   "utrech_nl",
+   "boston_us"
+  ],
+  "locales": [
+   "en",
+   "fr",
+   "it",
+   "la",
+   "nl"
+  ]
+ }
+}

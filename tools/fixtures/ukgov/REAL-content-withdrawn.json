@@ -1,0 +1,25 @@
+{
+ "analytics_identifier": null,
+ "base_path": "/government/publications/covid-19-guidance-for-the-safe-use-of-places-of-worship-during-the-pandemic-from-4-july",
+ "content_id": "5ee3118d-e52d-498e-a117-a2dfdbb9a06e",
+ "description": "Guidance to provide advice on how places of worship can open, for limited permitted activities, in a manner that is safe and in line with national lockdown restrictions.\r\n",
+ "details": {},
+ "document_type": "guidance",
+ "first_published_at": "2020-07-04T06:51:00+01:00",
+ "links": {},
+ "locale": "en",
+ "phase": "live",
+ "public_updated_at": "2021-06-16T16:58:24+01:00",
+ "publishing_app": "whitehall",
+ "publishing_request_id": "21-1763996290.565-10.13.22.247-2506",
+ "publishing_scheduled_at": "2020-07-11T00:00:00+01:00",
+ "rendering_app": "frontend",
+ "scheduled_publishing_delay_seconds": 2,
+ "schema_name": "publication",
+ "title": "COVID-19: guidance for the safe use of places of worship and special religious services and gatherings during the pandemic",
+ "updated_at": "2026-02-20T10:03:00+00:00",
+ "withdrawn_notice": {
+  "explanation": "<div class=\"govspeak\"><p>This page has been withdrawn because it’s no longer current. Please read the latest step 4 <a href=\"https://www.gov.uk/guidance/covid-19-guidance-for-the-safe-use-of-places-of-worship\">guidance for the safe use of places of worship</a>.</p>\n</div>",
+  "withdrawn_at": "2021-07-19T19:50:45Z"
+ }
+}

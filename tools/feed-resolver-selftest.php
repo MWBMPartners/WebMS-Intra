@@ -129,7 +129,7 @@ if (str_starts_with($dbName, 'selftest_') === false) {
 // Site reaches the database through App; `Logger` and `ErrorMonitor` because
 // the importer class, loaded for its `zoneFor()`, names them.
 $coreDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR;
-foreach (['App.php', 'Site.php', 'ErrorMonitor.php', 'Logger.php', 'EventVisibility.php', 'FeedResolver.php', 'FeedImporter.php',
+foreach (['App.php', 'Site.php', 'ErrorMonitor.php', 'Logger.php', 'EventVisibility.php', 'FeedResolver.php', 'HolidaySources.php', 'HolidayCalendar.php', 'FeedImporter.php',
     // `PublicWebsite.php` since #493 P1 round 4: FeedResolver reads the
     // copied-in events rule through it. Missing, every resolve is a fatal
     // "class not found" that php -l cannot see.

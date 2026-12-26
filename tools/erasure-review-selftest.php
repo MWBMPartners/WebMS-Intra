@@ -716,7 +716,7 @@ erv_check('a third answer is refused', $problem !== '', $problem);
 erv_check(
     'and nothing was written for it',
     (int) erv_one(
-        'SELECT COUNT(*) FROM `tblErasureReviewDecisions` WHERE `requestID` = ? AND `rowKey` = ?',
+        'SELECT COUNT(*) FROM `tblErasureReviewDecisions` WHERE `requestID` = ? AND `tableName` = \'tblResourceBooking\' AND `rowKey` = ?',
         'ii',
         [$requestId, $bookingApproved]
     ) === 0
@@ -725,8 +725,12 @@ $problem = ErasureReview::record($mysqli, $requestId, $personId, 'tblResourceBoo
 erv_check('a line that is already empty cannot now be "kept"', $problem !== '', $problem);
 erv_check(
     'and its decision still reads "empty" — the record cannot become untrue',
+    // The TABLE is part of the question: row numbers are only unique within a
+    // table, and on a fresh database a salvation card and a booking are both
+    // number 1, so asking by `rowKey` alone read the card's "keep" (found by
+    // the 22-23 December 2026 regression run on a fresh MariaDB).
     (string) erv_one(
-        'SELECT `decision` FROM `tblErasureReviewDecisions` WHERE `requestID` = ? AND `rowKey` = ?',
+        'SELECT `decision` FROM `tblErasureReviewDecisions` WHERE `requestID` = ? AND `tableName` = \'tblResourceBooking\' AND `columnName` = \'notes\' AND `rowKey` = ?',
         'ii',
         [$requestId, $bookingOwn]
     ) === 'empty'
@@ -2011,7 +2015,7 @@ erv_check(
 //    T2 is only the symptom.
 $raceCell = erv_one('SELECT `prayerRequest` FROM `tblSalvationCards` WHERE `cardID` = ?', 'i', [$raceRow]);
 $raceSaid = erv_one(
-    'SELECT `decision` FROM `tblErasureReviewDecisions` WHERE `requestID` = ? AND `rowKey` = ? LIMIT 1',
+    'SELECT `decision` FROM `tblErasureReviewDecisions` WHERE `requestID` = ? AND `tableName` = \'tblSalvationCards\' AND `rowKey` = ? LIMIT 1',
     'ii',
     [$raceRequest, $raceRow]
 );

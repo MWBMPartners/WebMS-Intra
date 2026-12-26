@@ -65,8 +65,8 @@ class Asset
     /** @var string Swagger UI version — interactive API explorer at /api-docs */
     private const SWAGGER_VERSION = '5.17.14';
 
-    /** @var string Chart.js version — bar/line charts on the Reports Builder (#156) */
-    private const CHARTJS_VERSION = '4.4.4';
+    /** @var string Chart.js version — the portal's own committed copy (charts on the Reports Builder, #156, and the attendance reports) */
+    private const CHARTJS_VERSION = '4.6.3';
 
     // 🔐 ---------------------------------------------------------------------------
     // SRI integrity hashes – regenerate whenever the library version changes
@@ -104,26 +104,13 @@ class Asset
         'sha384-BSxuMLxX+FCbTdYec3TbXlnMGEEM2QXTFdtDaveen71o+jswm2J36+xFqp8k4VHM';
 
     /**
-     * @var string SRI hash for Chart.js 4.4.4 dist/chart.umd.js (jsdelivr
-     * CDN). Deliberately the UNMINIFIED UMD build, not `chart.umd.min.js` —
-     * the 4.x npm package ships no pre-minified UMD file at all (verified
-     * by inspecting the extracted tarball's dist/ listing), and jsdelivr's
-     * on-the-fly ".min.js" minification pipeline would make the served
-     * bytes NOT independently reproducible from the npm tarball. Hash
-     * derived exactly like every other CDN asset in this file when
-     * jsdelivr itself is unreachable from the build sandbox (location-
-     * chunkA Leaflet / #456 precedent): downloaded the real npm tarball
-     * (registry.npmjs.org, which IS reachable) and hashed
-     * dist/chart.umd.js directly —
-     *   curl -sL https://registry.npmjs.org/chart.js/-/chart.js-4.4.4.tgz
-     *     | tar -xzO package/dist/chart.umd.js
-     *     | openssl dgst -sha384 -binary | openssl base64 -A
-     * — since jsdelivr's npm CDN serves package files byte-identical to
-     * the published tarball at their real path, this hash matches what
-     * https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js serves.
+     * @var string The browser fingerprint (SHA-384, base64) of the portal's own copy of
+     * Chart.js, assets/vendor/chartjs/chart-4.6.3.umd.min.js. Written WITHOUT the
+     * "sha384-" prefix on purpose: tools/cdn-sri-selftest.php treats every full
+     * fingerprint in this file as one to download and compare, and this one is
+     * compared with the committed file instead (its check 1b). chartJs() adds the prefix.
      */
-    private const CHARTJS_INTEGRITY =
-        'sha384-G436+Z2nlA8+PNoeRvWdxKbvOf8E/y+lYxqht2iBwNHTQDV5CJr3+AGVj8fGZi5t';
+    private const CHARTJS_LOCAL_SHA384 = '15+MaZPOQzB6LgzespevqKOM2SRE6r5627BhWsFOtm0OQQS0adbw35Gsmt3mxPVE';
 
     /** @var string SRI hash for swagger-ui 5.17.14 swagger-ui.css (jsdelivr CDN) */
     private const SWAGGER_CSS_INTEGRITY =
@@ -140,6 +127,9 @@ class Asset
     // 📂 ---------------------------------------------------------------------------
     // Local fallback paths (relative to the web root)
     // -----------------------------------------------------------------------------
+
+    /** @var string The portal's own copy of Chart.js (no outside host is asked for it) */
+    private const LOCAL_CHARTJS = '/assets/vendor/chartjs/chart-' . self::CHARTJS_VERSION . '.umd.min.js';
 
     /** @var string Local path for Bootstrap CSS */
     private const LOCAL_BOOTSTRAP_CSS = '/assets/css/bootstrap.min.css';
@@ -222,10 +212,6 @@ class Asset
     /** @var string CDN URL for SortableJS */
     private const CDN_SORTABLE_JS =
         'https://cdn.jsdelivr.net/npm/sortablejs@' . self::SORTABLE_VERSION . '/Sortable.min.js';
-
-    /** @var string CDN URL for Chart.js — unminified UMD build, see CHARTJS_INTEGRITY doc comment */
-    private const CDN_CHARTJS =
-        'https://cdn.jsdelivr.net/npm/chart.js@' . self::CHARTJS_VERSION . '/dist/chart.umd.js';
 
     /** @var string CDN URL for Swagger UI CSS */
     private const CDN_SWAGGER_CSS =
@@ -521,17 +507,21 @@ class Asset
     }
 
     /**
-     * Chart.js 4.4.4 via jsdelivr CDN. Used by the Reports Builder (#156)
-     * for the bar/line chart on a grouped report's run page. No local
-     * fallback today (same posture as sortableJs() above) — a CDN failure
-     * degrades to no chart, not a broken page (run.php still renders the
-     * data as a portal-data-list table regardless of chart load success).
+     * Chart.js, from the portal's own committed copy (4.6.3, MIT licence; see
+     * assets/vendor/chartjs/chartjs-README.txt). Used by the Reports Builder (#156)
+     * and the attendance reports. No outside website is asked for it. The tag
+     * carries the copy's fingerprint, so an edited file is refused by the
+     * browser; a failure degrades to no chart, not a broken page (each page
+     * still draws its data as a table). It carries no nonce here because a
+     * script with a src from the portal's own address is allowed by the page
+     * rule's 'self'.
      *
      * @return string HTML <script> tag
      */
     public static function chartJs(): string
     {
-        return self::js(self::CDN_CHARTJS, '', self::CHARTJS_INTEGRITY, 'Chart');
+        return '<script src="' . self::esc(self::LOCAL_CHARTJS) . '" integrity="sha384-'
+             . self::esc(self::CHARTJS_LOCAL_SHA384) . '"></script>';
     }
 
     /**

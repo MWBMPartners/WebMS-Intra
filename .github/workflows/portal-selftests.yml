@@ -178,6 +178,20 @@ jobs:
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/markdown-selftest.php
 
+      # 🇬🇧 The UK government services library (D-291): reads hand-made saved
+      #    answers through a pretend fetcher, plants faults in a copy and
+      #    demands each goes red, and runs its own stand-alone check. PHP only:
+      #    no database, no server, no outside network.
+      - name: UK government services library self-test
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/ukgov/tests/run.php
+
+      # ⛪ D-298: the Adventist organisation list reader. Saved answer, planted
+      #    faults, stand-alone check. PHP only, no network.
+      - name: Church list library self-test (D-298)
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/churchlist/tests/run.php
+
       - name: Newsletter block address self-test
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
         run: php tools/newsletter-url-selftest.php
@@ -295,6 +309,22 @@ jobs:
       #    may not approve their own unless both levels allow it), and that nothing is sent.
       - name: 'WhatsApp public messages self-test'
         run: php tools/whatsapp-public-selftest.php
+
+      # 🚨 The emergency shutdown's decision rule (the Admin button or the
+      #    `.offline` file) and the files-backup filter that keeps the file out of
+      #    a copy. No database, no web server, no network: it loads two classes.
+      #    It was in NO workflow until 23 December 2026 (#646's shape).
+      - name: 'Emergency shutdown rule self-test (D-249)'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/emergency-offline-selftest.php
+
+      # 📍 The event form's venue-name suggestions and "add this place to the
+      #    venue list". Needs no database: it reads the form and the save
+      #    handler as text, with comments removed by PHP's tokeniser. It was in
+      #    NO workflow until 23 December 2026.
+      - name: 'Event venue suggestions self-test'
+        if: ${{ !cancelled() && steps.php.outcome == 'success' }}
+        run: php tools/event-venue-suggest-selftest.php
 
       - name: 'Admin help links self-test'
         if: ${{ !cancelled() && steps.php.outcome == 'success' }}
@@ -616,7 +646,9 @@ jobs:
     # (14 December 2026: both runs stopped at the same 60-minute mark, one of
     # them with ten steps still to go). Ninety leaves room without letting a
     # stuck run sit for hours.
-    timeout-minutes: 90
+    # 180 since 26 December 2026: at its first real run on GitHub the job was
+    # about half way after 50 minutes.
+    timeout-minutes: 180
     strategy:
       # One version failing must not hide the other's result.
       fail-fast: false
@@ -694,7 +726,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: mysqli, openssl, sodium, curl, mbstring, intl, dom, fileinfo
+          extensions: mysqli, openssl, sodium, curl, mbstring, intl, dom, fileinfo, gd
           coverage: none
 
       # 🧱 Wait for each server to answer a SIGNED-IN query, not just a ping
@@ -746,11 +778,27 @@ jobs:
           for container in "$MYSQL_CID" "$SECOND_CID" "$LOOSE_CID"; do
             ask "$container" -e 'SELECT VERSION(), @@collation_server, @@GLOBAL.sql_mode'
           done
-          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging; do
+          for db in selftest_appswitch selftest_expenserules selftest_expensewithdraw selftest_expensepayrace selftest_expenseedit selftest_expreceipts selftest_pagescripts selftest_myvolunteering selftest_gdpreraser selftest_erasurereview selftest_capabilities selftest_sitemodes selftest_channel selftest_portaladdress selftest_siteaddresses selftest_comeback selftest_erasurepages selftest_adminpwd selftest_accesspages selftest_settingssecrets selftest_signinlimits selftest_timezones selftest_dbzone selftest_upgradepages selftest_twostep selftest_livechat selftest_golive selftest_heldtexts selftest_activitylog selftest_errwords selftest_datacopy selftest_pagehead selftest_evrep selftest_transcription selftest_limit selftest_retcaps selftest_ratelimit selftest_webhookret selftest_webhookdelivery selftest_reservedwords selftest_offsite selftest_helppages selftest_pwwriter selftest_sspwd selftest_cttrans selftest_portalcheck selftest_i18nlang selftest_scheduledjobs selftest_outside selftest_topbar selftest_regret selftest_pwtick selftest_locks selftest_notifyprefs selftest_installwide selftest_actdesc selftest_attwalkins selftest_rotaswaps selftest_geocoder selftest_rowrule selftest_position selftest_seriessuggest selftest_accountmerge selftest_linkedfiles selftest_ssogate selftest_ssogatepages selftest_chatretry selftest_mailercloud selftest_signout selftest_keyrot selftest_keyrotp selftest_memberux selftest_adminlists selftest_findthings selftest_rotafeed selftest_membershell selftest_formkeep selftest_formkeeporg selftest_adminuxa selftest_listspaging selftest_remembered selftest_stayin selftest_osk selftest_ukgov selftest_govukdoc selftest_nationbtn selftest_litsrc selftest_chl; do
             ask "$MYSQL_CID" -e "CREATE DATABASE ${db}"
             ask "$MYSQL_CID" "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
           done
+
+      # ⛪ D-298: the list's real pages over HTTP against a stand-in; the real
+      #    service is never called. ⚠️ Not yet a live gate (#754).
+      - name: "Adventist church list pages (D-298)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_chl
+          SELFTEST_WEB_PORT: '9455'
+        run: php tools/church-list-selftest.php
+
+      # ✝️ D-299: reading the saved calendar answers and the request limits.
+      - name: "Catholic calendar reader and limits (D-299)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_litsrc
+        run: php tools/liturgical-source-selftest.php
 
       # 💬 Chat alerts retry queue: kept with a fixed kind only, waits longer each
       #    time, claimed so it is never sent twice, dropped when delivered, after
@@ -1226,6 +1274,16 @@ jobs:
       #    Its section I plants six faults in a scratch copy and requires each
       #    to turn a named check red. Wired in with the test, not later,
       #    because a test that runs in no workflow is the #646 shape.
+      - name: "Stay signed in on the real pages, self-test (D-286, D-289)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_stayin
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/stay-signed-in
+          SELFTEST_WEB_PORT: '9905'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          php -d memory_limit=512M tools/stay-signed-in-selftest.php
+
       - name: 'Add a password to your own account, self-test (#731)'
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:
@@ -1642,6 +1700,25 @@ jobs:
           SELFTEST_DB_NAME: selftest_rotaswaps
         run: php tools/rota-swaps-selftest.php
 
+      # 🔐 D-286, D-289. Staying signed in: the store and the setting. Drives
+      #    RememberedSignIn against the real schema (the period across
+      #    organisations, a hash and never the secret, every line of the
+      #    copied-cookie table, each refusal beside its twin, the cap, the
+      #    clear-out). No web server. The pages that use it have their own test.
+      - name: "Staying signed in: the store and the setting (D-286)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_remembered
+        run: php tools/remembered-sign-in-selftest.php
+
+      #    Several tabs reopened together, in separate processes held on the
+      #    member's row lock, must give out ONE new cookie and no theft alarm.
+      - name: "Staying signed in: tabs reopened together (D-286)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_remembered
+        run: php tools/remembered-sign-in-race-selftest.php
+
       # 📎 #649. Submits REAL expense claims with REAL files through the real
       #    handler and reads the message, the database and the disk: a file
       #    that is not attached is named to the claimant with its reason, the
@@ -1714,6 +1791,66 @@ jobs:
           SELFTEST_DB_NAME: selftest_geocoder
           SELFTEST_WEB_PORT: '9871'
         run: php tools/geocoder-selftest.php
+
+      # 🗝️ D-290, package P3. The Ordnance Survey key on the Geocoding page:
+      #    an organisation's own key and the installation's, driven over real
+      #    HTTP with two organisations. The key must be stored sealed, open
+      #    again with the portal's key file, never be printed, put in a box or
+      #    logged, never cross between organisations, and an own key that
+      #    cannot be read must never be replaced by the installation's. Seven
+      #    planted faults, each proved red in a scratch copy. Nothing reaches
+      #    Ordnance Survey: there is no "Check" button. REFUSES rather than
+      #    skipping. ⚠️ Not yet a live gate (#754).
+      - name: "Ordnance Survey key, own and installation's (D-290, P3)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_osk
+          SELFTEST_WEB_PORT: '9431'
+        run: php tools/integrations-os-key-selftest.php
+
+      # 🇬🇧 UK government services, package U2 (D-291, D-292): the switches (an
+      #    installation's "withheld" beats an organisation's "on"), whose key is
+      #    used (own, installation's, never quietly the installation's for a damaged own
+      #    key, OS Places paid and own-key-only until shared), the 20-a-day limit,
+      #    what reaches the stand-in (only the example postcode and the key), the
+      #    general Settings editor's lock, and the migration run twice. The stand-in
+      #    speaks plain HTTP (see tools/https-source-stub.php). Twelve planted faults.
+      #    ⚠️ Not yet a live gate (#754).
+      - name: "UK government services, switches, keys and page (D-291, U2)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_ukgov
+          SELFTEST_WEB_PORT: '9451'
+        run: php tools/ukgov-services-selftest.php
+
+      # 🇬🇧 UK government services, package U3 (D-291, D-292): a GOV.UK page in
+      #    Documents. Drives the search, add and "Check for changes" screens, the
+      #    library, the pasted-link form and the documents API over real HTTP:
+      #    only the typed words leave, title and date come from GOV.UK's own answer
+      #    (UTC), a look-alike host is refused, a failed check keeps the old facts,
+      #    off or withheld refuses everywhere, and the migration runs twice.
+      #    Thirteen planted faults. The stand-in speaks plain HTTP.
+      #    ⚠️ Not yet a live gate (#754).
+      - name: "A GOV.UK page in Documents (D-291, U3)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_govukdoc
+          SELFTEST_WEB_PORT: '9452'
+        run: php tools/govuk-documents-selftest.php
+
+      # 🇬🇧 UK government services (D-291, D-292): the Suggest my nation button on
+      #    the Public holidays page. Drives the real page and its handler over HTTP
+      #    against the stand-in: who may press it, the plain reasons it is
+      #    unavailable, the four nations shown as a suggestion only (nothing chosen
+      #    or saved), the postcode found nowhere afterwards, and nine planted
+      #    faults. The stand-in speaks plain HTTP; nothing real was called.
+      #    ⚠️ Not yet a live gate (#754).
+      - name: "Suggest my nation on Public holidays (D-291)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_nationbtn
+          SELFTEST_WEB_PORT: '9453'
+        run: php tools/nation-button-selftest.php
 
       # 🧒 #816 (D-074): the OPTIONAL installation ceiling on how long event
       #    registrations are kept. Drives /admin/settings/registrations, its
@@ -2279,6 +2416,138 @@ jobs:
           docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attendrecord < web/_sql/full_schema.sql > /dev/null
           php tools/attendance-record-selftest.php
 
+      - name: "Attendance service type short codes (D-296)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attshort
+          SELFTEST_WEB_PORT: '9185'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attshort"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attshort < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-short-codes-selftest.php
+
+      - name: "Attendance Manage Types page (D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_atttypes
+          SELFTEST_WEB_PORT: '9190'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_atttypes"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_atttypes < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-types-page-selftest.php
+
+      - name: "Attendance classes: data and rules (D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attclasses
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attclasses"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP --default-character-set=utf8mb4 selftest_attclasses < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-classes-selftest.php
+
+      - name: "Attendance recording by class: form, save and API (D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attclassrec
+          SELFTEST_WEB_PORT: '9197'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attclassrec"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attclassrec < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-classes-recording-selftest.php
+
+      - name: "The attendance record page's class boxes, in a real browser (B-6)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attrecbrowser
+          SELFTEST_WEB_PORT: '9198'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attrecbrowser"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attrecbrowser < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-record-browser-selftest.php
+
+      - name: "Attendance list filter on the nested tree (B-4)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attlistfilter
+          SELFTEST_WEB_PORT: '9187'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attlistfilter"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attlistfilter < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-list-filter-selftest.php
+
+      - name: "Attendance report figures and formats (D-297)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attreport
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attreport"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attreport < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-report-figures-selftest.php
+
+      - name: "Attendance report PDF and charts (D-297)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attpdf
+          SELFTEST_WEB_PORT: '9151'
+        run: |
+          sudo apt-get install -y poppler-utils > /dev/null
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attpdf"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attpdf < web/_sql/full_schema.sql > /dev/null
+          bash tools/download-dompdf.sh "$RUNNER_TEMP/attendance-pdf-dompdf/dompdf"
+          SELFTEST_DOMPDF_DIR="$RUNNER_TEMP/attendance-pdf-dompdf/dompdf" php tools/attendance-report-pdf-selftest.php
+
+      - name: "Attendance report page and spreadsheet (D-297)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attrpage
+          SELFTEST_WEB_PORT: '9693'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attrpage"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attrpage < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-report-selftest.php
+
+      - name: "Attendance report format designer (D-297)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_attformats
+          SELFTEST_WEB_PORT: '9186'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_attformats"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_attformats < web/_sql/full_schema.sql > /dev/null
+          php tools/attendance-report-formats-selftest.php
+
+      - name: "Denomination choice and what it offers (D-294, D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_denominations
+          SELFTEST_WEB_PORT: '9201'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_denominations"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_denominations < web/_sql/full_schema.sql > /dev/null
+          php tools/denominations-selftest.php
+
+      - name: "The places that listen to the denomination choice (D-294, D-295)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_denoffers
+          SELFTEST_WEB_PORT: '9202'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_denoffers"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_denoffers < web/_sql/full_schema.sql > /dev/null
+          php tools/denominations-offers-selftest.php
+
       - name: "A returned member is never erased; offboarding ends sessions (#1152, #1155)"
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:
@@ -2459,6 +2728,125 @@ jobs:
           SELFTEST_DB_NAME: selftest_reservedwords
         run: php tools/reserved-words-live-selftest.php
 
+      # ➕ TESTS WIRED ON 23 DECEMBER 2026. Every one below was in NO workflow
+      #    until then (the #646 shape again), each was read for what it needs
+      #    and run on a fresh database first. Nothing here has yet run on
+      #    GitHub: this file is not registered there (#754).
+      #    - settings-topics and care-case-person REFUSE without
+      #      `Dom\HTMLDocument` (PHP 8.4 with the `dom` extension, both set up
+      #      by this job) and need a scratch folder that exists
+      #      (SELFTEST_WEB_DIR).
+      #    - page-rule starts a browser test, so it comes after node is set,
+      #      at the end of this job.
+      - name: 'Settings topics self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_settingstopics
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/settings-topics
+          SELFTEST_WEB_PORT: '9947'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_settingstopics"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_settingstopics < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/settings-topics-selftest.php
+
+      - name: 'Invitations that grant roles self-test (#539)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_inviteroles
+          SELFTEST_WEB_PORT: '9164'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_inviteroles"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_inviteroles < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/invite-roles-selftest.php
+
+      - name: 'Privacy page words self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_privpage
+          SELFTEST_WEB_PORT: '9165'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_privpage"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_privpage < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/privacy-page-selftest.php
+
+      - name: 'Consent records clear-out self-test (#934)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_consent
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_consent"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_consent < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/consent-retention-selftest.php
+
+      - name: 'Event map only for a place that is not a home (#1088)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_eventplace
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_eventplace"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_eventplace < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/event-place-map-selftest.php
+
+      - name: 'Care case about a person self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_carecase
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/care-case-person
+          SELFTEST_WEB_PORT: '9162'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_carecase"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_carecase < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/care-case-person-selftest.php
+
+      - name: 'Settings schema self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_settingsschema
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_settingsschema"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_settingsschema < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/settings-schema-selftest.php
+
+      - name: 'Geo look-up form token self-test (#1134)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_geotoken
+          SELFTEST_WEB_DIR: ${{ runner.temp }}/geo-token
+          SELFTEST_WEB_PORT: '9995'
+        run: |
+          mkdir -p "$SELFTEST_WEB_DIR"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_geotoken"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_geotoken < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/geo-token-selftest.php
+
+      # 🗑️ The noticeboard's original uploads: erased with the person, and kept
+      #    (not lost) when one cannot be deleted. Section C makes a file
+      #    undeletable with `chattr +i`, which needs root, and the test REFUSES
+      #    without it. So this one step runs php under sudo, keeping the
+      #    environment and the PATH. NOT YET SEEN RUNNING ON GITHUB'S IMAGE:
+      #    whether its file system accepts chattr is the one thing here that
+      #    was not measured.
+      - name: 'Noticeboard originals self-test'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_nboriginals
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_nboriginals"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_nboriginals < web/_sql/full_schema.sql > /dev/null
+          sudo env "PATH=$PATH" "SELFTEST_DB_HOST=$SELFTEST_DB_HOST" "SELFTEST_DB_PORT=$SELFTEST_DB_PORT" "SELFTEST_DB_USER=$SELFTEST_DB_USER" "SELFTEST_DB_PASS=$SELFTEST_DB_PASS" "SELFTEST_DB_NAME=$SELFTEST_DB_NAME" php -d memory_limit=512M tools/noticeboard-originals-selftest.php
+
+
       # ☁️ The off-site backup's settings really decide what a run does (#671).
       #    WIRED ON 31 OCTOBER 2026: it had never run in any workflow either.
       #
@@ -2526,6 +2914,23 @@ jobs:
           SELFTEST_DB_NAME: selftest_topbar
           SELFTEST_WEB_PORT: '9682'
         run: php -d memory_limit=512M tools/top-bar-selftest.php
+
+      # 🛡️ The page rule (Content-Security-Policy) answered for each captcha
+      #    provider, read off the answer and then asked of a real browser
+      #    (tools/page-rule-browser-selftest.mjs, started by this test once per
+      #    provider; it needs no internet, a refused address fails at once). It
+      #    needs node 22 and Chrome, so it comes after node is set above.
+      - name: 'Page rule, in text and in a browser'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' && steps.node_topbar.outcome == 'success' }}
+        env:
+          MYSQL_CID: ${{ job.services.mysql.id }}
+          SELFTEST_DB_NAME: selftest_pagerule
+          SELFTEST_WEB_PORT: '9163'
+        run: |
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE selftest_pagerule"
+          docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" mysql -uroot -h 127.0.0.1 --protocol=TCP selftest_pagerule < web/_sql/full_schema.sql > /dev/null
+          php -d memory_limit=512M tools/page-rule-selftest.php
+
 
       # 📊 Always runs, even when the job is cancelled, so a stall leaves its
       #    own evidence: how full the disks and memory were, and how big each
@@ -2598,6 +3003,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y rclone
           rclone version
+
+      # What three suites refuse to run without: pdftotext, the PDF library,
+      # and the right to lock a file (noticeboard-originals uses `chattr +i`,
+      # given here to that one program on a machine that is thrown away).
+      - name: Give the suite its PDF tools and the right to lock a file
+        if: steps.php86_setup.outcome == 'success'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils libcap2-bin
+          sudo setcap cap_linux_immutable+ep "$(readlink -f "$(command -v chattr)")"
+          bash tools/download-dompdf.sh "$RUNNER_TEMP/suite-dompdf/dompdf"
+          echo "SELFTEST_DOMPDF_DIR=$RUNNER_TEMP/suite-dompdf/dompdf" >> "$GITHUB_ENV"
 
       - name: Run the whole self-test suite on PHP 8.6
         id: suite86

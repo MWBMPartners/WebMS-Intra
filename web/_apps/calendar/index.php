@@ -618,6 +618,14 @@ if (is_file($partial) === true) {
 ?>
 
 <?php
+// 📜 The data licences' credit, once per page, for the public holidays among
+//    the events this view was given (name-only views show no description).
+echo \Portal\Core\HolidayEventFacts::creditHtml(
+    \Portal\Core\HolidayEventFacts::creditForFeeds($mysqli, $siteId, array_column($events, 'externalFeedID'))
+);
+?>
+
+<?php
 // 📄 Include shared footer template
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
 ?>

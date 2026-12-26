@@ -71,6 +71,7 @@ use Portal\Core\Auth;
 use Portal\Core\ErasureNotice;
 use Portal\Core\GdprEraser;
 use Portal\Core\Logger;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -107,6 +108,16 @@ if ($alreadyAsked !== null) {
 
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
     $_SESSION['flash_msg']  = 'This form had been open too long, so it was not sent. Nothing was changed. Please try again.';
+    $_SESSION['flash_type'] = 'danger';
+    header('Location: ' . Router::url('account/delete'), true, 302);
+    exit();
+}
+
+// 🔐 D-289: asking for the account to be deleted needs a sign-in within the last
+//    five minutes, for everybody. Asked after the token (so a refused request has
+//    spent only what an ordinary one does) and before anything is filed.
+if (SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false) {
+    $_SESSION['flash_msg']  = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing was sent.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Router::url('account/delete'), true, 302);
     exit();

@@ -451,10 +451,12 @@ return [
         // column, a name that elsewhere means a browser session. Here it is the
         // number of an ATTENDANCE session (tblAttendanceSessions): which service
         // the count belongs to. The row is a group label and a head count.
-        'reason'   => 'Head counts only: how many adults, children or visitors were counted at one service. '
+        'reason'   => 'Head counts only: how many adults, children or visitors were counted at one service, '
+                    . 'or in one class of it and, where a class is split, by kind of person counted (members, '
+                    . 'teachers or leaders, parents or helpers: a role, never a name). '
                     . 'Its sessionID is the number of the attendance session, not of anybody\'s browser session, '
-                    . 'and nothing on the row is about a person.',
-        'columns'  => ['sessionID'],
+                    . 'its classTypeID is the number of a class (a kind of session), and nothing on the row is about a person.',
+        'columns'  => ['sessionID', 'classTypeID'],
     ],
     'tblAttendanceSessions' => [
         'decision' => 'unlink',
@@ -1385,6 +1387,15 @@ return [
         // #1063: deliberately NOT in the member's data copy.
         'notInDataCopy' => 'These are your spare two-step sign-in codes, stored only scrambled. A sign-in secret, even scrambled, is never handed over in a file anybody holding it could read; you can make a new set at any time from your account, which replaces these.',
     ],
+    // 🔐 Browsers that stay signed in (D-286, D-289). Hash of a secret only; no network address is kept at all.
+    'tblRememberedSignIn' => [
+        'decision' => 'erase',
+        'reason'   => 'A browser the person chose to keep signed in. It names the person, how they signed in and a short label for the browser, so it goes with them. It holds only a scrambled copy of a secret and never a network address. A row that has not been used for 30 days (the most the portal allows) is cleared every night, whatever any organisation chose.',
+        'columns'  => ['userID', 'browserLabel'],
+        'period'   => 'No more than 30 days after it was last used, and sooner where the installation or an organisation allows fewer days.',
+        // The data copy lists these by label, how they signed in and first and last used. The secret, the selector and
+        // the scrambled copies are never handed over (a sign-in secret is not put in a file anybody holding it could read).
+    ],
     'tblTrustedDevices' => [
         'decision' => 'erase',
         'reason'   => 'Holds information about the person themselves',
@@ -2264,6 +2275,20 @@ return [
                     . ' goes',
         'columns'  => ['createdByID'],
     ],
+    'tblAttendanceReportFormats' => [
+        'decision' => 'unlink',
+        'reason'   => 'Only records who last changed this. Deleting the row would'
+                    . ' destroy the organisation\'s own report design because a'
+                    . ' departed administrator saved it. The design stays; the name'
+                    . ' goes',
+        'columns'  => ['updatedByID'],
+    ],
+    'tblAttendanceReportFormatVersions' => [
+        'decision' => 'unlink',
+        'reason'   => 'Only records who saved this earlier version. The design stays'
+                    . ' so it can be used again; the name goes',
+        'columns'  => ['updatedByID'],
+    ],
     'tblReportDefinitions' => [
         'decision' => 'unlink',
         'reason'   => 'Only records who created or last changed this. Deleting the'
@@ -2793,7 +2818,7 @@ return [
     ],
     'tblAttendanceServiceTypes' => [
         'decision' => 'not-personal',
-        'reason'   => 'The kinds of service or session attendance is counted against. A classification.',
+        'reason'   => 'The kinds of service or session attendance is counted against, with the classes under them (and for a class its age group and whether its count is split by kind of person). A classification.',
         'columns'  => ['typeName', 'description'],
     ],
     'tblDocumentLinks' => [
@@ -3423,6 +3448,31 @@ return [
         // #993, migration 301. Written down rather than left out (#706).
         'reason'   => 'The European Central Bank\'s published exchange rates: a currency, a rate, the '
                     . 'bank\'s date and the moment the portal stored it. Nothing about any person',
+        'columns'  => [],
+    ],
+    'tblChurchListEntry' => [
+        'decision' => 'not-personal',
+        // D-298, migration 517.
+        'reason'   => 'The published list of the church\'s organisations: names of bodies such as unions and '
+                    . 'conferences, their codes and unit numbers. No person, address or telephone number is kept',
+        'columns'  => [],
+    ],
+    'tblChurchListFetch' => [
+        'decision' => 'not-personal',
+        'reason'   => 'When the church organisation list was last asked for, a fixed word for why it failed and a '
+                    . 'count. Nothing about any person, and never the reply itself',
+        'columns'  => [],
+    ],
+    'tblLiturgicalAnswer' => [
+        'decision' => 'not-personal',
+        'reason'   => 'The days of the Catholic year from the Liturgical Calendar API for one country, language and year, '
+                    . 'and when it was last asked for. Nothing about any person',
+        'columns'  => [],
+    ],
+    'tblChurchListMatch' => [
+        'decision' => 'not-personal',
+        'reason'   => 'One organisation\'s accepted place in the church\'s structure. It has no column for who '
+                    . 'accepted it; that is in the activity log, which an erasure reaches through its userID',
         'columns'  => [],
     ],
     'tblExchangeRateFetch' => [

@@ -10,6 +10,10 @@
  *   - `rota.swap.maxOpenPerDuty`    open swap requests waiting for one duty
  *   - `rota.swap.maxRequestsPerDay` swap requests one member may make in a day
  *   - `giving.online.maxGift`       the largest online gift, in hundredths
+ *   - `auth.staySignedIn.days`      how many days a member may stay signed in on one browser (D-286).
+ *                                   The ONE entry whose least is 0, and 0 means OFF (not "for ever"):
+ *                                   0 is the smallest value here, so the plain rule `min(organisation,
+ *                                   installation)` is right and `$zeroIsLargest` stays false.
  *
  * The RULE for each lives in its own class (`RotaSwaps`, `Giving`); this file
  * reads their constants and never writes a key, default or hard maximum a
@@ -47,17 +51,18 @@ final class MemberLimits
      * What somebody is told when they try one of these on the general settings
      * page. It names the page that DOES write them and never says who may.
      */
-    public const LOCKED_MESSAGE = 'The rota swap request limits and the largest online gift are set on Admin, Settings, '
+    public const LOCKED_MESSAGE = 'The rota swap request limits, the largest online gift and how long a member may stay signed in are set on Admin, Settings, '
         . 'Member limits, where a figure is checked against what the installation allows and a refusal is recorded. '
         . 'They are not changed here.';
 
     /** The three keys, the ONE list `lockedInGeneralEditor()` reads. */
-    public const KEYS = [RotaSwaps::OPEN_PER_DUTY_KEY, RotaSwaps::PER_DAY_KEY, Giving::ONLINE_GIFT_MAX_KEY];
+    public const KEYS = [RotaSwaps::OPEN_PER_DUTY_KEY, RotaSwaps::PER_DAY_KEY, Giving::ONLINE_GIFT_MAX_KEY, RememberedSignIn::DAYS_KEY];
 
     /**
      * The limits, as the page draws and its handler saves them, keyed by the
      * name the form posts. `min` is the least each may be: never 0, because
-     * D-171 rules out "no limit" and D-172 rules out removing the ceiling;
+     * D-171 rules out "no limit" and D-172 rules out removing the ceiling (the stay-signed-in
+     * entry is the exception: its least is 0, meaning OFF);
      * the gift's least is 1.00, the online form's own smallest gift, because a
      * ceiling below that turns every gift away. `inForce` is what the
      * organisation being served is held to now, from the class's own reader.
@@ -98,6 +103,16 @@ final class MemberLimits
                 'label'   => 'Largest single gift through the online giving form',
                 'help'    => 'A larger gift is turned away with a message asking the giver to contact the office. Pledges are paid at their own amount and are not affected.',
                 'inForce' => Giving::onlineGiftCeiling(),
+            ],
+            'stay-signed-in' => [
+                'key'     => RememberedSignIn::DAYS_KEY,
+                'default' => RememberedSignIn::DAYS_DEFAULT,
+                'hardMax' => RememberedSignIn::DAYS_HARD_MAX,
+                'money'   => false,
+                'min'     => 0,
+                'label'   => 'Days a member may stay signed in on one browser (0 = off)',
+                'help'    => 'When this is above 0, the sign-in page offers a tick to stay signed in on that browser, and each visit starts the days again. 0 switches it off. Somebody whose roles are decided by a Microsoft or Google group can tick the box but is not kept signed in: after they sign in, the portal tells them this browser will ask again, because their roles must be read at a real sign-in. Your organisation can choose fewer days, or 0, never more than the installation allows.',
+                'inForce' => SettingLimit::effective(RememberedSignIn::DAYS_KEY, RememberedSignIn::DAYS_DEFAULT, RememberedSignIn::DAYS_HARD_MAX),
             ],
         ];
     }

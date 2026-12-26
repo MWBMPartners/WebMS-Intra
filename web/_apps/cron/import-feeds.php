@@ -71,6 +71,7 @@
 declare(strict_types=1);
 
 use Portal\Core\App;
+use Portal\Core\ChurchList;
 use Portal\Core\FeedImporter;
 use Portal\Core\ImportNotifier;
 use Portal\Core\Logger;
@@ -315,6 +316,20 @@ foreach ($due as $feed) {
 //    that is not being called at all.
 ScheduledJobs::finished(App::db(), 'cron/import-feeds');
 
+
+// -----------------------------------------------------------------------------
+// ⛪ The Adventist church organisation list (D-298)
+// -----------------------------------------------------------------------------
+// AFTER the finish is recorded, so a slow or broken service can never make the
+// calendar job look as if it stopped. It asks only when some church-type
+// organisation has switched the list on and it is due (about monthly), and it
+// never throws.
+try {
+    $church = ChurchList::refreshIfDue($mysqli);
+    echo 'church list: ran=' . $church['ran'] . ' error=' . $church['error'] . ' skipped=' . $church['skipped'] . "\n";
+} catch (\Throwable $churchProblem) {
+    echo "church list: ran=0 error=1 skipped=0\n";
+}
 
 // -----------------------------------------------------------------------------
 // 🧾 The summary line

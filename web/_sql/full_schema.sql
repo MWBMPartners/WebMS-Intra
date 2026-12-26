@@ -861,8 +861,12 @@ CREATE TABLE IF NOT EXISTS `tblAttendanceServiceTypes` (
     `parentID`      INT          DEFAULT NULL COMMENT 'FK to self for sub-types (NULL = top-level)',
     `typeName`      VARCHAR(150) NOT NULL,
     `typeSlug`      VARCHAR(100) NOT NULL COMMENT 'URL-safe slug for routing/API',
+    `shortCode`     VARCHAR(8)   DEFAULT NULL COMMENT 'Short code an administrator entered (D-296). NULL = none entered: the portal works one out from the name''s initials and never stores it.',
     `description`   VARCHAR(500) DEFAULT NULL COMMENT 'Optional description shown in UI',
     `sortOrder`     INT          NOT NULL DEFAULT 0,
+    `recordingMode` ENUM('per-class','one-session') NOT NULL DEFAULT 'per-class' COMMENT 'How a type that has classes is recorded (D-295): a session per class, or one session with a count for each class.',
+    `ageGroup`      ENUM('children','youth','adult') DEFAULT NULL COMMENT 'Age group label on a class (D-295). NULL = none.',
+    `splitWho`      TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = counts for this class may be split by who was counted (D-295).',
     `isActive`      TINYINT(1)   NOT NULL DEFAULT 1,
     `createdAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -931,11 +935,16 @@ CREATE TABLE IF NOT EXISTS `tblAttendanceCounts` (
     `groupLabel`  VARCHAR(100) NOT NULL COMMENT 'Age group or category label (e.g. Adults, Children, Visitors)',
     `headcount`   INT          NOT NULL DEFAULT 0 COMMENT 'Number of people counted',
     `sortOrder`   INT          NOT NULL DEFAULT 0,
+    `classTypeID` INT          DEFAULT NULL COMMENT 'FK to tblAttendanceServiceTypes: the class this line counts. Filled only when the session is for the parent type (D-295).',
+    `who`         ENUM('members','leaders','helpers') DEFAULT NULL COMMENT 'Who was counted on a split class line (D-295). NULL = not split.',
     `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`countID`),
     KEY `idx_att_count_session` (`sessionID`),
+    KEY `idx_att_count_class` (`classTypeID`),
     CONSTRAINT `fk_att_count_session` FOREIGN KEY (`sessionID`)
-        REFERENCES `tblAttendanceSessions` (`sessionID`) ON DELETE CASCADE
+        REFERENCES `tblAttendanceSessions` (`sessionID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_att_count_class` FOREIGN KEY (`classTypeID`)
+        REFERENCES `tblAttendanceServiceTypes` (`serviceTypeID`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 COMMENT='Headcount breakdowns per session — multiple groups per session.';
 
@@ -1719,6 +1728,9 @@ CREATE TABLE IF NOT EXISTS `tblDocuments` (
     `kind`          ENUM('file','link') NOT NULL DEFAULT 'file' COMMENT 'file = an uploaded copy; link = a share address in SharePoint, OneDrive or Google Drive (migration 390)',
     `linkUrl`       VARCHAR(1000) DEFAULT NULL COMMENT 'Share address when kind = link; judged again by DocumentLinks::openAddress() every time it is shown',
     `linkService`   VARCHAR(20)  DEFAULT NULL COMMENT 'sharepoint, onedrive, googledrive or googledocs when kind = link',
+    `sourceChangedAtUtc` DATETIME DEFAULT NULL COMMENT 'GOV.UK page: when GOV.UK says it last changed it (a real moment, UTC; migration 515)',
+    `sourceCheckedAtUtc` DATETIME DEFAULT NULL COMMENT 'GOV.UK page: when this portal last asked GOV.UK about it (UTC)',
+    `sourceState`   VARCHAR(20)  DEFAULT NULL COMMENT 'GOV.UK page, as of the last check: live, changed, withdrawn, moved or gone',
     `title`         VARCHAR(255) NOT NULL,
     `description`   TEXT         DEFAULT NULL,
     `fileName`      VARCHAR(255) NOT NULL COMMENT 'Original upload filename',
@@ -7188,9 +7200,26 @@ CREATE TABLE IF NOT EXISTS `tblExternalFeeds` (
     `updatedByID`         INT          DEFAULT NULL COMMENT 'Who last changed this calendar''s settings; emptied, never cascaded, if that account is removed',
     `createdAt`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`           DATETIME     DEFAULT NULL COMMENT 'When the settings were last changed',
+    -- 🎉 Public holidays (migration 513, D-288, D-290): a holiday source is one more
+    -- row of this table, so the importer keeps doing the writing and removing.
+    -- Placed last so a fresh install has the same column order an upgraded
+    -- database has.
+    `holidaySource`       ENUM('uk-official','official-address','data-service','general-list') DEFAULT NULL COMMENT 'NULL = an ordinary calendar; otherwise this row is the organisation''s public-holiday source (D-288)',
+    `holidayCountry`      CHAR(2)      DEFAULT NULL COMMENT 'Public holidays: the country chosen (two capital letters)',
+    `holidayRegion`       VARCHAR(40)  DEFAULT NULL COMMENT 'Public holidays: the nation or region chosen, or empty',
+    `holidayMapping`      TEXT         DEFAULT NULL COMMENT 'Public holidays, described data service only: where in its answer the date and the name are (JSON)',
+    `holidayImportedFor`  CHAR(64)     DEFAULT NULL COMMENT 'Public holidays: fingerprint of source, place and address at the last complete import',
+    `holidaySlot`         TINYINT GENERATED ALWAYS AS (IF(`holidaySource` IS NULL, NULL, 1)) VIRTUAL COMMENT 'Worked out: 1 for a holiday source, empty otherwise; with siteID it keeps ONE holiday source per organisation',
+    `litcalNation`        VARCHAR(2)   DEFAULT NULL COMMENT 'NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)',
+    `litcalLocale`        VARCHAR(10)  DEFAULT NULL COMMENT 'Liturgical calendar: fr_CA, or empty for the calendar''s own language',
+    `litcalDetail`        ENUM('main','feasts') DEFAULT NULL COMMENT 'Liturgical calendar: main days only, or feasts and memorials too',
+    `litcalImportedFor`   CHAR(64)     DEFAULT NULL COMMENT 'Liturgical calendar: fingerprint of the choice the last import was made for',
+    `litcalSlot`          TINYINT GENERATED ALWAYS AS (IF(`litcalNation` IS NULL, NULL, 1)) VIRTUAL COMMENT 'Worked out: 1 for a liturgical calendar, empty otherwise; with siteID it keeps ONE per organisation',
     PRIMARY KEY (`feedID`),
     KEY `idx_feed_site_active` (`siteID`, `isActive`),
     KEY `idx_feed_due` (`isActive`, `nextFetchAt`),
+    UNIQUE KEY `uq_feed_holiday_slot` (`siteID`, `holidaySlot`),
+    UNIQUE KEY `uq_feed_litcal_slot` (`siteID`, `litcalSlot`),
     CONSTRAINT `fk_feed_site`    FOREIGN KEY (`siteID`)     REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
     CONSTRAINT `fk_feed_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
     CONSTRAINT `fk_feed_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
@@ -13642,4 +13671,487 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── from 505_noticeboard_media_share.sql ──
 INSERT INTO `tblMigrations` (`filename`) VALUES ('505_noticeboard_media_share.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 506_stay_signed_in.sql ──
+CREATE TABLE IF NOT EXISTS `tblRememberedSignIn` (
+    `rememberedID`    INT          NOT NULL AUTO_INCREMENT,
+    `userID`          INT          NOT NULL COMMENT 'Whose browser this is.',
+    `selector`        CHAR(32)     NOT NULL COMMENT 'Finds the row: 32 hex characters, the first half of the cookie. It proves nothing by itself. Unique, and never empty, so the key really binds (#487).',
+    `secretHash`      CHAR(64)     NOT NULL COMMENT 'SHA-256 of the CURRENT secret (the second half of the cookie). The secret itself is never stored, logged or shown.',
+    `previousHash`    CHAR(64)     DEFAULT NULL COMMENT 'SHA-256 of the secret last PRESENTED before the current one was issued (see RememberedSignIn::verdict()). NULL until the first rotation.',
+    `rotatedAtUtc`    DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC: when the current secret replaced the previous one. NULL until the first rotation.',
+    `confirmedAtUtc`  DATETIME     DEFAULT NULL COMMENT 'A MOMENT IN UTC: when the browser first sent the CURRENT secret back. NULL = we do not know that the new cookie arrived.',
+    `signInVersion`   BIGINT       NOT NULL COMMENT 'tblUsers.signInVersion as the sign-in saw it. A different number on the account ends this row at the next use, so everything that ends sessions ends every remembered browser too (D-286).',
+    `twoStepPassed`   TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = that sign-in passed a two-factor code or was excused by a trusted device. A row with 0 is refused once the account needs two-factor.',
+    `via`             VARCHAR(10)  NOT NULL COMMENT 'How the person signed in: password, microsoft, google or passkey.',
+    `browserLabel`    VARCHAR(60)  DEFAULT NULL COMMENT 'A short label such as "Firefox on Windows" from a fixed list, never the raw browser text. Shown to the member on their account page. Personal data: emptied on erasure.',
+    `createdAtUtc`    DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, from UTC_TIMESTAMP(): when the tick was acted on.',
+    `lastUsedAtUtc`   DATETIME     NOT NULL COMMENT 'A MOMENT IN UTC, from UTC_TIMESTAMP(): the last visit that restored or extended this row. The period runs from here, so there is no separate expiry column.',
+    PRIMARY KEY (`rememberedID`),
+    UNIQUE KEY `uq_remembered_selector` (`selector`),
+    KEY `idx_remembered_user` (`userID`, `lastUsedAtUtc`),
+    CONSTRAINT `fk_remembered_user` FOREIGN KEY (`userID`) REFERENCES `tblUsers` (`userID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Browsers whose owner chose to stay signed in (D-286, D-289). Hash only, no network address. Written only through Portal\\Core\\RememberedSignIn.';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'auth.staySignedIn.days', '0', '0', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('506_stay_signed_in.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 507_sign_out_others_route.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`)
+VALUES ('account/sign-out-others', 'auth/account/sign-out-others.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('507_sign_out_others_route.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 508_attendance_service_type_short_code.sql ──
+SET @sc_has := (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceServiceTypes' AND COLUMN_NAME = 'shortCode'
+);
+SET @sc_sql := IF(@sc_has = 0,
+    'ALTER TABLE `tblAttendanceServiceTypes` ADD COLUMN `shortCode` VARCHAR(8) DEFAULT NULL COMMENT ''Short code an administrator entered (D-296). NULL = none entered: the portal works one out from the name''''s initials and never stores it.'' AFTER `typeSlug`',
+    'DO 0');
+PREPARE sc_stmt FROM @sc_sql;
+EXECUTE sc_stmt;
+DEALLOCATE PREPARE sc_stmt;
+
+UPDATE `tblAttendanceServiceTypes`
+   SET `shortCode` = 'SS'
+ WHERE `typeSlug` = 'sabbath-school'
+   AND `parentID` IS NULL
+   AND `shortCode` IS NULL;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('508_attendance_service_type_short_code.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 509_attendance_classes.sql ──
+-- The columns, index and link are in the CREATE TABLEs above, which do nothing
+-- to a table that already exists. The installer's "carry on" choice loads this
+-- file over an older database, so each is also added here when missing, BEFORE
+-- the age-group fill below names `ageGroup` (without these it stopped with
+-- "Unknown column 'ageGroup'"). The statements are migration 509's own: keep
+-- the two in step. A fresh install seeds no types, so the fill has nothing to do
+-- there; it is for a database that does hold the seeded classes.
+-- ── tblAttendanceServiceTypes.recordingMode ──
+SET @ac_has := (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceServiceTypes' AND COLUMN_NAME = 'recordingMode'
+);
+SET @ac_sql := IF(@ac_has = 0,
+    'ALTER TABLE `tblAttendanceServiceTypes` ADD COLUMN `recordingMode` ENUM(''per-class'',''one-session'') NOT NULL DEFAULT ''per-class'' COMMENT ''How a type that has classes is recorded (D-295): a session per class, or one session with a count for each class.'' AFTER `sortOrder`',
+    'DO 0');
+PREPARE ac_stmt FROM @ac_sql;
+EXECUTE ac_stmt;
+DEALLOCATE PREPARE ac_stmt;
+
+-- ── tblAttendanceServiceTypes.ageGroup ──
+SET @ac_has := (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceServiceTypes' AND COLUMN_NAME = 'ageGroup'
+);
+SET @ac_sql := IF(@ac_has = 0,
+    'ALTER TABLE `tblAttendanceServiceTypes` ADD COLUMN `ageGroup` ENUM(''children'',''youth'',''adult'') DEFAULT NULL COMMENT ''Age group label on a class (D-295). NULL = none.'' AFTER `recordingMode`',
+    'DO 0');
+PREPARE ac_stmt FROM @ac_sql;
+EXECUTE ac_stmt;
+DEALLOCATE PREPARE ac_stmt;
+
+-- ── tblAttendanceServiceTypes.splitWho ──
+SET @ac_has := (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceServiceTypes' AND COLUMN_NAME = 'splitWho'
+);
+SET @ac_sql := IF(@ac_has = 0,
+    'ALTER TABLE `tblAttendanceServiceTypes` ADD COLUMN `splitWho` TINYINT(1) NOT NULL DEFAULT 0 COMMENT ''1 = counts for this class may be split by who was counted (D-295).'' AFTER `ageGroup`',
+    'DO 0');
+PREPARE ac_stmt FROM @ac_sql;
+EXECUTE ac_stmt;
+DEALLOCATE PREPARE ac_stmt;
+
+-- ── tblAttendanceCounts.classTypeID ──
+SET @ac_has := (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceCounts' AND COLUMN_NAME = 'classTypeID'
+);
+SET @ac_sql := IF(@ac_has = 0,
+    'ALTER TABLE `tblAttendanceCounts` ADD COLUMN `classTypeID` INT DEFAULT NULL COMMENT ''FK to tblAttendanceServiceTypes: the class this line counts. Filled only when the session is for the parent type (D-295).'' AFTER `sortOrder`',
+    'DO 0');
+PREPARE ac_stmt FROM @ac_sql;
+EXECUTE ac_stmt;
+DEALLOCATE PREPARE ac_stmt;
+
+-- ── tblAttendanceCounts.who ──
+SET @ac_has := (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceCounts' AND COLUMN_NAME = 'who'
+);
+SET @ac_sql := IF(@ac_has = 0,
+    'ALTER TABLE `tblAttendanceCounts` ADD COLUMN `who` ENUM(''members'',''leaders'',''helpers'') DEFAULT NULL COMMENT ''Who was counted on a split class line (D-295). NULL = not split.'' AFTER `classTypeID`',
+    'DO 0');
+PREPARE ac_stmt FROM @ac_sql;
+EXECUTE ac_stmt;
+DEALLOCATE PREPARE ac_stmt;
+
+-- ── the index the link needs, named so a fresh install and an upgrade agree ──
+SET @ac_has := (
+    SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceCounts' AND INDEX_NAME = 'idx_att_count_class'
+);
+SET @ac_sql := IF(@ac_has = 0,
+    'ALTER TABLE `tblAttendanceCounts` ADD KEY `idx_att_count_class` (`classTypeID`)',
+    'DO 0');
+PREPARE ac_stmt FROM @ac_sql;
+EXECUTE ac_stmt;
+DEALLOCATE PREPARE ac_stmt;
+
+-- ── the link: a class with lines counted against it cannot be deleted ──
+SET @ac_has := (
+    SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblAttendanceCounts'
+      AND CONSTRAINT_NAME = 'fk_att_count_class' AND CONSTRAINT_TYPE = 'FOREIGN KEY'
+);
+SET @ac_sql := IF(@ac_has = 0,
+    'ALTER TABLE `tblAttendanceCounts` ADD CONSTRAINT `fk_att_count_class` FOREIGN KEY (`classTypeID`) REFERENCES `tblAttendanceServiceTypes` (`serviceTypeID`) ON DELETE RESTRICT',
+    'DO 0');
+PREPARE ac_stmt FROM @ac_sql;
+EXECUTE ac_stmt;
+DEALLOCATE PREPARE ac_stmt;
+
+-- ── age groups for the classes migration 009 seeded (once only) ──
+UPDATE `tblAttendanceServiceTypes`
+   SET `ageGroup` = CASE `typeSlug`
+        WHEN 'ss-babies' THEN 'children' WHEN 'ss-beginner' THEN 'children'
+        WHEN 'ss-kindergarten' THEN 'children' WHEN 'ss-primary' THEN 'children'
+        WHEN 'ss-powerpoints' THEN 'children' WHEN 'ss-realtime-faith' THEN 'children'
+        WHEN 'ss-cornerstone' THEN 'youth' WHEN 'ss-youth' THEN 'youth'
+        WHEN 'ss-adult' THEN 'adult' WHEN 'ss-baptismal' THEN 'adult'
+        ELSE `ageGroup` END
+ WHERE `parentID` IS NOT NULL
+   AND `ageGroup` IS NULL
+   AND `typeSlug` IN ('ss-babies','ss-beginner','ss-kindergarten','ss-primary','ss-powerpoints',
+                      'ss-realtime-faith','ss-cornerstone','ss-youth','ss-adult','ss-baptismal')
+   AND NOT EXISTS (SELECT 1 FROM `tblMigrations` m WHERE m.`filename` = '509_attendance_classes.sql');
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('509_attendance_classes.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 510_attendance_report_formats.sql ──
+CREATE TABLE IF NOT EXISTS `tblAttendanceReportFormats` (
+    `formatID`    INT          NOT NULL AUTO_INCREMENT,
+    `siteID`      INT          NOT NULL COMMENT 'FK to tblSites.siteID: the owning organisation; a format never spans organisations',
+    `builtInKey`  VARCHAR(40)  DEFAULT NULL COMMENT 'NULL = a format this organisation made. Otherwise the key of a ready-made format (D-297) whose on/off state this row records; its design is in code and `definition` stays NULL. Unique per organisation; the key stands aside for NULL, which is right here (#487).',
+    `formatName`  VARCHAR(150) NOT NULL DEFAULT '' COMMENT 'The organisation''s own name for the format (empty on a ready-made format row)',
+    `definition`  JSON         DEFAULT NULL COMMENT 'The design: known words and bounded numbers only, never SQL. Checked again on every use (AttendanceReportFormats::validate). NULL on a ready-made format row.',
+    `versionNo`   INT          NOT NULL DEFAULT 1 COMMENT 'Goes up by one at each save; the form carries the number it was opened with, so two people saving at once are told apart',
+    `isActive`    TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '0 = switched off: not offered, and refused if asked for by address',
+    `updatedByID` INT          DEFAULT NULL COMMENT 'FK to tblUsers; emptied when that person is erased',
+    `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updatedAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`formatID`),
+    UNIQUE KEY `uq_attfmt_builtin` (`siteID`, `builtInKey`),
+    KEY `idx_attfmt_updater` (`updatedByID`),
+    CONSTRAINT `fk_attfmt_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_attfmt_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Attendance report formats an organisation made, and the on/off state of the ready-made ones (D-297).';
+
+CREATE TABLE IF NOT EXISTS `tblAttendanceReportFormatVersions` (
+    `versionID`   INT          NOT NULL AUTO_INCREMENT,
+    `formatID`    INT          NOT NULL COMMENT 'FK to tblAttendanceReportFormats; deleted with the format',
+    `versionNo`   INT          NOT NULL COMMENT 'The format''s versionNo at the time this copy was filed',
+    `formatName`  VARCHAR(150) NOT NULL DEFAULT '',
+    `definition`  JSON         DEFAULT NULL,
+    `updatedByID` INT          DEFAULT NULL COMMENT 'FK to tblUsers: who saved this version; emptied when that person is erased',
+    `createdAt`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`versionID`),
+    UNIQUE KEY `uq_attfmtver_format_no` (`formatID`, `versionNo`),
+    KEY `idx_attfmtver_updater` (`updatedByID`),
+    CONSTRAINT `fk_attfmtver_format` FOREIGN KEY (`formatID`) REFERENCES `tblAttendanceReportFormats` (`formatID`) ON DELETE CASCADE,
+    CONSTRAINT `fk_attfmtver_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+COMMENT='Earlier versions of an attendance report format, kept so one can be used again (D-297).';
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('attendance/report/pdf',           'attendance/report/pdf.php',           1),
+    ('attendance/report/csv',           'attendance/report/csv.php',           1),
+    ('attendance/report/formats',       'attendance/report/formats.php',       1),
+    ('attendance/report/formats/save',  'attendance/report/formats-save.php',  1),
+    ('help/attendance',                 'help/attendance.php',                 0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('510_attendance_report_formats.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 511_denomination_page.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/settings/denomination',      'admin/settings/denomination/index.php', 1),
+    ('admin/settings/denomination/save', 'admin/settings/denomination/save.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('511_denomination_page.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 512_denomination_help.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/denomination', 'help/denomination.php', 0)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('512_denomination_help.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 513_public_holidays.sql ──
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidaySource');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidaySource` ENUM(''uk-official'',''official-address'',''data-service'',''general-list'') DEFAULT NULL COMMENT ''NULL = an ordinary calendar; otherwise this row is the organisation''''s public-holiday source (D-288)'' AFTER `updatedAt`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayCountry');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayCountry` CHAR(2) DEFAULT NULL COMMENT ''Public holidays: the country chosen (two capital letters)'' AFTER `holidaySource`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayRegion');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayRegion` VARCHAR(40) DEFAULT NULL COMMENT ''Public holidays: the nation or region chosen, or empty'' AFTER `holidayCountry`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayMapping');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayMapping` TEXT DEFAULT NULL COMMENT ''Public holidays, described data service only: where in its answer the date and the name are (JSON)'' AFTER `holidayRegion`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidayImportedFor');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidayImportedFor` CHAR(64) DEFAULT NULL COMMENT ''Public holidays: fingerprint of source, place and address at the last complete import'' AFTER `holidayMapping`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'holidaySlot');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `holidaySlot` TINYINT GENERATED ALWAYS AS (IF(`holidaySource` IS NULL, NULL, 1)) VIRTUAL COMMENT ''Worked out: 1 for a holiday source, empty otherwise; with siteID it keeps ONE holiday source per organisation'' AFTER `holidayImportedFor`',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+SET @ph_has := (SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND INDEX_NAME = 'uq_feed_holiday_slot');
+SET @ph_sql := IF(@ph_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD UNIQUE KEY `uq_feed_holiday_slot` (`siteID`, `holidaySlot`)',
+    'DO 0');
+PREPARE ph_stmt FROM @ph_sql;
+EXECUTE ph_stmt;
+DEALLOCATE PREPARE ph_stmt;
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/calendar/holidays',      'admin/calendar/holidays.php',      1),
+    ('admin/calendar/holidays/save', 'admin/calendar/holidays-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('513_public_holidays.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 514_uk_government_services.sql ──
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'ukgov.bankHolidays.withheld', '0', '0', 0),
+    (NULL, 'ukgov.govUkSearch.withheld', '0', '0', 0),
+    (NULL, 'ukgov.govUkContent.withheld', '0', '0', 0),
+    (NULL, 'ukgov.osNames.withheld', '0', '0', 0),
+    (NULL, 'ukgov.osPlaces.withheld', '0', '0', 0),
+    (NULL, 'ukgov.bankHolidays.enabled', '0', '0', 0),
+    (NULL, 'ukgov.govUkSearch.enabled', '0', '0', 0),
+    (NULL, 'ukgov.govUkContent.enabled', '0', '0', 0),
+    (NULL, 'ukgov.osNames.enabled', '0', '0', 0),
+    (NULL, 'ukgov.osPlaces.enabled', '0', '0', 0),
+    (NULL, 'ukgov.osPlaces.shareWithOrganisations', '0', '0', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/uk-services',      'admin/integrations/uk-services/index.php', 1),
+    ('admin/integrations/uk-services/save', 'admin/integrations/uk-services/save.php',  1),
+    ('admin/integrations/uk-services/test', 'admin/integrations/uk-services/test.php',  1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('514_uk_government_services.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 515_govuk_documents.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('documents/govuk',         'documents/govuk/index.php',   1),
+    ('documents/govuk/save',    'documents/govuk/save.php',    1),
+    ('documents/govuk/recheck', 'documents/govuk/recheck.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('515_govuk_documents.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 516_help_uk_services.sql ──
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('help/uk-services', 'help/uk-services.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('516_help_uk_services.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 517_church_list.sql ──
+CREATE TABLE IF NOT EXISTS `tblChurchListEntry` (
+    `listKey`      VARCHAR(20)  NOT NULL COMMENT 'Which published list (adventist)',
+    `entryCode`    VARCHAR(20)  NOT NULL COMMENT 'The church''s own code for the body',
+    `unitID`       INT UNSIGNED NOT NULL COMMENT 'The body''s unit number',
+    `parentUnitID` INT UNSIGNED DEFAULT NULL COMMENT 'The unit number directly above; empty for the top',
+    `kindCode`     VARCHAR(12)  NOT NULL COMMENT 'Kind code (AG, AD, AUC, ALC and so on)',
+    `entryName`    VARCHAR(200) NOT NULL COMMENT 'Official name, as published',
+    `treePath`     VARCHAR(255) NOT NULL COMMENT 'Unit numbers from the top down, |1||2|',
+    PRIMARY KEY (`listKey`, `entryCode`),
+    UNIQUE KEY `uq_churchlist_unit` (`listKey`, `unitID`),
+    KEY `idx_churchlist_name` (`listKey`, `entryName`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  COMMENT='The one copy of the Adventist church''s published organisation list (D-298). Replaced whole.';
+
+CREATE TABLE IF NOT EXISTS `tblChurchListFetch` (
+    `listKey`        VARCHAR(20) NOT NULL,
+    `lastAttemptUtc` DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC',
+    `lastSuccessUtc` DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC',
+    `nextDueUtc`     DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC',
+    `leaseUntilUtc`  DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC: one run asks at a time',
+    `lastProblem`    VARCHAR(30) NOT NULL DEFAULT '' COMMENT 'A fixed word, never the reply',
+    `entryCount`     INT         NOT NULL DEFAULT 0,
+    PRIMARY KEY (`listKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  COMMENT='When the church organisation list was last asked for (D-298).';
+
+CREATE TABLE IF NOT EXISTS `tblChurchListMatch` (
+    `siteID`        INT          NOT NULL,
+    `listKey`       VARCHAR(20)  NOT NULL,
+    `entryCode`     VARCHAR(20)  NOT NULL,
+    `unitID`        INT UNSIGNED NOT NULL,
+    `matchKind`     ENUM('belongs','self') NOT NULL,
+    `showMembers`   TINYINT      NOT NULL DEFAULT 0,
+    `acceptedJson`  MEDIUMTEXT   NOT NULL COMMENT 'The accepted chain, top first (church-list-accepted.schema.json)',
+    `keptOursHash`  CHAR(64)     DEFAULT NULL COMMENT 'The difference the administrator chose to keep theirs over',
+    `acceptedAtUtc` DATETIME     NOT NULL COMMENT 'A real moment, UTC',
+    PRIMARY KEY (`siteID`),
+    CONSTRAINT `fk_churchlistmatch_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  COMMENT='What each organisation accepted from the church organisation list (D-298).';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'churchlist.adventist.withheld', '0', '0', 0),
+    (NULL, 'churchlist.adventist.enabled', '0', '0', 0),
+    (NULL, 'our-place.enabled', '1', '1', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/church-list',      'admin/integrations/church-list/index.php', 1),
+    ('admin/integrations/church-list/save', 'admin/integrations/church-list/save.php',  1),
+    ('our-place',                           'our-place/index.php',                      1),
+    ('help/church-list',                    'help/church-list.php',                     1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('517_church_list.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 518_liturgical_calendar.sql ──
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalNation');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalNation` VARCHAR(2) DEFAULT NULL COMMENT ''NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)'' AFTER `holidaySlot`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalLocale');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalLocale` VARCHAR(10) DEFAULT NULL COMMENT ''Liturgical calendar: fr_CA, or empty for the calendar''''s own language'' AFTER `litcalNation`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalDetail');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalDetail` ENUM(''main'',''feasts'') DEFAULT NULL COMMENT ''Liturgical calendar: main days only, or feasts and memorials too'' AFTER `litcalLocale`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalImportedFor');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalImportedFor` CHAR(64) DEFAULT NULL COMMENT ''Liturgical calendar: fingerprint of the choice the last import was made for'' AFTER `litcalDetail`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalSlot');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalSlot` TINYINT GENERATED ALWAYS AS (IF(`litcalNation` IS NULL, NULL, 1)) VIRTUAL COMMENT ''Worked out: 1 for a liturgical calendar, empty otherwise; with siteID it keeps ONE per organisation'' AFTER `litcalImportedFor`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND INDEX_NAME = 'uq_feed_litcal_slot');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD UNIQUE KEY `uq_feed_litcal_slot` (`siteID`, `litcalSlot`)',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+CREATE TABLE IF NOT EXISTS `tblLiturgicalAnswer` (
+    `nation`         CHAR(2)      NOT NULL COMMENT 'CA, IT, NL, US or VA',
+    `localeKey`      VARCHAR(10)  NOT NULL DEFAULT '' COMMENT 'fr_CA, or empty for the calendar''s own language',
+    `yearNo`         SMALLINT     NOT NULL,
+    `lastAttemptUtc` DATETIME     DEFAULT NULL COMMENT 'UTC moment the service was last asked',
+    `lastSuccessUtc` DATETIME     DEFAULT NULL COMMENT 'UTC moment of the answer stored',
+    `lastProblem`    VARCHAR(30)  DEFAULT NULL COMMENT 'One fixed word; never the address or the answer',
+    `entriesJson`    MEDIUMTEXT   DEFAULT NULL COMMENT 'The days kept (web/_core/data/liturgical-answer.schema.json)',
+    PRIMARY KEY (`nation`, `localeKey`, `yearNo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'litcal.catholic.withheld', '0', '0', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/calendar/liturgical',      'admin/calendar/liturgical.php',      1),
+    ('admin/calendar/liturgical/save', 'admin/calendar/liturgical-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('518_liturgical_calendar.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

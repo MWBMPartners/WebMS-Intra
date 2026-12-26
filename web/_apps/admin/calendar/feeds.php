@@ -88,6 +88,9 @@ use Portal\Core\Auth;
 use Portal\Core\EventVisibility;
 use Portal\Core\FeedAdmin;
 use Portal\Core\FeedResolver;
+use Portal\Core\HolidayCalendar;
+use Portal\Core\ChurchList;
+use Portal\Core\LiturgicalCalendar;
 use Portal\Core\PublicWebsite;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -108,6 +111,10 @@ if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === false) {
 }
 
 $calendars = FeedAdmin::calendars($mysqli, $siteId);
+$holidayFeeds = HolidayCalendar::holidayFeedIds($mysqli, $siteId); // 🎉 at most one
+$holidayUrl   = Site::url('admin/calendar/holidays');
+$litcalFeeds  = LiturgicalCalendar::feedIds($mysqli, $siteId); // ✝️ at most one (D-299)
+$litcalUrl    = Site::url('admin/calendar/liturgical');
 $orgZone   = FeedResolver::organisationZone($siteId);
 
 // 💬 The one message the last button press left for this page. The type is
@@ -166,6 +173,31 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </p>
     <?php endif; ?>
 
+    <?php // 🎉 D-288: public holidays are a calendar of their own kind, set up on their own page. ?>
+    <div class="card mb-3" id="public-holidays-card">
+        <div class="card-body py-2">
+            <h2 class="h6 mb-1"><i class="fa-solid fa-champagne-glasses me-1" aria-hidden="true"></i>Public holidays</h2>
+            <p class="small mb-2">
+                <?php if ($holidayFeeds === []): ?>
+                    Bring the national public holidays into the calendar from an official source, topped up every year.
+                <?php else: ?>
+                    Public holidays are switched on for this organisation and are listed below.
+                <?php endif; ?>
+            </p>
+            <a class="btn btn-sm btn-outline-primary" href="<?php echo $esc($holidayUrl); ?>"><?php echo $holidayFeeds === [] ? 'Set up public holidays' : 'Open public holidays'; ?></a>
+        </div>
+    </div>
+
+    <?php if (ChurchList::isChurch($mysqli, $siteId) === true): // ✝️ D-299: offered to churches only ?>
+    <div class="card mb-3" id="liturgical-card">
+        <div class="card-body py-2">
+            <h2 class="h6 mb-1"><i class="fa-solid fa-cross me-1" aria-hidden="true"></i>Catholic liturgical calendar</h2>
+            <p class="small mb-2"><?php echo $litcalFeeds === [] ? 'The main days of the Canadian, Italian, Dutch, United States or Vatican calendar. None for the United Kingdom or Ireland.' : 'The Catholic calendar is switched on for this organisation and is listed below.'; ?></p>
+            <a class="btn btn-sm btn-outline-primary" href="<?php echo $esc($litcalUrl); ?>"><?php echo $litcalFeeds === [] ? 'Set up the Catholic calendar' : 'Open the Catholic calendar'; ?></a>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <p><a class="btn btn-primary btn-sm" href="<?php echo $esc($editUrl); ?>"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Add an outside calendar</a></p>
 
     <?php if ($calendars === []): ?>
@@ -196,6 +228,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="portal-data-row-main text-break" style="flex: 1 1 auto; min-width: 0;">
                     <strong><?php echo $esc($c['name']); ?></strong>
                     <span class="badge <?php echo $isOn === true ? 'bg-success' : 'bg-secondary'; ?> ms-1"><?php echo $isOn === true ? 'On' : 'Paused'; ?></span>
+                    <?php if (in_array($feedId, $holidayFeeds, true) === true): ?>
+                        <span class="badge bg-info text-dark ms-1" data-badge="public-holidays">Public holidays</span>
+                    <?php endif; ?>
+                    <?php if (in_array($feedId, $litcalFeeds, true) === true): ?>
+                        <span class="badge bg-info text-dark ms-1" data-badge="liturgical">Liturgical calendar</span>
+                    <?php endif; ?>
                     <?php if ((int) ($c['lastRunCapped'] ?? 0) === 1): ?>
                         <span class="badge bg-warning text-dark ms-1" data-badge="partly-read" title="This calendar has more dates in it than the portal takes from one calendar, so only part of it was read. Nothing is ever removed on the strength of a partial reading.">Partly read</span>
                     <?php endif; ?>

@@ -3572,8 +3572,8 @@ function brs_proof26(): void
         // #1064 round 6: the two merge tables joined (a one-table restore of
         // either forgets merges, and a merged-away account could be reopened).
         array_keys($list) === ['tblMigrations', 'tblTotpBackupCodes', 'tblSettings', 'tblRestoreHeldRows',
-            'tblAccountMergeSide', 'tblAccountMergeRequest'],
-        'the list of tables that may only go back with the whole database is exactly the six it should be',
+            'tblAccountMergeSide', 'tblAccountMergeRequest', 'tblTrustedDevices', 'tblRememberedSignIn'],
+        'the list of tables that may only go back with the whole database is exactly the eight it should be (D-286 added tblRememberedSignIn, #1269 tblTrustedDevices)',
         brs_say(array_keys($list))
     );
     // The tables this database really has, asked for ONCE and compared in PHP:
@@ -5746,6 +5746,10 @@ function brs_proof32(): void
     // them back, so the starting-state comparison needs them gone).
     $stamp = 777;
     Brs::$writer->query("INSERT INTO `tblUsers` (`userID`, `emailAddress`, `signInVersion`) VALUES (970901, 'p32-a@example.invalid', " . $stamp . "), (970902, 'p32-b@example.invalid', 0)");
+    // #1269: a remembered device in the snapshot, not cancelled.
+    Brs::$writer->query("INSERT INTO `tblTrustedDevices` (`userID`, `tokenHash`, `createdAt`, `lastSeenAt`, `expiresAt`) "
+        . "VALUES (970901, REPEAT('a', 64), '2026-01-01 10:00:00', '2026-01-02 10:00:00', '2099-01-01 00:00:00')");
+    $device = static fn (): array => (array) Brs::$writer->query('SELECT `revokedAt`, `lastSeenAt` FROM `tblTrustedDevices` WHERE `userID` = 970901')->fetch_assoc();
     $inSnapshot = $numbers();
     if (brs_check($inSnapshot !== [] && in_array($stamp, $inSnapshot, true) === true, 'premise: an account carries a known number and the snapshot will hold it', brs_say($inSnapshot)) === false) {
         return;
@@ -5765,6 +5769,7 @@ function brs_proof32(): void
     $rehearsal = $backup->restoreAll($dir, true);
     brs_check(($rehearsal['success'] ?? false) === true, 'the rehearsal succeeds', brs_say($rehearsal));
     brs_check($numbers() === $beforeRestore, 'B. a rehearsal leaves every account\'s sign-in number exactly as it was', brs_say([$beforeRestore, $numbers()]));
+    brs_check(array_key_exists('revokedAt', $device()) === true && $device()['revokedAt'] === null, 'B. and leaves a remembered device as it was (#1269)', brs_say($device()));
 
     // C: one table.
     $one = $backup->restoreTable($dir, 'tblUsers');
@@ -5777,6 +5782,10 @@ function brs_proof32(): void
         return;
     }
     brs_check(($real['sessions_ended'] ?? null) === true, 'and says every session was ended', brs_say($real));
+    brs_check(($device()['revokedAt'] ?? null) !== null, 'A. the restored remembered device is cancelled, so the two-step code is asked again (#1269)', brs_say($device()));
+    brs_check(($device()['lastSeenAt'] ?? null) === '2026-01-02 10:00:00', 'A. and cancelling it did not restart its "last seen" clock', brs_say($device()));
+    $onlyDevices = $backup->restoreTable($dir, 'tblTrustedDevices');
+    brs_check(($onlyDevices['success'] ?? true) === false && ($device()['revokedAt'] ?? null) !== null, 'C. restoring tblTrustedDevices alone is refused, so a cancelled device stays cancelled (#1269)', brs_say($onlyDevices));
     $afterOne = $numbers();
     $bad = [];
     foreach ($afterOne as $id => $value) {
@@ -5799,6 +5808,7 @@ function brs_proof32(): void
         }
     }
     brs_check($same === [], 'D. a second restore of the same snapshot gives every account yet another number', 'accounts repeating: ' . implode(',', $same));
+    Brs::$writer->query('DELETE FROM `tblTrustedDevices` WHERE `userID` = 970901');
     Brs::$writer->query('DELETE FROM `tblUsers` WHERE `userID` IN (970901, 970902)');
 }
 

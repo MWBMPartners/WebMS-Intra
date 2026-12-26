@@ -34,6 +34,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Router;
+use Portal\Core\SelfServicePassword;
 
 Auth::ensureSession();
 Auth::requireLogin();
@@ -63,6 +64,15 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     </a>
 </div>
 
+<?php
+// 🔐 D-289: asking for the account to be deleted needs a sign-in within the last
+//    five minutes, for everybody. The handler refuses as well.
+$freshSignIn = SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0));
+if ($freshSignIn === false) {
+    $signInAgainWhat = 'ask for your account to be deleted';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+}
+?>
 <div class="alert alert-warning">
     <strong>This sends a request. It does not delete your account straight away.</strong>
     Once the request has been carried out, it cannot be undone.
@@ -172,7 +182,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                pattern="DELETE MY ACCOUNT" required autocomplete="off" placeholder="DELETE MY ACCOUNT">
     </div>
 
-    <button type="submit" class="btn btn-danger">
+    <button type="submit" class="btn btn-danger"<?php echo $freshSignIn === true ? '' : ' disabled'; ?>>
         <i class="fa-solid fa-trash me-1"></i> Ask for my account to be deleted
     </button>
     <a href="<?php echo htmlspecialchars(Router::url('account'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary">Cancel</a>

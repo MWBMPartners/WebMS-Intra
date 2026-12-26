@@ -187,6 +187,22 @@ final class SelfServicePassword
         . 'That is how we make sure it is really you adding a second way into your account.';
 
     /**
+     * 🔐 D-289: the sentence for a SENSITIVE change that needs a fresh sign-in.
+     *
+     * Sensitive changes (a passkey, a linked sign-in account, two-factor, the
+     * e-mail address, deleting the account, the backup pages) ask EVERYBODY
+     * for a sign-in within the last five minutes, by asking
+     * `recentlyProvedThemselves()` and nothing else. The way to get one is the
+     * same for every kind of account: sign out and sign in again the way you
+     * normally do — a password, Microsoft, Google or a passkey each record the
+     * proof, so nobody is locked out of these pages for having no password.
+     * The proof is NOT spent by these changes (it stays good for its five
+     * minutes), so adding a passkey, which is two requests, still works.
+     */
+    public const MSG_SENSITIVE_NEEDS_SIGN_IN = 'For this change, please sign out and sign in again first, the way you normally do. '
+        . 'It is a quick check that it is really you, and it lasts five minutes.';
+
+    /**
      * 🔑 RECORD that somebody has just proved who they are. THE ONE PLACE.
      *
      * Called ONLY from a path that has really just re-authenticated the person:
@@ -579,5 +595,18 @@ final class SelfServicePassword
         }
 
         return $node;
+    }
+
+    /**
+     * 💾 Is this setting one of the backup settings that ask for a fresh sign-in (D-289)?
+     *
+     * The backup pages ask for one before changing the schedule or the off-site destination. The general
+     * Settings editor stores the same rows (`backup.schedule.*`, `backup.offsite.*`), so it asks the SAME
+     * question through this method and refuses with the same sentence. THE ONE list of those key families.
+     */
+    public static function isBackupSettingKey(string $key): bool
+    {
+        return str_starts_with($key, 'backup.schedule.') === true
+            || str_starts_with($key, 'backup.offsite.') === true;
     }
 }

@@ -1,31 +1,26 @@
-# Handoff — 18 December 2026 (updated after consolidation)
+# Handoff — 26 December 2026, 10:00 (usage limit may stop the run; it resets at 15:00)
 
-The owner has installed the pilot (DreamHost, one organisation) and is reporting bugs and UX points from using it.
+## Where the work is
+- Working branch `feat/settings-delegation`, pushed at `e929d332` plus this handoff. No open pull request (#1244, #1253, #1266 are merged).
+- Both new features are built, checked, fixed and MERGED here (`e20820bd`). The alpha build count now carries on (D-300), and `version.php` says 1.6.0: the next build will be named `v1.6.0-alpha.4`.
+- Other local worktrees used today: `.claude-work/worktrees/gate0` (holds the working branch tip), `sec` (merged), `resume-25dec` (test runs).
 
-## Where things are
-- `alpha` is at `f9858d79`. It contains the **first update** (#1242): pilot bug fixes, time zone fix, new Settings area. Migrations 329-332 and 334 (333 was never used).
-- The owner has been sent its zip, `webms-intra-1.4.1-live-f9858d79.zip` (live channel, built locally). Not yet confirmed as installed by them.
-- **Second update, version 1.5.0**, is PR #1244 (draft into `alpha`, branch `feat/settings-delegation`): Settings access for roles and named people (#1240 step 2, migration 335) and the UX update (#1238, migration 336, D-245 to D-247). Both Opus-reviewed clean; not Codex-reviewed. This handoff is part of the same PR.
-- Every update zip given to an installation takes a new semantic version number (D-248).
-- **Linked files (D-253, D-254; gate is the `documents.link` capability, migration 338)** is built and committed locally on `feat/settings-delegation`, NOT pushed: link a OneDrive/Google Drive file in Documents. Migration 337, `tools/linked-files-selftest.php` (64 checks, stand-ins only). Not tried against the real Microsoft or Google; Google's Picker never run in a browser. Owner to confirm: admin-only gate (a capability is a follow-up), and a link outliving its adder's erasure.
+## Done since 23 December (each checked by a separate Opus agent, clean; no Codex review, as the owner chose)
+- Gate 0: real answers from the outside services saved and terms read (`.claude-work/notes-gate0-25dec.md`); three reader faults fixed.
+- Licence credit lines for imported public holidays (OpenHolidays ODbL, UK OGL). Judgements await the owner's confirmation on #1272.
+- `public-door` self-test repaired (#1276).
+- Upgrade over an older database failed on every engine (509's columns): fixed. All seven phases then passed on MySQL 8.0.36, 8.4.11, 9.7.4, MariaDB 11.4.13, 12.3.3.
+- Attendance list 500 on an unknown type; stale tests; #1275 (now wired into pr-security.yml).
+- #1269 remembered devices, #1268 calendar refresh race, #1264 photo location data (and uploaded photos could not be displayed at all), #1227 item 1.
 
-## One branch now (18 December 2026)
-Everything for the second update lives on `feat/settings-delegation` (PR #1244), in ONE conversation; the six helper sessions have been told their work is merged and archived. Landed from them: chat alerts (migrations 485-487), directory groups to roles, the sign-in group list (483), Google directory and nightly sync (460-463), settings suggestions and Advanced tabs (450), logos, Teams, emergency shutdown, linked files. Added on this branch since: the **Test sign-in** button on the Microsoft and Google guides (D-264, migration 488, `SsoSetupTest`), and **shared libraries stage 1** (D-259: `SharedLibraries`, migration 489, Admin, Integrations, Shared libraries; it only records which libraries, nothing is contacted; stages 2 and 3 on #1251 are not built). Migrations above 450: 450, 460-463, 481-483, 485-489. Decisions D-255 to D-264.
-**The two old side branches `claude/eager-brahmagupta-lbdwmk` and `claude/inspiring-fermi-jxyz47` are still on GitHub: the owner approved deleting them but this session's proxy refuses branch deletion, so the owner (or a session with that right) must delete them.** Nothing on them is missing here.
-**No database, browser or Codex run has happened on any of it: run `tools/run-all-selftests.sh` and the `e2e-migrations` workflow with a database before building the zip.**
+## Next, in order (26 December, 11:45)
+1. PR #1280 (into `alpha`) is open as a DRAFT. GitHub's checks are running on `20394e1b` or later; five faults they found are fixed. Run `gh pr checks 1280`, fix anything red.
+2. When every check is green: `gh pr ready 1280`, then `gh pr merge 1280 --squash --match-head-commit <sha>` (auto-merge may do it). Confirm the pre-release `v1.6.0-alpha.4` appears (`gh release list`). The owner approved opening and merging.
+3. After the merge: close #1269, #1268, #1264, #1275, #1276 with `status: done`; comment on #1227.
 
-## Next, in this order
-1. When every check on #1244 is green: `gh pr ready 1244`, squash-merge with `--match-head-commit`. Alpha PRs stay draft until green, because a bot auto-merges them. A failure to bind port 33306 or a Docker Hub 429 is infrastructure: re-run the job.
-2. Build the zip from the merged commit: `bash tools/package/build.sh <commit> live <empty-dir>`. The pilot must get a **live** channel zip (an alpha-channel one locks members out). Send it with upgrade steps: back up, upload over the install, open `/admin/upgrade`.
-3. Close #1238 and #1240 (close + label `status: done`).
-4. Deploy alignment, #1230.
-5. Open from this work: #1241 settings nothing reads, #1243 day boundaries still on UTC, #1245 invite page Sign out link, #1246 sign-in lookup can pick the wrong account (priority high).
-6. Older queue: #1195 coordinator event editing, #1194, #1224, #1226, #1227; local Semgrep/CodeQL checks.
+## Owner's instruction
+Proceed autonomously as far as possible before building and releasing 1.6.x. Keep this handoff current.
 
-## Worth knowing
-- Times stored before the first update read 7-8 hours out on the pilot. Accepted; no migration.
-- The zip's web folder is `public_html`, private folders beside it (D-244).
-- The first update went out as 1.4.1, the same number as the original install.
-
-## Waiting on the owner (nothing blocks)
-- Whether to delete the old draft release `pilot-alpha-b3cb83f2`.
+## Open, not blocking the release
+#1277 (install script over an unfinished install from `main`), #1278 (photo follow-ups), #1279 (merge-marker check misses docs), #1241 (needs owner), #1243, #1224, #1194, #1230, #1195 (after pilot).
+Unpushed work on this Mac: branch `feat/ux-update` (#1248, two commits plus uncommitted notes; its D-249 number clashes). Junk branches `mine`, `side`, `theirs`, `trunk`: deleting waits for the owner. No `release-candidate` branch exists.

@@ -78,6 +78,8 @@ use Portal\Core\ExternalAudience;
 use Portal\Core\FeedAdmin;
 use Portal\Core\FeedImporter;
 use Portal\Core\FeedResolver;
+use Portal\Core\HolidayCalendar;
+use Portal\Core\LiturgicalCalendar;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -308,6 +310,21 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 ?>
 <div class="container py-3" style="max-width:880px;">
     <h1 class="h4 mb-3 text-break"><i class="fa-solid fa-rss me-2 text-primary" aria-hidden="true"></i><?php echo $esc($pageTitle); ?></h1>
+
+    <?php if ($isNew === false && LiturgicalCalendar::isLiturgicalFeed($mysqli, $feedId) === true): ?>
+        <?php // ✝️ Changed on its own page; saving the ordinary form is refused (FeedAdmin::saveCalendar). ?>
+        <div class="alert alert-info small" data-liturgical-feed-notice="1">
+            This calendar is the organisation's Catholic liturgical calendar. Change it on the
+            <a href="<?php echo $esc(Site::url('admin/calendar/liturgical')); ?>">Catholic liturgical calendar page</a>, so this form cannot save it.
+        </div>
+    <?php endif; ?>
+    <?php if ($isNew === false && HolidayCalendar::isHolidayFeed($mysqli, $feedId) === true): ?>
+        <?php // 🎉 The organisation's public holidays are changed on their own page; saving this form is refused (FeedAdmin::saveCalendar). ?>
+        <div class="alert alert-info small" data-holiday-feed-notice="1">
+            This calendar is the organisation's public holidays. Its place, source and who can see it are changed on the
+            <a href="<?php echo $esc(Site::url('admin/calendar/holidays')); ?>">Public holidays page</a>, so this form cannot save it.
+        </div>
+    <?php endif; ?>
 
     <?php if ($refusal !== ''): ?>
         <div class="alert alert-danger" role="alert"><?php echo $esc($refusal); ?></div>

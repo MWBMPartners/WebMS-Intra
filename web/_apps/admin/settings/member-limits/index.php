@@ -81,6 +81,11 @@ $words = static function (int $value, bool $money, string $currency): string {
     return $money === true ? Currency::format($value, $currency) : (string) $value;
 };
 
+/** A figure as a sentence says it, where 0 means "off" (the stay-signed-in limit, whose least is 0). */
+$wordsFor = static function (array $limit, int $value, string $currency) use ($words): string {
+    return $limit['min'] === 0 && $value === 0 ? 'off' : $words($value, $limit['money'], $currency);
+};
+
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 $save = htmlspecialchars(Site::url('admin/settings/member-limits/save'), ENT_QUOTES, 'UTF-8');
@@ -99,7 +104,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     installation allows, but not a higher one<?php echo $mayChangeInstallationWide === true
         ? ': you can change what the installation allows in the second part of this page.'
         : '. Only whoever runs the whole installation can raise what it allows, and that may not be somebody in your organisation.'; ?>
-    None of them can be switched off: the least a count may be is 1, and the least gift limit is 1.00.
+    The swap limits and the gift limit cannot be switched off: the least a count may be is 1, and the least gift limit is 1.00.
+    Staying signed in is the one exception: it is off until the installation allows some days.
 </p>
 
 <div class="alert alert-info">
@@ -124,11 +130,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <input type="text" inputmode="<?php echo $limit['money'] === true ? 'decimal' : 'numeric'; ?>" class="form-control"
                    id="site-<?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>" name="value"
                    value="<?php echo htmlspecialchars($boxValue($own, $limit['money']), ENT_QUOTES, 'UTF-8'); ?>"
-                   placeholder="<?php echo htmlspecialchars('Following the installation: ' . $words($allowed, $limit['money'], $orgCurrency), ENT_QUOTES, 'UTF-8'); ?>">
+                   placeholder="<?php echo htmlspecialchars('Following the installation: ' . $wordsFor($limit, $allowed, $orgCurrency), ENT_QUOTES, 'UTF-8'); ?>">
             <div class="form-text">
                 <?php echo htmlspecialchars($limit['help'], ENT_QUOTES, 'UTF-8'); ?>
-                In force now: <strong data-in-force="<?php echo (int) $limit['inForce']; ?>"><?php echo htmlspecialchars($words($limit['inForce'], $limit['money'], $orgCurrency), ENT_QUOTES, 'UTF-8'); ?></strong>.
-                This installation allows at most <?php echo htmlspecialchars($words($allowed, $limit['money'], $orgCurrency), ENT_QUOTES, 'UTF-8'); ?>.
+                In force now: <strong data-in-force="<?php echo (int) $limit['inForce']; ?>"><?php echo htmlspecialchars($wordsFor($limit, $limit['inForce'], $orgCurrency), ENT_QUOTES, 'UTF-8'); ?></strong>.
+                This installation allows <?php echo $limit['min'] === 0 ? '' : 'at most '; ?><?php echo htmlspecialchars($wordsFor($limit, $allowed, $orgCurrency), ENT_QUOTES, 'UTF-8'); ?>.
                 Leave the box empty to follow the installation.
             </div>
             <button type="submit" class="btn btn-primary btn-sm mt-2"><i class="fa-solid fa-floppy-disk me-1"></i>Save for my organisation</button>

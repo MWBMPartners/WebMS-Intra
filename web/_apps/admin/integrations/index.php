@@ -1005,11 +1005,78 @@ $hubPages = [
             or there is no key. The portal waits about a second between its own calls to Nominatim, but
             two look-ups made at the same moment are not held apart. Usable answers are kept.
         </p>
+        <?php
+        // 🗝️ The Ordnance Survey key (D-290): said in words, from the same helper the Geocoding
+        //    page uses. Never the key, never part of it.
+        $osKeyWhose = \Portal\Core\OsKey::status(App::db(), Site::id())['whose'];
+        $osKeyWords = [
+            \Portal\Core\OsKey::WHOSE_OWN          => ['success', 'Ordnance Survey key: stored (this organisation\'s own)'],
+            \Portal\Core\OsKey::WHOSE_INSTALLATION => ['success', 'Ordnance Survey key: stored (the installation\'s)'],
+            \Portal\Core\OsKey::WHOSE_PROBLEM      => ['warning text-dark', 'Ordnance Survey key: stored but cannot be read'],
+            \Portal\Core\OsKey::WHOSE_NONE         => ['secondary', 'Ordnance Survey key: not set'],
+        ];
+        ?>
+        <p class="mb-3"><span class="badge bg-<?php echo $osKeyWords[$osKeyWhose][0]; ?>" data-os-key-card="<?php echo htmlspecialchars($osKeyWhose, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($osKeyWords[$osKeyWhose][1], ENT_QUOTES, 'UTF-8'); ?></span></p>
         <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/geocoding'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
             <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage Geocoding
         </a>
     </div>
 </div>
+
+<!-- ====================================================================== -->
+<!-- 6️⃣d UK government services — bank holidays, GOV.UK, Ordnance Survey (D-291) -->
+<!-- ====================================================================== -->
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="fa-solid fa-landmark me-2" aria-hidden="true"></i>UK government services</h5>
+        <?php
+        // 🇬🇧 How many of the built services THIS organisation has on, from the one class that decides.
+        $ukOn = 0;
+        foreach (\Portal\Core\UkGovServices::services() as $ukService) {
+            if (\Portal\Core\UkGovServices::whyNotAllowed(App::db(), Site::id(), $ukService) === null) {
+                $ukOn++;
+            }
+        }
+        ?>
+        <span class="badge bg-<?php echo $ukOn > 0 ? 'success' : 'secondary'; ?>" data-uk-services-on="<?php echo (int) $ukOn; ?>"><?php echo $ukOn > 0 ? (int) $ukOn . ' switched on' : 'All off'; ?></span>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small mb-3">
+            Bank holidays, GOV.UK pages and Ordnance Survey postcode look-ups. Every one is off until an
+            administrator of this organisation switches it on, and none is sent a member&rsquo;s details.
+            We are not part of the government.
+        </p>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/uk-services'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
+            <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage UK government services
+        </a>
+    </div>
+</div>
+
+<!-- ====================================================================== -->
+<!-- 6️⃣e The Adventist church organisation list (D-298)                      -->
+<!-- ====================================================================== -->
+<?php
+// ⛪ Shown to churches only, from the one class that decides.
+$clWhy = \Portal\Core\ChurchList::whyNotAllowed(App::db(), Site::id());
+if ($clWhy !== \Portal\Core\ChurchList::WHY_NOT_CHURCH):
+?>
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="fa-solid fa-church me-2" aria-hidden="true"></i>Adventist church organisation list</h5>
+        <span class="badge bg-<?php echo $clWhy === null ? 'success' : 'secondary'; ?>" data-church-list-on="<?php echo $clWhy === null ? '1' : '0'; ?>"><?php echo $clWhy === null ? 'Switched on' : 'Off'; ?></span>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small mb-3">
+            Show your members which union and conference your organisation belongs to, from the Seventh-day
+            Adventist Church&rsquo;s published list. It is off until you switch it on, and nothing about any
+            person is sent.
+        </p>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/church-list'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
+            <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage the church list
+        </a>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- ====================================================================== -->
 <!-- 7️⃣ Webhooks — Outbound Event Notifications (#324)                      -->

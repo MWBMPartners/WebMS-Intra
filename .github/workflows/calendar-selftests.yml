@@ -262,7 +262,7 @@ jobs:
             sleep 1
           done
           docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e 'SELECT VERSION(), @@collation_server'
-          for db in selftest_visibility selftest_resolver selftest_importer selftest_feedadmin selftest_notifier selftest_reservedwords selftest_calimport selftest_eventaddress selftest_eventdaterange selftest_eventsuggester selftest_signinlimits selftest_heldtexts; do
+          for db in selftest_visibility selftest_resolver selftest_importer selftest_feedadmin selftest_notifier selftest_holidays selftest_reservedwords selftest_calimport selftest_eventaddress selftest_eventdaterange selftest_eventsuggester selftest_signinlimits selftest_heldtexts selftest_hdisp selftest_hpub selftest_lit; do
             docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE ${db}"
             docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
@@ -392,6 +392,15 @@ jobs:
           SELFTEST_DB_NAME: selftest_notifier
         run: php -d memory_limit=512M tools/import-notifier-selftest.php
 
+      # 🎉 Public holidays (D-288, D-290): the readers, the postcode rules and
+      #    the importer's holiday path against a small web server the test
+      #    starts for itself. Answers are hand-made; nothing leaves the machine.
+      - name: Public holidays self-test
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_holidays
+        run: php -d memory_limit=512M tools/holiday-sources-selftest.php
+
       # 📥 The calendar FILE import when the database refuses one row (#790).
       #    It drives the real import page over HTTP with a file whose middle
       #    row a trigger on tblEvents refuses, and reads the database back:
@@ -510,3 +519,47 @@ jobs:
         env:
           SELFTEST_DB_NAME: selftest_heldtexts
         run: php -d memory_limit=512M tools/held-texts-selftest.php
+
+      # 🎌 D-288, package P4. How a public holiday shows on the calendar: the
+      #    real event page, RSVP handler, invitation page and year view driven
+      #    over real HTTP on a fresh database. A holiday shows a badge and where
+      #    the date came from and takes no answers (the box is hidden AND the
+      #    handlers refuse); ordinary copied-in events, hand-made events and a
+      #    hand-made "Christmas Day" are unchanged. Five planted faults, each
+      #    put into a scratch copy and proved red. It REFUSES, and never passes,
+      #    if the database has no holiday column. ⚠️ Like every step here, not
+      #    yet a live gate (#754).
+      - name: 'Public holidays on the calendar self-test (D-288, P4)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_hdisp
+          SELFTEST_WEB_PORT: '9421'
+        run: php tools/holiday-display-selftest.php
+
+      # 🎉 D-288, D-290, package P5. Public holidays driven over real HTTP: the
+      #    administrator page (who may press what, nothing pre-chosen, preview,
+      #    switch on, who sees the dates, an official source beating the general
+      #    list, change of place, bad answers that remove nothing, the
+      #    scheduled job, another organisation kept apart, the Ordnance Survey
+      #    key box never filled in, the key and postcode found nowhere else),
+      #    against tools/holiday-source-stub.php, a plain-http stand-in for the
+      #    lists reached through two test-only hooks. NOT driven, and said so in
+      #    the test: the real GOV.UK and OpenHolidays answers, the certificate
+      #    check, the 20-second slow answer. Six planted faults, proved red.
+      #    ⚠️ Like every step here, not yet a live gate (#754).
+      - name: 'Public holidays over HTTP self-test (D-288, P5)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_hpub
+          SELFTEST_WEB_PORT: '9441'
+        run: php tools/public-holidays-selftest.php
+
+      # ✝️ D-299: the Catholic calendar's page, the import job and the event
+      #    page over HTTP against a stand-in. ⚠️ Not yet a live gate (#754).
+      - name: 'Catholic liturgical calendar self-test (D-299)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_lit
+          SELFTEST_WEB_PORT: '9454'
+        run: php tools/liturgical-calendar-selftest.php
+

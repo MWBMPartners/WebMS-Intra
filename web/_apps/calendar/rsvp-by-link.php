@@ -294,6 +294,22 @@ if ((int) \Portal\Core\I18n::momentTimestamp((string) $invite['expiresAt']) < ti
 //    ⚠️ Cannot do: Site::url() gives only the path. It relies on the page
 //       having opened as the right organisation, which is exactly what the
 //       condition above checks.
+// 🎌 An invitation to a public holiday copied in from an official list answers nothing
+//    (D-288). After the visibility rule and the expiry check, so this tells nobody
+//    anything the invitation did not already let them see. Nothing is recorded.
+$noAnswerDay = \Portal\Core\HolidayEventFacts::forEvent($mysqli, (int) $invite['eventID'], (int) $invite['siteID']);
+if ($noAnswerDay !== null) {
+    http_response_code($_SERVER['REQUEST_METHOD'] === 'POST' ? 409 : 200);
+    $pageTitle = $noAnswerDay['badge'];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    echo '<div class="container py-5 text-center" style="max-width:560px;" data-holiday-invite>';
+    echo '<h1 class="h4">' . htmlspecialchars((string) $invite['eventName'], ENT_QUOTES, 'UTF-8') . '</h1>';
+    echo '<p class="text-muted">' . htmlspecialchars($noAnswerDay['noAnswers'], ENT_QUOTES, 'UTF-8') . '</p>';
+    echo '</div>';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    exit();
+}
+
 $showEventLink   = (int) $invite['siteID'] === $openedAsSiteId;
 $eventDetailsUrl = Site::url('calendar/event?slug=' . rawurlencode((string) $invite['eventSlug']));
 

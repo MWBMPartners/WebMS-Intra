@@ -952,10 +952,12 @@ final class SmallGroups
                 return null;
             }
 
-            // 🔄 Upsert the count row matched by (sessionID, groupLabel) —
+            // 🔄 Upsert the count row matched by (sessionID, groupLabel) among PLAIN
+            // lines only (no class, no who: D-295), so a group called "Primary" can
+            // never overwrite a Sabbath School class line of the same name —
             // NOT "own the session" — several groups may share one session.
             $countCheck = $db->prepare(
-                'SELECT countID FROM tblAttendanceCounts WHERE sessionID = ? AND groupLabel = ? LIMIT 1'
+                'SELECT countID FROM tblAttendanceCounts WHERE sessionID = ? AND groupLabel = ? AND classTypeID IS NULL AND who IS NULL LIMIT 1'
             );
             if ($countCheck === false) {
                 return null;

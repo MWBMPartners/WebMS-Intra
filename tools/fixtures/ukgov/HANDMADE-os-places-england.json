@@ -1,0 +1,36 @@
+{
+ "header": {
+  "uri": "https://api.os.uk/search/places/v1/postcode",
+  "query": "postcode=SW1A 2AA",
+  "dataset": "DPA",
+  "totalresults": 2,
+  "format": "JSON",
+  "maxresults": 100
+ },
+ "results": [
+  {
+   "DPA": {
+    "UPRN": "100023336956",
+    "ADDRESS": "10, DOWNING STREET, LONDON, SW1A 2AA",
+    "BUILDING_NUMBER": "10",
+    "THOROUGHFARE_NAME": "DOWNING STREET",
+    "POST_TOWN": "LONDON",
+    "POSTCODE": "SW1A 2AA",
+    "COUNTRY_CODE": "E",
+    "COUNTRY_CODE_DESCRIPTION": "This record is within England"
+   }
+  },
+  {
+   "DPA": {
+    "UPRN": "100023336956",
+    "ADDRESS": "11, DOWNING STREET, LONDON, SW1A 2AA",
+    "BUILDING_NUMBER": "10",
+    "THOROUGHFARE_NAME": "DOWNING STREET",
+    "POST_TOWN": "LONDON",
+    "POSTCODE": "SW1A 2AA",
+    "COUNTRY_CODE": "E",
+    "COUNTRY_CODE_DESCRIPTION": "This record is within England"
+   }
+  }
+ ]
+}

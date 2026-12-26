@@ -1,0 +1,29 @@
+{
+ "analytics_identifier": null,
+ "base_path": "/tax-disc",
+ "content_id": null,
+ "description": null,
+ "details": {},
+ "document_type": "redirect",
+ "first_published_at": "2014-11-19T17:13:23+00:00",
+ "links": {},
+ "locale": "en",
+ "phase": "live",
+ "public_updated_at": "2017-03-23T14:32:47+00:00",
+ "publishing_app": "publisher",
+ "publishing_request_id": null,
+ "publishing_scheduled_at": null,
+ "redirects": [
+  {
+   "destination": "/vehicle-tax",
+   "path": "/tax-disc",
+   "type": "exact"
+  }
+ ],
+ "rendering_app": null,
+ "scheduled_publishing_delay_seconds": null,
+ "schema_name": "redirect",
+ "title": null,
+ "updated_at": "2026-09-09T15:00:46+01:00",
+ "withdrawn_notice": {}
+}

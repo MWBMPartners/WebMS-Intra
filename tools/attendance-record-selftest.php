@@ -420,5 +420,210 @@ foreach (['sessionDate', 'sessionTime', 'notes', 'serviceTypeID', 'action', 'eve
 $r = $post(array_merge($fresh, ['groups' => [['nested']]]));
 check('D groups[0][] answers 400', $r['status'], 400);
 
+// ── E. "Other" must say what it was, and the listing shows it as the Event ──
+echo "E. The 'Other' type: Notes required, shown as the Event in the listing\n";
+$otherRow = $db->query("SELECT serviceTypeID FROM tblAttendanceServiceTypes WHERE siteID = {$siteId} AND typeSlug = 'other'")->fetch_assoc();
+$madeOther = false;
+if ($otherRow === null) {
+    $db->query("INSERT INTO tblAttendanceServiceTypes (siteID, typeName, typeSlug) VALUES ({$siteId}, 'Other', 'other')");
+    $otherId   = (int) $db->insert_id;
+    $madeOther = true;
+} else {
+    $otherId = (int) $otherRow['serviceTypeID'];
+}
+// A sub-type of the ordinary type, to prove sub-types are not affected.
+$db->query("INSERT INTO tblAttendanceServiceTypes (siteID, parentID, typeName, typeSlug) VALUES ({$siteId}, {$typeId}, 'Class {$tag}', 'class-{$tag}')");
+$subId = (int) $db->insert_id;
+// An administrator, for the API (a session write needs one).
+$admin = $makePerson('adm');
+$db->query("UPDATE tblUsers SET isAdmin = 1 WHERE userID = {$admin['id']}");
+$people[] = $admin;
+$db->query("INSERT INTO tblEvents (siteID, eventSlug, eventName, description, startDateTime, endDateTime, timezone, status, isPublic, isDeleted) "
+    . "VALUES ({$siteId}, 'ev-{$tag}', 'Linked Event {$tag}', 'x', '2027-02-01 10:00:00', '2027-02-01 11:00:00', 'UTC', 'published', 1, 0)");
+$eventId = (int) $db->insert_id;
+register_shutdown_function(static function () use ($db, $otherId, $madeOther, $subId, $eventId, $admin): void {
+    $db->query("DELETE c FROM tblAttendanceCounts c JOIN tblAttendanceSessions s ON s.sessionID = c.sessionID WHERE s.serviceTypeID IN ({$otherId}, {$subId}) AND s.notes LIKE '%atx%'");
+    $db->query("DELETE FROM tblAttendanceSessions WHERE eventID = {$eventId}");
+    $db->query("DELETE FROM tblAttendanceSessions WHERE serviceTypeID IN ({$otherId}, {$subId}) AND (notes LIKE '%atx%' OR notes IS NULL OR notes = '')");
+    $db->query("DELETE FROM tblAttendanceServiceTypes WHERE serviceTypeID = {$subId}");
+    if ($madeOther === true) {
+        $db->query("DELETE FROM tblAttendanceServiceTypes WHERE serviceTypeID = {$otherId}");
+    }
+    $db->query("DELETE FROM tblEvents WHERE eventID = {$eventId}");
+    @unlink($admin['jar']);
+    $db->query("DELETE FROM tblActivityLogs WHERE userID = {$admin['id']}");
+    $db->query("DELETE FROM tblLocalAccounts WHERE userID = {$admin['id']}");
+    $db->query("DELETE FROM tblUserSites WHERE userID = {$admin['id']}");
+    $db->query("DELETE FROM tblUsers WHERE userID = {$admin['id']}");
+});
+$otherCount = static function () use ($db, $otherId): int {
+    return (int) $db->query("SELECT COUNT(*) FROM tblAttendanceSessions WHERE serviceTypeID = {$otherId}")->fetch_row()[0];
+};
+$otherBase = [
+    'action' => 'create', 'serviceTypeID' => (string) $otherId, 'sessionDate' => '2027-01-03', 'sessionTime' => '',
+    'notes' => '', 'groups' => ['Total'], 'counts' => ['12'],
+];
+$listing = static function () use ($http, $otherId): string {
+    return $http('GET', '/attendance?type=' . $otherId)['body'];
+};
+/** JSON write through the API as the signed-in administrator. */
+$api = static function (string $action, array $body, string $query = '') use (&$state, $port, $http, $tokenOn): array {
+    $t = $tokenOn($http('GET', '/')['body']);
+    $h = curl_init('http://127.0.0.1:' . $port . '/api/attendance/' . $action . $query);
+    curl_setopt_array($h, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*', CURLOPT_POST => true,
+        CURLOPT_COOKIEJAR => $state['jar'], CURLOPT_COOKIEFILE => $state['jar'],
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-CSRF-TOKEN: ' . $t],
+        CURLOPT_POSTFIELDS => json_encode($body),
+    ]);
+    $raw = (string) curl_exec($h);
+    $out = ['status' => (int) curl_getinfo($h, CURLINFO_HTTP_CODE), 'json' => json_decode($raw, true)];
+    return $out;
+};
+
+/** The page and API checks, reusable so a planted fault can be shown red. */
+$phase1 = static function (string $label) use ($post, $form, $otherBase, $otherCount, $listing, $signInAs, $first, $http, $db, $otherId, $eventId, $typeId, $subId, $tag, $sessions): array {
+    $r = [];
+    $signInAs($first);
+    $before = $otherCount();
+    $post($otherBase);
+    $r[$label . ' Other with empty Notes is refused on the page'] = $otherCount() === $before;
+    $r[$label . ' ...and says why, in the page'] = str_contains($form(), 'Please say what this was in the Notes box.');
+    $post(array_merge($otherBase, ['notes' => " \t "]));
+    $r[$label . ' spaces alone count as empty'] = $otherCount() === $before;
+    $form();
+    $post(array_merge($otherBase, ['notes' => 'Small Groups Worship atx']));
+    $r[$label . ' Other with Notes is saved'] = $otherCount() === $before + 1;
+    $page = $listing();
+    $r[$label . ' the listing shows the Notes as the Event'] = str_contains($page, 'Small Groups Worship atx');
+    return $r;
+};
+
+$results = $phase1('E1');
+foreach ($results as $name => $ok) {
+    check($name, $ok, true);
+}
+
+// A linked event wins over the notes.
+$signInAs($first);
+$post(array_merge($otherBase, ['sessionDate' => '2027-01-04', 'notes' => 'Hidden behind event atx', 'eventID' => (string) $eventId]));
+$page = $listing();
+check('E2 a linked event shows its own name', str_contains($page, 'Linked Event ' . $tag), true);
+check('E2 ...and the notes are not shown in its place', str_contains($page, 'Hidden behind event atx'), false);
+
+// Other types are unaffected.
+$before = $sessions();
+$post(array_merge($base, ['sessionDate' => '2027-01-05', 'notes' => '']));
+check('E3 an ordinary type with empty Notes is still saved', $sessions(), $before + 1);
+$subCount = static function () use ($db, $subId): int {
+    return (int) $db->query("SELECT COUNT(*) FROM tblAttendanceSessions WHERE serviceTypeID = {$subId}")->fetch_row()[0];
+};
+$before = $subCount();
+$post(array_merge($base, ['serviceTypeID' => (string) $subId, 'sessionDate' => '2027-01-06', 'notes' => '']));
+check('E3 a sub-type with empty Notes is still saved', $subCount(), $before + 1);
+$page = $http('GET', '/attendance')['body'];
+check('E3 an ordinary type shows a dash, never notes', str_contains($page, '>—</small>'), true);
+
+// The form marks Other as needing notes, and nothing else.
+$page = $form();
+check('E4 the form marks the Other option as needing Notes', preg_match('/<option value="' . $otherId . '"[^>]*data-needs-note="1"/', $page), 1);
+check('E4 the form does not mark an ordinary option', preg_match('/<option value="' . $typeId . '"[^>]*data-needs-note/', $page), 0);
+check('E4 the form can say "(required)" through its script', str_contains($page, "'(required)'") && str_contains($page, 'id="notesHint"'), true);
+
+// Editing an Other session: the Notes cannot be emptied (an administrator sees the edit form).
+$signInAs($admin);
+$sid = (int) $db->query("SELECT sessionID FROM tblAttendanceSessions WHERE serviceTypeID = {$otherId} AND notes = 'Small Groups Worship atx' LIMIT 1")->fetch_row()[0];
+$post(['action' => 'update', 'sessionID' => (string) $sid] + array_merge($otherBase, ['notes' => '']));
+$kept = (string) $db->query("SELECT notes FROM tblAttendanceSessions WHERE sessionID = {$sid}")->fetch_row()[0];
+check('E5 an edit that empties the Notes of an Other session is refused', $kept, 'Small Groups Worship atx');
+
+// The API.
+$ids0 = $otherCount();
+$res = $api('create', ['serviceTypeID' => $otherId, 'sessionDate' => '2027-01-07']);
+check('E6 API create: Other without notes is 422', [$res['status'], $res['json']['message'] ?? ''], [422, 'Please say what this was in the Notes box.']);
+check('E6 API create: the refusal carries the next form token', is_string($res['json']['meta']['csrfToken'] ?? null), true);
+$res = $api('create', ['serviceTypeID' => $otherId, 'sessionDate' => '2027-01-07', 'notes' => '   ']);
+check('E6 API create: blank notes are 422', $res['status'], 422);
+check('E6 API create: nothing stored', $otherCount(), $ids0);
+$res = $api('create', ['serviceTypeID' => $otherId, 'sessionDate' => '2027-01-07', 'notes' => 'Api made atx']);
+check('E6 API create: with notes is 201', $res['status'], 201);
+$apiSid = (int) ($res['json']['data']['sessionID'] ?? 0);
+$res = $api('create', ['serviceTypeID' => $typeId, 'sessionDate' => '2027-01-08']);
+check('E6 API create: an ordinary type needs no notes', $res['status'], 201);
+$res = $api('update', ['notes' => ''], '?id=' . $apiSid);
+check('E7 API update: clearing the notes of an Other session is 422', $res['status'], 422);
+$res = $api('update', ['sessionTime' => '10:30'], '?id=' . $apiSid);
+check('E7 API update: changing only the time is allowed', $res['status'], 200);
+$res = $api('update', ['serviceTypeID' => $otherId, 'notes' => 'Moved atx'], '?id=' . $apiSid);
+check('E7 API update: with notes is allowed', $res['status'], 200);
+// An older ordinary session moved to Other with no notes is refused.
+$res = $api('create', ['serviceTypeID' => $typeId, 'sessionDate' => '2027-01-09']);
+$ordSid = (int) ($res['json']['data']['sessionID'] ?? 0);
+$res = $api('update', ['serviceTypeID' => $otherId], '?id=' . $ordSid);
+check('E7 API update: changing an ordinary session to Other without notes is 422', $res['status'], 422);
+// An old Other session with empty Notes still shows a dash and can have counts corrected.
+$db->query("INSERT INTO tblAttendanceSessions (siteID, serviceTypeID, sessionDate, createdByID) VALUES ({$siteId}, {$otherId}, '2027-01-10', {$first['id']})");
+$oldId = (int) $db->insert_id;
+$res = $api('update', ['counts' => [['groupLabel' => 'Total', 'headcount' => 5]]], '?id=' . $oldId);
+check('E8 an old Other session with empty Notes can still have its counts corrected', $res['status'], 200);
+$signInAs($first);
+check('E8 ...and shows a dash in the listing', str_contains($listing(), '>—</small>'), true);
+
+// Hostile and long notes.
+$post(array_merge($otherBase, ['sessionDate' => '2027-01-11', 'notes' => '<script>alert(1)</script> atx']));
+$long = str_repeat('Long note ', 20) . 'atx';
+$post(array_merge($otherBase, ['sessionDate' => '2027-01-12', 'notes' => $long]));
+$page = $listing();
+check('E9 markup in the Notes is escaped in the listing', [str_contains($page, '&lt;script&gt;alert(1)'), str_contains($page, '<script>alert(1)')], [true, false]);
+check('E9 a long note is cut with an ellipsis, the whole text in the title', [str_contains($page, 'Long note Long note…'), str_contains($page, 'title="' . trim($long) . '"')], [true, true]);
+
+// The anonymous export never carries Notes: read its source.
+$anon = (string) file_get_contents($repo . $sep . 'web' . $sep . '_apps' . $sep . 'attendance' . $sep . 'export-anonymous.php');
+check('E10 the anonymous export does not select notes', preg_match('/\bnotes\b/i', (string) preg_replace('~/\*.*?\*/|//[^\n]*|\*[^\n]*~s', '', $anon)), 0);
+
+// ── Planted faults: each must turn the relevant checks red, then be put back ──
+echo "F. Planted faults\n";
+$webApps = $child . $sep . 'web' . $sep . '_apps' . $sep . 'attendance';
+$plant = static function (string $file, string $from, string $to) use ($webApps, $sep): array {
+    $path = $webApps . $sep . $file;
+    $orig = (string) file_get_contents($path);
+    if (substr_count($orig, $from) !== 1) {
+        refuse("plant text not found exactly once in {$file}");
+    }
+    file_put_contents($path, str_replace($from, $to, $orig));
+    return [$path, $orig];
+};
+// 1. The server check removed from the save handler.
+[$path, $orig] = $plant('record' . $sep . 'save.php', 'AttendanceRules::noteIsMissing($notes) === true', 'false');
+$signInAs($first);
+$b = $otherCount();
+$post(array_merge($otherBase, ['sessionDate' => '2027-02-02', 'notes' => '']));
+check('F1 with the server check removed, an empty-Notes Other session IS stored (the test can fail)', $otherCount(), $b + 1);
+file_put_contents($path, $orig);
+check('F1 restored byte-identically', md5((string) file_get_contents($path)), md5($orig));
+$db->query("DELETE FROM tblAttendanceSessions WHERE serviceTypeID = {$otherId} AND sessionDate = '2027-02-02'");
+$b = $otherCount();
+$post(array_merge($otherBase, ['sessionDate' => '2027-02-02', 'notes' => '']));
+check('F1 after restoring it is refused again', $otherCount(), $b);
+// 2. The listing fallback removed.
+[$path, $orig] = $plant('index.php', 'AttendanceRules::typeNeedsNote((string) $sess[\'typeSlug\'])', 'false');
+check('F2 with the listing fallback removed the Notes no longer show', str_contains($listing(), 'Small Groups Worship atx'), false);
+file_put_contents($path, $orig);
+check('F2 restored: they show again', str_contains($listing(), 'Small Groups Worship atx'), true);
+// 3. The escape dropped.
+[$path, $orig] = $plant('index.php', 'htmlspecialchars($evShown[\'text\'], ENT_QUOTES, \'UTF-8\')', '$evShown[\'text\']');
+check('F3 with the escape dropped the markup reaches the page', str_contains($listing(), '<script>alert(1)'), true);
+file_put_contents($path, $orig);
+check('F3 restored: it is escaped again', str_contains($listing(), '<script>alert(1)'), false);
+// 4. The API check removed.
+[$path, $orig] = $plant('api' . $sep . 'create.php', 'AttendanceRules::noteIsMissing($notes) === true', 'false');
+$signInAs($admin);
+$res = $api('create', ['serviceTypeID' => $otherId, 'sessionDate' => '2027-02-03']);
+check('F4 with the API check removed an empty-Notes Other session is created', $res['status'], 201);
+file_put_contents($path, $orig);
+$db->query("DELETE FROM tblAttendanceSessions WHERE serviceTypeID = {$otherId} AND sessionDate = '2027-02-03'");
+$res = $api('create', ['serviceTypeID' => $otherId, 'sessionDate' => '2027-02-03']);
+check('F4 restored: 422 again', $res['status'], 422);
+
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed === 0 ? 0 : 1);

@@ -3846,7 +3846,8 @@ $zedRowM = static fn (): ?array => one('SELECT * FROM `tblUsers` WHERE `userID` 
 $flashOn = static function (string $html): string {
     $doc = \Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR);
     $out = [];
-    foreach ($doc->querySelectorAll('div.alert-dismissible') as $box) {
+    // Both shapes: the dismissible box, and the flash box marked data-portal-flash.
+    foreach ($doc->querySelectorAll('div.alert-dismissible, div.alert[data-portal-flash]') as $box) {
         $out[] = trim((string) preg_replace('/\s+/', ' ', (string) $box->textContent));
     }
 

@@ -1031,6 +1031,9 @@ class Auth
      */
     private const SIGNED_OUT_NOTICE_KEY = 'signed_out_because';
 
+    /** The reason word for a replayed remembered-browser cookie (see noteSignedOutBecauseCookieReplayed()). */
+    private const SIGNED_OUT_REPLAYED = 'replayed';
+
     /** The sign-in was no longer current: a password reset, change or set, or a database restore. */
     public const SIGNED_OUT_NOT_CURRENT = 'not_current';
 
@@ -1051,11 +1054,26 @@ class Auth
     {
         $why = $_SESSION[self::SIGNED_OUT_NOTICE_KEY] ?? null;
         unset($_SESSION[self::SIGNED_OUT_NOTICE_KEY]);
+        if ($why === self::SIGNED_OUT_REPLAYED) {
+            return I18n::t('auth.signed_out_replayed');
+        }
         if ($why !== self::SIGNED_OUT_NOT_CURRENT) {
             return '';
         }
 
         return I18n::t('auth.signed_out_not_current');
+    }
+
+    /**
+     * 🚨 A remembered browser's cookie was presented a second time after the first holder had already used the
+     * new one (D-286): everything of that member was ended. The sign-in page says so, once. Called only by
+     * RememberedSignIn. It is kept under the SAME key as the notice above, not in `flash_msg`, because the
+     * sign-in page never prints `flash_msg` (#900's concern: a message left for somebody else), so the first
+     * version of this said nothing to the person it was for (found by tools/stay-signed-in-selftest.php, E09).
+     */
+    public static function noteSignedOutBecauseCookieReplayed(): void
+    {
+        $_SESSION[self::SIGNED_OUT_NOTICE_KEY] = self::SIGNED_OUT_REPLAYED;
     }
 
     /** signInVerdict(): the session's sign-in is current; it is left alone. */
@@ -1251,9 +1269,14 @@ class Auth
      * Microsoft, Google and passkey sign-ins stay, and so do the browsers they
      * signed in with.
      *
+     * REMEMBERED DEVICES (two-factor trust, #1269) are cancelled here too, so
+     * that EVERY path that ends a person's sessions also makes the next sign-in
+     * ask for the code. It used to be left to each caller, and an
+     * administrator setting a password, "sign everybody out" and a restore
+     * forgot: somebody holding the old cookie and the new password, or the old
+     * password after a restore, skipped the code.
+     *
      * WHAT IT DOES NOT DO
-     *   - It does not touch remembered devices (two-factor trust). The reset
-     *     and change pages already revoke those, and still do.
      *   - It acts on each other browser's NEXT request. A page already open
      *     stays on screen until it is reloaded or used.
      *   - It does not open a transaction; see above.
@@ -1284,6 +1307,10 @@ class Auth
         //    would match again and stay signed in. A random step (1 to
         //    2,147,483,647, into a BIGINT) makes landing on the same number
         //    again a chance of about one in two thousand million.
+        // Before the number: it must happen even on a database with no
+        // `signInVersion` column, where the rest of this method gives up.
+        self::cancelTrustedDevices($db, $userId);
+
         $step = random_int(1, 2147483647);
         try {
             $stmt = $db->prepare('UPDATE `tblUsers` SET `signInVersion` = `signInVersion` + ? WHERE `userID` = ?');
@@ -1349,7 +1376,10 @@ class Auth
      * +1? A number must never come back (see endOtherSessionsOf()).
      *
      * COST, said plainly: after ANY whole restore, this installation's own
-     * snapshot included, everybody signs in again. That is the safe direction.
+     * snapshot included, everybody signs in again, and anybody with two-step
+     * sign-in is asked for the code again (remembered devices are cancelled,
+     * #1269: the snapshot may hold devices that have since been cancelled).
+     * That is the safe direction.
      *
      * No column yet (error 1054, migration 270 not run): an error is recorded
      * and false answered, so the caller can WARN; any other error is thrown, so
@@ -1363,6 +1393,8 @@ class Auth
      */
     public static function endEverySessionAfterRestore(\mysqli $db): bool
     {
+        self::cancelTrustedDevices($db, null);
+
         $step = random_int(1, 2147483647);
         try {
             $stmt = $db->prepare('UPDATE `tblUsers` SET `signInVersion` = `signInVersion` + ?');
@@ -1400,8 +1432,10 @@ class Auth
      * second copy, because "every session ends" must be ONE rule (a number no
      * account holds, so each browser is ended on its next request). That also
      * ends the PRESSING administrator's own sign-in, which the pages say.
-     * Callers outside a restore have no transaction around it: it is one
-     * statement, so it is all-or-nothing by itself.
+     * Callers outside a restore have no transaction around it. It is two
+     * statements: remembered devices are cancelled first, then the number
+     * moves, so a failure between them leaves the safe half done (devices
+     * asked for a code again, nobody left trusted).
      *
      * @return bool True when every session will be ended; false when the
      *              database has no column to record it in (migration 270).
@@ -1588,6 +1622,45 @@ class Auth
         return 0;
     }
 
+    /**
+     * 🔑 D-289: should a Microsoft or Google sign-in that a SIGNED-IN member opens directly be turned away
+     * before it starts? Yes when they have not signed in within five minutes AND no sign-in of that provider
+     * is linked to their account: such a round trip could only try to LINK a new one, which the callback
+     * refuses without a recent sign-in anyway, so nothing is gained by sending them to the provider first.
+     * An account that already has that provider linked is let through, because that sign-in is how it
+     * proves itself ("Add a password" sends the member exactly there). The callback is the real gate and
+     * does not rely on this.
+     *
+     * @param string $provider 'ms365' or 'google' (the tblLinkedAccounts value).
+     */
+    private static function linkingNeedsSignInFirst(string $provider): bool
+    {
+        $who = self::linkingFor();
+        if ($who === 0 || SelfServicePassword::recentlyProvedThemselves($who) === true) {
+            return false;
+        }
+        // An administrator's "Test sign-in" (SsoSetupTest) comes here signed in, and its callback stops
+        // before anything is linked, so it must not be turned away.
+        if (isset($_SESSION[SsoSetupTest::SESSION_KEY]) === true) {
+            return false;
+        }
+        global $mysqli;
+        if ($mysqli instanceof \mysqli === false) {
+            return true;
+        }
+        try {
+            $stmt = $mysqli->prepare('SELECT 1 FROM `tblLinkedAccounts` WHERE `userID` = ? AND `provider` = ? LIMIT 1');
+            $stmt->bind_param('is', $who, $provider);
+            $stmt->execute();
+            $has = $stmt->get_result()->fetch_assoc() !== null;
+            $stmt->close();
+        } catch (\Throwable) {
+            return true; // cannot tell: the safe answer is to ask them to sign in again
+        }
+
+        return $has === false;
+    }
+
     /** The activity type written when a linking attempt is refused (D-208, #1073). */
     private const LINK_REFUSED_EVENT = 'AccountLinkRefused';
 
@@ -1610,6 +1683,49 @@ class Auth
                 . ', so nothing was linked or made and the sign-in was not changed',
             $linkingFor
         );
+    }
+
+    /**
+     * 🔢 The account's sign-in number now, or null when it cannot be read (D-286). A thin public
+     * wrapper so `RememberedSignIn` and the account pages never reach the private reader.
+     */
+    public static function signInVersionOf(\mysqli $db, int $userId): ?int
+    {
+        return self::accountVersion($db, $userId);
+    }
+
+    /**
+     * 🔐 Take the wish to stay signed in out of the session, once (a Microsoft or Google sign-in).
+     * Anything but a real `true` is false.
+     */
+    private static function takeStayWish(): bool
+    {
+        $wish = ($_SESSION['oauth_stay'] ?? false) === true;
+        unset($_SESSION['oauth_stay']);
+
+        return $wish;
+    }
+
+    /**
+     * 🔐 The ONE call every sign-in makes once it is COMPLETE (after any two-factor code): when
+     * the person ticked "Stay signed in", remember this browser (D-286). It spends the carried
+     * wish whether or not it is used, so none lingers. It never throws and never undoes the
+     * sign-in; a sentence from `RememberedSignIn::issue()` is shown as the next page's notice.
+     *
+     * @param bool $wish          Did they tick it, on a sign-in that may offer it (never while linking)?
+     * @param bool $twoStepPassed True when a code passed, or a trusted device excused it.
+     */
+    public static function staySignedInIfAsked(\mysqli $db, int $userId, string $via, bool $wish, bool $twoStepPassed): void
+    {
+        unset($_SESSION['stay_after_code'], $_SESSION['stay_via']);
+        if ($wish !== true || $userId <= 0) {
+            return;
+        }
+        $sentence = RememberedSignIn::issue($db, $userId, $via, $twoStepPassed);
+        if ($sentence !== '') {
+            $_SESSION['flash_msg']  = $sentence;
+            $_SESSION['flash_type'] = 'warning';
+        }
     }
 
     /**
@@ -1736,6 +1852,21 @@ class Auth
                 $_SESSION[self::SIGN_IN_VERSION_KEY] = $version;
             }
         }
+
+        // 🔖 A fresh sign-in is never a "restored" one (D-286): the markers of a remembered
+        //    browser are removed here, and only `RememberedSignIn::startSessionFrom()` sets
+        //    them again (after this call). The same person re-proving who they are therefore
+        //    stops counting as restored.
+        unset(
+            $_SESSION[RememberedSignIn::SESSION_RESTORED],
+            $_SESSION[RememberedSignIn::SESSION_ROW],
+            $_SESSION[RememberedSignIn::SESSION_TOUCHED],
+            $_SESSION[RememberedSignIn::SESSION_CONFIRM]
+        );
+        // 🧑‍🤝‍🧑 If this browser holds a "stay signed in" cookie that belongs to a DIFFERENT
+        //    account, delete that row now: otherwise, when this person's browser is closed,
+        //    the first person would come back. The same person keeps theirs. Never throws.
+        RememberedSignIn::forgetThisBrowser(App::db(), $userId);
 
         // 🔄 A new identifier; `true` deletes the old one's stored data.
         session_regenerate_id(true);
@@ -2533,10 +2664,21 @@ class Auth
         $redirectUri = $SETTINGS['auth']['ms365']['enduser']['redirectURI'];
         $tenantId    = $SETTINGS['auth']['ms365']['tenantID'];
 
+        self::ensureSession();
+        // 🔑 D-289: a signed-in member opening this address directly, with no recent sign-in and nothing of
+        //    this provider linked yet, can only be trying to link a new sign-in: turned away here, as the
+        //    callback would anyway.
+        if (self::linkingNeedsSignInFirst('ms365') === true) {
+            self::recordLinkingRefused('Microsoft', self::linkingFor(), 'without a recent sign-in');
+            self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Microsoft', 403);
+        }
+
         // 🔐 Generate state parameter for CSRF protection of the OAuth flow
         $state = bin2hex(random_bytes(16));
-        self::ensureSession();
         $_SESSION['oauth_state'] = $state;
+        // 🔐 The wish to stay signed in (D-286), written true OR false EVERY time so an old "true"
+        //    can never linger. True only when the tick was drawn here and sent as `?stay=1`.
+        $_SESSION['oauth_stay'] = (($_GET['stay'] ?? '') === '1' && RememberedSignIn::offeredHere() === true);
 
         $authUrl  = 'https://login.microsoftonline.com/' . $tenantId . '/oauth2/v2.0/authorize?';
         $authUrl .= http_build_query([
@@ -2609,6 +2751,10 @@ class Auth
 
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
+        // 🔐 The wish to stay signed in (D-286) is taken out HERE, before beginSessionFor() can empty
+        //    the session, and spent once. It is deliberately NOT on the list of entries kept for a
+        //    different person: somebody who ticked and gave up must not hand their tick to the next.
+        $stay = self::takeStayWish();
 
         // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
         //    here, after the state is proven. A test stops after the token is checked and
@@ -2728,6 +2874,19 @@ class Auth
                 if ($linkingFor !== 0 && $userId !== $linkingFor) {
                     self::recordLinkingRefused('Microsoft', $linkingFor, 'carries the e-mail address of a different account');
                     self::oauthError(SsoSignInProblem::EMAIL_ELSEWHERE, 'Microsoft', 403);
+                }
+
+                // 🔑 D-289: LINKING a new sign-in to the account is a sensitive change, so it asks for a
+                //    sign-in within the last five minutes — from EVERYBODY, not only a kept sign-in.
+                //    Reached only when this identity is NOT yet linked to the member (an identity already
+                //    linked to them is how they prove themselves, and passes: `$userId` would then have
+                //    come from `findUserByLink()` above and this branch is skipped). The proof was
+                //    recorded by whichever real sign-in the person last did, never by this callback
+                //    first, so a borrowed or kept session cannot attach a new way in. Refused BEFORE
+                //    the update and the link below.
+                if ($linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves($linkingFor) === false) {
+                    self::recordLinkingRefused('Microsoft', $linkingFor, 'without a recent sign-in');
+                    self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Microsoft', 403);
                 }
 
                 // ♻️ Update existing user's name and avatar
@@ -2862,6 +3021,11 @@ class Auth
             //    page that sent them. The ORDER above is untouched and must stay
             //    as it is — the sign-in is taken away first.
             $_SESSION['login_redirect'] = self::safeRedirectUrl($_GET['redirect'] ?? self::comeBackAfterSignIn());
+            // 🔐 The wish to stay signed in rides through the code step (D-286): written as the LAST
+            //    lines of the gate, after the sign-in was taken away and the come-back kept.
+            //    Never while linking.
+            $_SESSION['stay_after_code'] = ($stay === true && $linkingFor === 0);
+            $_SESSION['stay_via']        = 'microsoft';
             Logger::activity('LoginMS365Pending2fa', 'MS365 login pending 2FA challenge', $userId);
             header('Location: ' . Site::url('auth/2fa/verify'), true, 302);
             exit();
@@ -2870,6 +3034,10 @@ class Auth
         /* ----------------------- 8. Redirect --------------------------------- */
         // 📝 Log the successful login
         Logger::activity('LoginMS365', 'User logged in via Microsoft 365');
+
+        // 🔐 Stay signed in (D-286): only a COMPLETE sign-in gets here. `true` for the code step
+        //    means a trusted device excused it. Never while linking. A failure never undoes this.
+        self::staySignedInIfAsked($mysqli, $userId, 'microsoft', $stay === true && $linkingFor === 0, self::userRequires2fa($userId) === true);
 
         // 🔙 `comeBackAfterSignIn()` and not a bare '/' (#731). A provider
         //    sends the person to the ONE address registered with it, so
@@ -2904,10 +3072,21 @@ class Auth
         $clientId    = $SETTINGS['auth']['google']['clientID'];
         $redirectUri = $SETTINGS['auth']['google']['redirectURI'];
 
+        self::ensureSession();
+        // 🔑 D-289: a signed-in member opening this address directly, with no recent sign-in and nothing of
+        //    this provider linked yet, can only be trying to link a new sign-in: turned away here, as the
+        //    callback would anyway.
+        if (self::linkingNeedsSignInFirst('google') === true) {
+            self::recordLinkingRefused('Google', self::linkingFor(), 'without a recent sign-in');
+            self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Google', 403);
+        }
+
         // 🔐 Generate state parameter for CSRF protection of the OAuth flow
         $state = bin2hex(random_bytes(16));
-        self::ensureSession();
         $_SESSION['oauth_state'] = $state;
+        // 🔐 The wish to stay signed in (D-286), written true OR false EVERY time so an old "true"
+        //    can never linger. True only when the tick was drawn here and sent as `?stay=1`.
+        $_SESSION['oauth_stay'] = (($_GET['stay'] ?? '') === '1' && RememberedSignIn::offeredHere() === true);
 
         $authUrl  = 'https://accounts.google.com/o/oauth2/v2/auth?';
         $params   = [
@@ -2987,6 +3166,10 @@ class Auth
 
         // 🧹 Clear the OAuth state to prevent replay
         unset($_SESSION['oauth_state']);
+        // 🔐 The wish to stay signed in (D-286) is taken out HERE, before beginSessionFor() can empty
+        //    the session, and spent once. It is deliberately NOT on the list of entries kept for a
+        //    different person: somebody who ticked and gave up must not hand their tick to the next.
+        $stay = self::takeStayWish();
 
         // 🧪 A "Test sign-in" from the step-by-step guide (see SsoSetupTest): asked once,
         //    here, after the state is proven. A test stops after the token is checked and
@@ -3119,6 +3302,19 @@ class Auth
                     self::oauthError(SsoSignInProblem::EMAIL_ELSEWHERE, 'Google', 403);
                 }
 
+                // 🔑 D-289: LINKING a new sign-in to the account is a sensitive change, so it asks for a
+                //    sign-in within the last five minutes — from EVERYBODY, not only a kept sign-in.
+                //    Reached only when this identity is NOT yet linked to the member (an identity already
+                //    linked to them is how they prove themselves, and passes: `$userId` would then have
+                //    come from `findUserByLink()` above and this branch is skipped). The proof was
+                //    recorded by whichever real sign-in the person last did, never by this callback
+                //    first, so a borrowed or kept session cannot attach a new way in. Refused BEFORE
+                //    the update and the link below.
+                if ($linkingFor !== 0 && SelfServicePassword::recentlyProvedThemselves($linkingFor) === false) {
+                    self::recordLinkingRefused('Google', $linkingFor, 'without a recent sign-in');
+                    self::oauthError(SsoSignInProblem::NEEDS_SIGN_IN, 'Google', 403);
+                }
+
                 // ♻️ Update name/avatar from Google profile
                 // 🔒 #1064 round 8: never on an account a merge has closed. The look-up
                 //    above found it switched on, but a merge committing in between
@@ -3237,6 +3433,11 @@ class Auth
             //    page that sent them. The ORDER above is untouched and must stay
             //    as it is — the sign-in is taken away first.
             $_SESSION['login_redirect'] = self::safeRedirectUrl($_GET['redirect'] ?? self::comeBackAfterSignIn());
+            // 🔐 The wish to stay signed in rides through the code step (D-286): written as the LAST
+            //    lines of the gate, after the sign-in was taken away and the come-back kept.
+            //    Never while linking.
+            $_SESSION['stay_after_code'] = ($stay === true && $linkingFor === 0);
+            $_SESSION['stay_via']        = 'google';
             Logger::activity('LoginGooglePending2fa', 'Google login pending 2FA challenge', $userId);
             header('Location: ' . Site::url('auth/2fa/verify'), true, 302);
             exit();
@@ -3244,6 +3445,9 @@ class Auth
 
         /* ----------------------- 8. Redirect --------------------------------- */
         Logger::activity('LoginGoogle', 'User logged in via Google OAuth');
+
+        // 🔐 Stay signed in (D-286): see callbackMS365().
+        self::staySignedInIfAsked($mysqli, $userId, 'google', $stay === true && $linkingFor === 0, self::userRequires2fa($userId) === true);
 
         // 🔙 See the matching comment in callbackMS365() (#731).
         $target = self::safeRedirectUrl($_GET['redirect'] ?? self::comeBackAfterSignIn());
@@ -4335,6 +4539,29 @@ class Auth
     }
 
     /**
+     * 🔁 Has ANY password sign-in of this ACCOUNT been asked to choose a new password and not yet done so?
+     * Read by RememberedSignIn before a remembered PASSWORD sign-in is restored (D-286): somebody everybody
+     * was asked to re-choose a password for must not be let back in on the old one's say-so. This file is
+     * the only one that names the flag, so the question is asked here. Any fault is thrown, as the private
+     * one above does.
+     */
+    public static function accountMustChooseNewPassword(\mysqli $db, int $userId): bool
+    {
+        $stmt = $db->prepare('SELECT `localID` FROM `tblLocalAccounts` WHERE `userID` = ?');
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        foreach ($rows as $row) {
+            if (self::mustChooseNewPassword($db, (int) $row['localID']) === true) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * 🔁 Clear the flag on ONE sign-in row (storeHash() calls it, and nothing
      * else). Same 1054 allowance as the other two.
      */
@@ -4845,19 +5072,33 @@ class Auth
 
     /**
      * Revoke ALL trusted devices for a user. Called on password change,
-     * account deletion, and when an admin disables a user.
+     * account deletion, turning two-step verification off, and when an admin
+     * disables a user.
      */
     public static function revokeAllTrustedDevices(int $userId): void
     {
-        $stmt = App::db()->prepare(
-            'UPDATE tblTrustedDevices SET revokedAt = NOW() '
-            . 'WHERE userID = ? AND revokedAt IS NULL'
-        );
-        if ($stmt !== false) {
-            $stmt->bind_param('i', $userId);
-            $stmt->execute();
-            $stmt->close();
+        self::cancelTrustedDevices(App::db(), $userId);
+    }
+
+    /**
+     * Cancel remembered devices on the connection given (so inside the
+     * caller's transaction): one person's, or everybody's when $userId is null.
+     * `lastSeenAt` is written back to itself: it has ON UPDATE, and the
+     * network-address clear-out holds a row for as long as it was last seen,
+     * so a mass cancel must not restart that clock (#1269).
+     */
+    private static function cancelTrustedDevices(\mysqli $db, ?int $userId): void
+    {
+        $sql  = 'UPDATE `tblTrustedDevices` SET `revokedAt` = NOW(), `lastSeenAt` = `lastSeenAt` WHERE `revokedAt` IS NULL';
+        $stmt = $db->prepare($userId === null ? $sql : $sql . ' AND `userID` = ?');
+        if ($stmt === false) {
+            return;
         }
+        if ($userId !== null) {
+            $stmt->bind_param('i', $userId);
+        }
+        $stmt->execute();
+        $stmt->close();
     }
 
     /**
@@ -5206,6 +5447,10 @@ class Auth
         if (isset($_SESSION['user_id']) === true) {
             Logger::activity('Logout', 'User logged out');
         }
+
+        // 🔐 Sign out ends THIS browser's "stay signed in" too (D-286), also when no session is
+        //    left. Other browsers of the same person are not touched. Never throws.
+        RememberedSignIn::forgetThisBrowser(App::db());
 
         // 🧹 Clear all session data
         $_SESSION = [];

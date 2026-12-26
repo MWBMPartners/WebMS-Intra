@@ -196,6 +196,11 @@ if ($stmt !== false) {
         // an event last changed can itself tell somebody that its hidden
         // details did (the #514 plan, section 1.4). Left out entirely, not
         // sent empty.
+        // 📜 Title and date only drops the description, which is where a holiday
+        //    source's licence credit lives. The credit goes in its place.
+        if ($canSeeFull === false) {
+            $entry['description'] = implode(' ', \Portal\Core\HolidayEventFacts::creditsForEvent($db, (int) $r['eventID'], $siteId));
+        }
         if ($canSeeFull === true) {
             $entry['lastModified'] = (string) ($r['updatedAt'] ?? '');
         }

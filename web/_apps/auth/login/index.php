@@ -33,6 +33,7 @@ use Portal\Core\Auth;
 use Portal\Core\Captcha;
 use Portal\Core\Logger;
 use Portal\Core\RateLimiter;
+use Portal\Core\RememberedSignIn;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -133,6 +134,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (Auth::loginLocal($username, $password) === true) {
             $loggedInUserId = (int) ($_SESSION['user_id'] ?? 0);
 
+            // 🔐 Did they tick "Stay signed in" (D-286)? Only a real '1', and only where the tick
+            //    was drawn at all: a posted tick where the period here is 0 does nothing.
+            $stay = RememberedSignIn::offeredHere() === true && ($_POST['stay_signed_in'] ?? '') === '1';
+
             // 🔐 2FA gate. If the user has TOTP enabled AND this browser
             // isn't already a trusted device (post-#92 / #v1.0), demote the
             // session to "pending 2FA" and route to /auth/2fa/verify. The
@@ -153,11 +158,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['2fa_user_id'] = $loggedInUserId;
                 unset($_SESSION['user_id'], $_SESSION['2fa_passed']);
                 $_SESSION['login_redirect'] = Auth::safeRedirectUrl($_GET['redirect'] ?? Site::url(''));
+                // 🔐 The wish waits for the code: the browser is remembered only once it is accepted.
+                $_SESSION['stay_after_code'] = $stay;
+                $_SESSION['stay_via']        = 'password';
                 header('Location: ' . Site::url('auth/2fa/verify'), true, 302);
                 exit();
             }
 
             // ✅ No 2FA required (or device already trusted) — go straight in.
+            //    A complete sign-in: remember this browser if asked. `true` for the code step
+            //    means a trusted device excused it. Never throws, never undoes the sign-in.
+            Auth::staySignedInIfAsked($mysqli, $loggedInUserId, 'password', $stay, $loggedInUserId > 0 && Auth::userRequires2fa($loggedInUserId) === true);
             $target = Auth::safeRedirectUrl($_GET['redirect'] ?? Site::url(''));
             header('Location: ' . $target, true, 302);
             exit();
@@ -361,6 +372,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <?php echo Captcha::widget(Captcha::FOR_SIGN_IN); ?>
 
+        <?php if (RememberedSignIn::offeredHere() === true): ?>
+            <?php // 🔐 Drawn only while the period here is above 0; never ticked in advance (D-286). ?>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="stay_signed_in" name="stay_signed_in" value="1">
+                <label class="form-check-label" for="stay_signed_in"><?php echo htmlspecialchars(t('auth.stay_signed_in'), ENT_QUOTES, 'UTF-8'); ?></label>
+                <div class="form-text"><?php echo htmlspecialchars(t('auth.stay_signed_in_warning'), ENT_QUOTES, 'UTF-8'); ?></div>
+            </div>
+        <?php endif; ?>
+
         <button type="submit" class="btn btn-success w-100">
             <i class="fa-solid fa-right-to-bracket me-1" aria-hidden="true"></i> <?php echo htmlspecialchars(t('auth.sign_in'), ENT_QUOTES, 'UTF-8'); ?>
         </button>
@@ -444,6 +464,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     //    status line (escaped like any attribute) and read back here.
     var words = {};
 
+    // 🔐 Stay signed in (D-286): the two provider links carry `stay=1` when the box is ticked. With
+    //    scripts off the tick covers the password only. Runs before the passkey check below.
+    var stayBox = document.getElementById('stay_signed_in');
+    if (stayBox) {
+        var sync = function () {
+            document.querySelectorAll('a[href*="login/ms365"], a[href*="login/google"]').forEach(function (a) {
+                var u = new URL(a.getAttribute('href'), window.location.href);
+                if (stayBox.checked) { u.searchParams.set('stay', '1'); } else { u.searchParams.delete('stay'); }
+                a.setAttribute('href', u.pathname + u.search);
+            });
+        };
+        stayBox.addEventListener('change', sync);
+        sync();
+    }
+
     // 📋 Only show passkey button if WebAuthn is supported
     if (!window.PublicKeyCredential) return;
 
@@ -505,6 +540,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({
                     action: 'auth_verify',
+                    staySignedIn: (document.getElementById('stay_signed_in') || {}).checked === true,
                     redirect: params.get('redirect') || '<?php echo Router::urlForScript(''); ?>',
                     credential: {
                         id:    assertion.id,

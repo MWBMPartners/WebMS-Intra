@@ -188,7 +188,7 @@ safely" for the extension guide.
   (`Asset::sortableJs()`), repeatable filter rows with a single AND/OR
   toggle (nested groups deferred), optional group-by + aggregates, an
   AJAX preview (first 25 rows), and a bar/line chart on grouped results
-  (`Asset::chartJs()`, SRI-pinned Chart.js via jsdelivr).
+  (`Asset::chartJs()`, the portal's own committed Chart.js 4.6.3, fingerprint-pinned).
 - **Saved reports** — name/description, an `isShared` flag (visible to
   this site's admins; still never member-visible), run count/last-run
   tracking, CSV export (`CsvExporter`, CWE-1236 formula-cell guard
@@ -446,6 +446,7 @@ Local + SSO + multi-factor sign-in.
 | Flow | Status |
 | --- | --- |
 | Local username + password login | ✅ |
+| **Stay signed in** (D-286, D-289) — an optional tick at sign-in keeps one browser signed in for a rolling number of days (ships off; hard maximum 30; an organisation may shorten, never lengthen). Stored as a hash only, replaced on every use, a copied cookie raises an alarm that signs the member out everywhere; ends on sign-out (this browser), password change, "Sign out everywhere else", account switched off, a whole restore. Never skips the sign-in-again check for the important changes (email, passkeys, two-factor, erasure, backups). | ✅ |
 | **Add a password to your own account** (#731) — for a member whose account signs in only through Microsoft, Google or a passkey, which until now had **no route to a password at all**: the administrator side refuses it (#586), "Forgot password" finds nothing because it needs a sign-in row, and there is no password to change. `/account/add-password`, offered from the Account page. They sign in again first by a method they really hold; that proof lasts five minutes and is used once. **Nothing is removed** — the identity-provider link and every passkey stay. The installation can switch it off for everybody (`auth.password.selfAdd`), and where the installation and an organisation disagree the **stricter** answer wins. **An organisation cannot yet express its own "no" through any page** — the rule is implemented, the control is #755. | ✅ |
 | MS365 OAuth (PKCE + ID-token validation) | ✅ |
 | Google OAuth | ✅ |
@@ -810,6 +811,22 @@ who alone may correct a recorded session. A session may be deleted by an adminis
 or the member who recorded it. Anybody else gets the same "page not found" as an address that does not exist.
 
 Service-type-aware headcount tracker.
+
+- **Sabbath School classes and service types nested to any depth (D-295, D-296, D-297).** Manage Types shows
+  the tree and lets an administrator add, rename, re-order, move and switch off a type or class at any level,
+  with a short code, an age group, an optional "count by who" split (children or class members, teachers or
+  leaders, parents or helpers) and a choice of recording one session with a count for each class or a separate
+  session for each class. The Record page draws a box for every class, adds them up as you type, warns when a
+  class and its service on the same date may count people twice, and keeps every class on edit. The attendance
+  API takes `classTypeID`, `who` and `replaceClassLines`. The list's Service Type filter walks the tree. Help:
+  `/help/attendance`. Real-browser test of the form: `tools/attendance-record-browser-selftest.php`.
+
+- **Denomination (D-294, D-295).** Admin, Settings, Denomination: an organisation of a church portal chooses Not specified, Seventh-day Adventist, Roman Catholic or Another church; each offer has its own tick box, previews, adds only what is missing. Three places listen: the Attendance Manage Types page (add missing Sabbath School classes), Service plans New (starting day and words follow a day of worship; unchanged when none is set) and Small groups New group (a template link). Help: `help/denomination`.
+- **Attendance reports (D-296, D-297).** Any dates, grouped by month, week or service type, broken down by
+  class or age group, with a second period to compare; hoverable charts you can switch between (bar, line,
+  area, stacked, pie, doughnut); service types as a tree with subtotals and short codes; a spreadsheet of
+  totals; a PDF report with charts drawn by the server; and ready-made and own report formats designed by
+  administrators. Notes typed with a session are never included. Help: `/help/attendance`.
 
 - **One row per person per event per day is now actually enforced (29 October 2026, migration 224).** It was not
   before: the rule covered `(eventID, userID, walkinName, dayDate)` and no row ever fills in both the member number
@@ -2463,6 +2480,28 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Footer links: Help, Privacy, Contact (support address); version for administrators only.
 - Notification preferences label each choice's channel.
 
+## Adventist church list and Catholic calendar (D-298, D-299)
+- Both are off until an administrator of the organisation switches them on.
+- Adventist churches: the church's own published list of its organisations, with a choice of where the church belongs, shown to members only when an administrator says so (Admin, Integrations, Church list). The published list held no local churches when we looked.
+- Catholic feast days for Canada, Italy, the Netherlands, the United States and the Vatican (none for the United Kingdom or Ireland), from a volunteer-run service with no published terms of use.
+- Tested against stand-ins and saved answers; no installation has made a live call.
+
+## Public holidays (D-288, D-290)
+- Admin, Calendar, Outside calendars, Public holidays: an administrator chooses the place (the portal suggests one from the organisation's country and postcode and chooses nothing for them), the source, and who sees the dates (members only, or everyone). "Show me the dates" reads the list and saves nothing; "Switch on" makes one holiday calendar for the organisation and checks at once; the daily outside-calendar job keeps it up to date. Check now, Change, Pause and Switch off and delete are on the page.
+- Sources: the UK government's bank holidays list (England and Wales, Scotland or Northern Ireland) is built in and always chosen first for the UK; an official calendar (.ics) address or a data service an administrator describes; a general list (OpenHolidays, only the countries it names) only where no official source is built in and the administrator ticks "I know of none".
+- A bad, cut, empty or failed answer removes nothing; a year the source does not hold keeps what it had. The event page of a holiday shows a "Public holiday" badge and takes no answers.
+- Admin, Integrations, Geocoding keeps an optional Ordnance Survey key (own, or the installation's), sealed and never shown again. It is used by the Ordnance Survey look-ups below.
+- Tested on hand-made examples of each list's published shape, and real UK and OpenHolidays answers saved on 25 December 2026 were read once; no installation has made a live call.
+- The licence credit (Open Government Licence v3.0 for the UK list, Open Database License for OpenHolidays) is in each holiday's description and at the foot of pages, newsletters, year planner prints and API answers that list it. It is also shown where only the title and date are: the public website feed, page and countdown, the public event page, calendar files and feeds, and the single-event API answer.
+
+## UK government services (D-291, D-292)
+- Admin, Integrations, UK government services: one page for the bank holidays list, GOV.UK search, GOV.UK page details and the two Ordnance Survey postcode look-ups (place names free, addresses paid). Everything is off until an organisation's administrator switches it on; whoever runs the installation can withhold any service from every organisation (the stricter choice wins). The page lists the other services in the three families with the plain reason none is offered.
+- None is sent a member's details. The two Ordnance Survey services are sent the organisation's postcode (a home's, if the organisation is run from one) and the key, only when somebody presses a button. The paid look-up uses only the organisation's own key unless the installation shares its key, and is asked at most 20 times a day for each organisation.
+- Documents: "Add a GOV.UK page" searches GOV.UK and saves a page as a link that keeps when GOV.UK last changed it; "Check for changes" says if it changed, moved, was withdrawn or is gone. Nothing is checked by itself.
+- Calendar, Public holidays: "Suggest my nation" turns the organisation's postcode into a suggested UK nation (a Northern Ireland postcode is known from its letters; otherwise the free Ordnance Survey service is asked, and the paid one only if that finds nothing). It suggests only, saves nothing and keeps no postcode.
+- "Check for changes" on a GOV.UK page is limited to 200 a day for each organisation; the paid Ordnance Survey Places look-up to 20 a day.
+- Help, UK Government Services explains all of it for administrators. Tested on hand-made answers, a stand-in server and real GOV.UK content answers saved on 25 December 2026. No installation has made a live call, no Ordnance Survey success answer has been seen, and no GOV.UK "no longer there" page has been seen.
+
 ## Whole-portal review features (#1263)
 - Forms keep what was typed after a refusal (prayer, task, event suggestion); locked browser drafts on three forms; "unsaved changes" question.
 - Page links, task filters and search on long lists; search on documents and groups; previous and next photo and multi-photo upload.
@@ -2471,3 +2510,9 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Admin: History filters and CSV export, error-log batch resolve, user filters, Jump to, role filter; backup dates on the organisation's clock; "Changed" mark and "Go back" in Settings, Advanced.
 - Admin, Maintenance: sign everybody out, make everybody choose a new password, change the encryption key.
 - Dashboard tile descriptions, welcome card, no-apps message; Help search; twenty Help guides; one shared message box on every page.
+
+## Adventist church list and Catholic calendar (D-298, D-299)
+
+- Admin, Integrations, Church list (Adventist churches): accept the published list, show "Our place in the church" to members. Off by default; nothing about members is sent.
+- Admin, Calendar, Catholic liturgical calendar (churches): feast days for the United States, Canada, Italy, the Netherlands or the Vatican; preview first; weekly check; off by default. None for the United Kingdom or Ireland.
+

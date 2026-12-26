@@ -100,6 +100,21 @@ if (Site::publicAddressUnknown() === true) {
 //    session that app handlers start further down the line.
 Auth::ensureSession();
 
+// 🔐 STAY SIGNED IN (D-286, D-289). ONE call, on the line after the session exists and AFTER the public
+//    door has answered above, so a door request never reaches it. It does nothing and asks the
+//    database nothing unless this browser sent the "stay signed in" cookie (or its session carries a
+//    marker). It restores only a person OPENING A PAGE (a GET asking for a document: never a picture,
+//    a poll, `api/`, `cron/`, the service worker, the sign-out address or a request carrying an API
+//    key), never while the portal is closed for an upgrade or an emergency, and it may redirect to the
+//    same address and exit, so every ordinary gate below then runs for the restored person as for any
+//    other. A fault inside it leaves the visitor signed out; it never shows an error page.
+//    MEASURED in real Chrome (section M of tools/stay-signed-in-selftest.php): a page opened through the
+//    installed service worker arrives as `Sec-Fetch-Dest: empty` with `Sec-Fetch-Mode: navigate`, a first
+//    visit as `document`; both count as a page opening, everything else does not.
+if ($mysqli instanceof \mysqli) {
+    \Portal\Core\RememberedSignIn::atStartOfRequest($mysqli);
+}
+
 // 🌍 ASK THE LANGUAGE QUESTION AGAIN, NOW THAT THERE IS A SESSION (#763).
 //    `I18n::init()` runs inside bootstrap, BEFORE the line above — and the
 //    first two things it consults are the member's own saved language and the

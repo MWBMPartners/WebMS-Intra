@@ -27,6 +27,7 @@ NOT_TYPED = 'records a value the portal works out itself; nobody types it'
 EXEMPT = {
     '_core/NoticeboardEvents.php': 'its four settings are each checked against a fixed list inside the class before they are written (#1257, PE)',
     '_core/NoticeboardSuggestions.php': 'its two settings are each checked against a fixed list of words inside the class before they are written (#1257, B4)',
+    '_core/Denominations.php': 'its two settings (the denomination word and the day of worship) are each checked against a fixed list inside the class before they are written (D-294); never seeded, never typed',
     '_core/NoticeboardAlerts.php': 'its two settings are each checked against a fixed list inside the class before they are written (#1257, B4)',
     '_apps/admin/ai-assist/save.php': OWN_FORM,
     '_apps/admin/apps/index.php': 'only switches apps on and off, in each app\'s own spelling',
@@ -60,6 +61,7 @@ EXEMPT = {
     '_apps/payments/save.php': OWN_FORM,
     '_apps/venues/settings.php': OWN_FORM,
     '_core/ActivityLogCleaner.php': NOT_TYPED,
+    '_core/ConnectionSwitch.php': 'writes only the fixed text 0 or 1, to names it builds from a checked family and service (D-291)',
     '_core/Capabilities.php': OWN_CLASS,
     '_core/GeocodeCacheRetention.php': OWN_CLASS,
     '_core/Geocoder.php': NOT_TYPED,
@@ -67,6 +69,7 @@ EXEMPT = {
     '_core/MailRoutes.php': OWN_CLASS,
     '_core/Maintenance.php': OWN_CLASS,
     '_core/NoticeboardFoyer.php': OWN_CLASS,
+    '_core/OsKey.php': 'the one place the Ordnance Survey key is written: judged by its own rules (whyRefused) and sealed (D-290)',
     '_core/OutsideServices.php': OWN_CLASS,
     '_core/PublicWebsite.php': OWN_CLASS,
     '_core/PublicWebsiteSetup.php': OWN_CLASS,

@@ -24,6 +24,7 @@ require_once dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEP
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\PasskeyAddress;
+use Portal\Core\RememberedSignIn;
 use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 use Portal\Core\WebAuthn;
@@ -137,6 +138,13 @@ if ($action === 'auth_verify') {
             //    must keep theirs. It also replaces the identifier, which the
             //    bare `session_regenerate_id(true)` here used to do on its own
             //    while keeping every entry.
+            // 🔐 Stay signed in (D-286): read BEFORE the session is begun. Only a real JSON `true`, only where
+            //    the tick was drawn, and never from a browser somebody was ALREADY signed in on (that is
+            //    the "Add a password" re-sign-in, or a different person: not a fresh sign-in page).
+            $stay = ($input['staySignedIn'] ?? false) === true
+                && RememberedSignIn::offeredHere() === true
+                && (int) ($_SESSION['user_id'] ?? 0) <= 0;
+
             Auth::beginSessionFor($webauthnUserId);
 
             $_SESSION['user_id']    = $webauthnUserId;
@@ -211,6 +219,9 @@ if ($action === 'auth_verify') {
                 $_SESSION['2fa_user_id'] = $webauthnUserId;
                 unset($_SESSION['user_id'], $_SESSION['2fa_passed']);
                 $_SESSION['login_redirect'] = Auth::safeRedirectUrl($input['redirect'] ?? Site::url(''));
+                // 🔐 The wish waits for the code (D-286).
+                $_SESSION['stay_after_code'] = $stay;
+                $_SESSION['stay_via']        = 'passkey';
                 // #933: the passkey's NUMBER, never its name, and the account
                 //    in its own column: nobody is signed in yet at this step,
                 //    so without it the record named nobody an erasure could
@@ -233,6 +244,10 @@ if ($action === 'auth_verify') {
 
             // #933: the passkey's NUMBER, never its name.
             Logger::activity('LoginWebAuthn', 'User logged in via passkey #' . (int) $row['credID']);
+
+            // 🔐 A COMPLETE sign-in: remember this browser if asked (D-286). `true` for the code step means a
+            //    trusted device excused it. Never throws and never undoes the sign-in.
+            Auth::staySignedInIfAsked($mysqli, $webauthnUserId, 'passkey', $stay, Auth::userRequires2fa($webauthnUserId) === true);
 
             echo json_encode(['success' => true, 'redirect' => $redirect]);
             exit();

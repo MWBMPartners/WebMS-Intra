@@ -58,7 +58,7 @@ $show = [
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
         <h1 class="mb-1"><i class="fa-solid fa-plug me-2"></i>Connecting Other Services</h1>
-        <p class="text-secondary mb-0">E-mail, Microsoft Teams meetings, Zoom, chat alerts and links to SharePoint and Google Drive files.</p>
+        <p class="text-secondary mb-0">E-mail, Microsoft Teams meetings, Zoom, chat alerts, links to SharePoint and Google Drive files, and UK government services.</p>
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm mt-2 mt-md-0">
         <i class="fa-solid fa-arrow-left me-1"></i>Back to Help Centre
@@ -87,6 +87,8 @@ $show = [
     <ul class="mb-3">
         <li>A key or password you save here is stored scrambled and never shown again.</li>
         <li>Settings that apply to every organisation on the installation (for example the Microsoft and Google connection details, the mail route, Zoom and push keys) can be changed only by a global administrator. An organisation's own administrator can see the state of them.</li>
+        <li>The bank holidays list, GOV.UK pages and Ordnance Survey postcode look-ups have their own page, <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/integrations/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">UK government services</a>, and their own guide: <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">UK Government Services</a>. Every one is off until an administrator of the organisation switches it on.</li>
+        <li>An Adventist church can switch on the church's own organisation list (Admin, Integrations, Church list). See <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/church-list'), ENT_QUOTES, 'UTF-8'); ?>">Adventist church list</a>.</li>
     </ul>
 </section>
 

@@ -933,7 +933,6 @@
       "AttendanceCountItem": {
         "type": "object",
         "required": [
-          "groupLabel",
           "headcount"
         ],
         "properties": {
@@ -941,7 +940,23 @@
             "type": "string",
             "maxLength": 100,
             "example": "Adults",
-            "description": "The name of the group being counted — an age band or category such as \"Adults\", \"Children\" or \"Visitors\". Free text chosen by whoever records the count, not a fixed list. **Going over the length shown is REFUSED with 400**, not shortened."
+            "description": "The name of the group being counted — an age band or category such as \"Adults\", \"Children\" or \"Visitors\". Free text chosen by whoever records the count, not a fixed list. **Required (400 otherwise) on a plain line, that is one with neither `classTypeID` nor `who`.** On a line that names a class or a kind of person the portal writes the words itself (the class's name, then the kind of person) and anything sent here is ignored. **Going over the length shown is REFUSED with 400**, not shortened."
+          },
+          "classTypeID": {
+            "type": "integer",
+            "nullable": true,
+            "example": 12,
+            "description": "Which class this count is for: the number of a service type that sits somewhere BELOW the session's own service type (a class such as Primary under Sabbath School, at any depth). Leave it out, or send null, for a plain line, exactly as before. **Refused with 422** when the class is not one of your organisation's, is not below the session's service type, is switched off (unless the session already holds a count for it), is listed twice for the same kind of person, or is counted both as one number and by who on the same session."
+          },
+          "who": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "members",
+              "leaders",
+              "helpers"
+            ],
+            "description": "Which kind of person this count is for, where the class is counted by who: `members` (shown as \"Children\" in a children's class, otherwise \"Class members\"), `leaders` (teachers or leaders) or `helpers` (parents or helpers). A class's total is all of its lines. **Allowed only on a class that has the split switched on** (422 otherwise). On a session recorded for the class itself (one session per class) send `who` with no `classTypeID`."
           },
           "headcount": {
             "type": "integer",
@@ -986,14 +1001,14 @@
           "notes": {
             "type": "string",
             "nullable": true,
-            "description": "A free-text remark about this one count — why the number was unusual, what else was on. For people to read; nothing acts on it. An empty or blank value is stored as null."
+            "description": "A free-text remark about this one count — why the number was unusual, what else was on. For people to read; nothing acts on it. An empty or blank value is stored as null. **Required (422 otherwise) when the service type is the built-in \"Other\" type (slug `other`)**: for that type the notes say what the gathering was, and the attendance list shows them in its Event column when no event is linked. Spaces alone count as empty."
           },
           "counts": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AttendanceCountItem"
             },
-            "description": "The breakdown of the headcount by group — one entry per group. May be left out or empty, which records a session with no breakdown. **Anything that is not a list is ignored in silence**, while a list containing something that is not an object refuses the whole request with 400."
+            "description": "The breakdown of the headcount by group — one entry per group. May be left out or empty, which records a session with no breakdown. Each entry may name a class and a kind of person (`classTypeID`, `who`); a service type recorded as one session with a count for each class takes its class counts this way. **Anything that is not a list is ignored in silence**, while a list containing something that is not an object refuses the whole request with 400."
           }
         }
       },
@@ -1023,14 +1038,19 @@
           "notes": {
             "type": "string",
             "nullable": true,
-            "description": "A free-text remark about this count. Send null, or an empty value, to clear it — an empty value is stored as null rather than as empty text."
+            "description": "A free-text remark about this count. Send null, or an empty value, to clear it — an empty value is stored as null rather than as empty text. **Exception:** when the session is (or this request makes it) the built-in \"Other\" type (slug `other`), empty notes are refused with 422, because there the notes say what the gathering was. Checked only when the request sends `notes` or `serviceTypeID`; an older Other session with empty notes can still have its date, time or counts corrected."
           },
           "counts": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AttendanceCountItem"
             },
-            "description": "The breakdown by group. **This REPLACES the lot:** when the field is present every existing breakdown row for the session is deleted and these are put in its place, so sending an empty list wipes the breakdown entirely. Leave the field out to keep what is stored. **A value that is not a list is ignored in silence** rather than refused, so a malformed request can look as though it succeeded while changing nothing."
+            "description": "The breakdown by group. **This REPLACES the lot:** when the field is present every existing breakdown row for the session is deleted and these are put in its place, so sending an empty list wipes the breakdown entirely. Leave the field out to keep what is stored. **If the session holds counts for classes, and the list you send names no class or kind of person, the request is refused with 409** (it would remove every class count) unless `replaceClassLines` is true. **That protection covers only a list naming no class at all: a list naming some of the session's classes removes the others, so send back every class line you want to keep.** A count by who the session already holds is accepted back even if the class has stopped counting by who since, but only while the service type stays the same. A line with no class and no `who` needs its own `groupLabel` (1 to 100 letters), else 422. Lines that do carry `classTypeID` and `who` are saved with them, and a class count already on the session keeps the words it was saved with. **A value that is not a list is ignored in silence** rather than refused, so a malformed request can look as though it succeeded while changing nothing."
+          },
+          "replaceClassLines": {
+            "type": "boolean",
+            "example": false,
+            "description": "Send true to replace a session's class counts with plain lines on purpose. Without it, `counts` that name no class are refused with 409 while the session holds class counts, so an older integration that only knows plain lines cannot wipe them by accident. Only `true` counts; anything else is treated as absent. No session has class counts until somebody records one."
           }
         }
       },
@@ -2020,6 +2040,14 @@
                           "type": "object",
                           "description": "The page of events, with the paging figures nested beside them. **This operation used to point at a shared `PaginatedListResponse` shape that nothing actually returned** — flat paging and an array called `items`. That shape was removed on 30 October 2026; the real reply is below.",
                           "properties": {
+                            "credits": {
+                              "type": "array",
+                              "description": "Present only when an event listed is a public holiday from a source whose licence requires a credit. Show these lines wherever you show those events. Plain text, one line per source.",
+                              "items": {
+                                "type": "string",
+                                "description": "One credit line, with the addresses written out."
+                              }
+                            },
                             "events": {
                               "type": "array",
                               "description": "The events on this page. Each omits `description`, `locationWebURL`, `locationPhone` and `locationEmail`, which come only from `detail`.",
@@ -2143,6 +2171,14 @@
                           "type": "object",
                           "description": "The payload. **The event is nested under `event`** — read `data.event.eventID`. This operation declared the bare `Event` shape as the whole body until 30 October 2026, which left out both the envelope and this key.",
                           "properties": {
+                            "credits": {
+                              "type": "array",
+                              "description": "Present only when the event is a public holiday from a source whose licence requires a credit. Show the line wherever you show the event.",
+                              "items": {
+                                "type": "string",
+                                "description": "One credit line, with the addresses written out."
+                              }
+                            },
                             "event": {
                               "description": "The event. See the note on the `Event` shape: `detail` also returns about thirty-five fields that shape does not declare, seven of which go only to an administrator signed in to the portal, never to an API key (#968, D-136).",
                               "allOf": [
@@ -3360,7 +3396,7 @@
                               "description": "The documents on this page.",
                               "items": {
                                 "type": "object",
-                                "description": "One document, as the portal stores it. A document that is a link to a file kept at Microsoft or Google (OneDrive, SharePoint, Google Drive) has `linkProvider` (`microsoft` or `google`) and `linkUrl` (the file's web address, which that company decides who may open); both are null for an uploaded document, whose file is held by the portal."
+                                "description": "One document, as the portal stores it. A document that is a link to a file kept at Microsoft or Google (OneDrive, SharePoint, Google Drive) has `linkProvider` (`microsoft` or `google`) and `linkUrl` (the file's web address, which that company decides who may open); both are null for an uploaded document, whose file is held by the portal. A document that links to a public page on the GOV.UK website has `kind` `link`, `linkService` `govuk` and `linkUrl` (the page's address). For it, `sourceChangedAtUtc` is when GOV.UK says the page last changed and `sourceCheckedAtUtc` is when this portal last asked, both UTC; `sourceState` is `live`, `changed`, `withdrawn`, `moved` or `gone` as of that last check. All three are null for every other document, and for a GOV.UK page not yet checked. The portal checks only when an administrator presses a button."
                               }
                             }
                           }
@@ -4835,7 +4871,7 @@
           "Events"
         ],
         "summary": "List published events for the current site (v1)",
-        "description": "Requires scope `events:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/events/list`. **Who sees which events (#514):** a signed-in session sees what the calendar would show that person — public events, members-only events of an organisation they are an active member of (or administer), and events imported from outside calendars by their own level. An API key sees the organisation's own published events as before, and an event imported from an outside calendar exactly when a signed-out visitor could see it, in the same detail — unless its calendar, or a choice or rule covering it, is set 'Don't show via API'. Details are limited where `detailsLimited` is true (only title, date and time are sent). An event the caller may not see is simply absent from the list and from the counts.",
+        "description": "Requires scope `events:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/events/list`. **Who sees which events (#514):** a signed-in session sees what the calendar would show that person — public events, members-only events of an organisation they are an active member of (or administer), and events imported from outside calendars by their own level. An API key sees the organisation's own published events as before, and an event imported from an outside calendar exactly when a signed-out visitor could see it, in the same detail — unless its calendar, or a choice or rule covering it, is set 'Don't show via API'. Details are limited where `detailsLimited` is true (only title, date and time are sent). An event the caller may not see is simply absent from the list and from the counts. The answer may also carry `data.credits`, the licence credit lines to show with any public holidays listed.",
         "security": [
           {
             "bearerAuth": []
@@ -5065,7 +5101,7 @@
           "Events"
         ],
         "summary": "Fetch a single event by id (v1)",
-        "description": "Requires scope `events:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/events/detail?id={id}`. **Who sees which events (#514):** a signed-in session sees what the calendar would show that person — public events, members-only events of an organisation they are an active member of (or administer), and events imported from outside calendars by their own level. An API key sees the organisation's own published events as before, and an event imported from an outside calendar exactly when a signed-out visitor could see it, in the same detail — unless its calendar, or a choice or rule covering it, is set 'Don't show via API'. Details are limited where `detailsLimited` is true (only title, date and time are sent). An event the caller may not see is simply absent: the reply is the same 404 as for an id that matches nothing. **What a caller who is not a signed-in administrator is NOT sent (#968, D-136):** `moderationNote` and the account numbers `createdByID`, `updatedByID`, `submittedByID`, `moderatedByID` and `statusChangedByID`, and `deletedAt`, are left out of the reply entirely unless the caller is an administrator signed in to the portal. No API key ever receives them, `events:write` included (D-136). See the note on the `Event` shape.",
+        "description": "Requires scope `events:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/events/detail?id={id}`. **Who sees which events (#514):** a signed-in session sees what the calendar would show that person — public events, members-only events of an organisation they are an active member of (or administer), and events imported from outside calendars by their own level. An API key sees the organisation's own published events as before, and an event imported from an outside calendar exactly when a signed-out visitor could see it, in the same detail — unless its calendar, or a choice or rule covering it, is set 'Don't show via API'. Details are limited where `detailsLimited` is true (only title, date and time are sent). An event the caller may not see is simply absent: the reply is the same 404 as for an id that matches nothing. **What a caller who is not a signed-in administrator is NOT sent (#968, D-136):** `moderationNote` and the account numbers `createdByID`, `updatedByID`, `submittedByID`, `moderatedByID` and `statusChangedByID`, and `deletedAt`, are left out of the reply entirely unless the caller is an administrator signed in to the portal. No API key ever receives them, `events:write` included (D-136). See the note on the `Event` shape. The answer may also carry `data.credits`, the licence credit line to show with a public holiday.",
         "security": [
           {
             "bearerAuth": []
@@ -6223,7 +6259,7 @@
           "Attendance"
         ],
         "summary": "List attendance sessions for the current site (v1)",
-        "description": "Requires scope `attendance:read` (bearer) or an authenticated session. A signed-in caller who is not an administrator and does not hold the permission \"See the attendance totals\" is given only sessions that are not deleted, without `notes`, without `updatedByID` (#529, D-109) and without `updatedAt`, the moment a session was last changed (#930, D-162). No headcount is returned to anybody here. **Legacy alias:** `GET /api/attendance/list`.",
+        "description": "Requires scope `attendance:read` (bearer) or an authenticated session. A signed-in caller who is not an administrator and does not hold the permission \"See the attendance totals\" is given only sessions that are not deleted, without `notes`, without `updatedByID` (#529, D-109) and without `updatedAt`, the moment a session was last changed (#930, D-162). No headcount is returned to anybody here. Each session also carries `parentTypeID` and `parentTypeName`, the service type its own type sits under (for a class under Sabbath School), or null for a top-level type; they are names, never counts. **Legacy alias:** `GET /api/attendance/list`.",
         "security": [
           {
             "bearerAuth": []
@@ -6373,6 +6409,16 @@
               }
             }
           },
+          "422": {
+            "description": "Either the service type is the built-in \"Other\" type and `notes` is empty or only spaces (\"Please say what this was in the Notes box.\"), or a `counts` line names a class or kind of person that is not allowed (see `classTypeID` and `who`); the sentence says which line and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Authentication required — no valid session and no valid bearer API key.",
             "content": {
@@ -6484,6 +6530,26 @@
           },
           "400": {
             "description": "Validation error — missing/invalid field, or (on an /{id} path) a non-numeric resource id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session holds counts for classes and the request would remove them without saying so: its `counts` name no class or kind of person and `replaceClassLines` is not true, or it changes the service type to one the held classes are not part of. Nothing is changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Either the session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces (\"Please say what this was in the Notes box.\"), or a `counts` line names a class or kind of person that is not allowed (see `classTypeID` and `who`); the sentence says which line and why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6718,6 +6784,26 @@
           },
           "400": {
             "description": "Validation error — missing/invalid field, or (on an /{id} path) a non-numeric resource id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session holds counts for classes and the request would remove them without saying so: its `counts` name no class or kind of person and `replaceClassLines` is not true, or it changes the service type to one the held classes are not part of. Nothing is changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Either the session is, or this request makes it, the built-in \"Other\" service type and `notes` is empty or only spaces (\"Please say what this was in the Notes box.\"), or a `counts` line names a class or kind of person that is not allowed (see `classTypeID` and `who`); the sentence says which line and why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7315,7 +7401,7 @@
           "Documents"
         ],
         "summary": "List documents for the current site (v1)",
-        "description": "Requires scope `documents:read` (bearer) or an authenticated session. **Legacy alias:** `GET /api/documents/list`.",
+        "description": "Requires scope `documents:read` (bearer) or an authenticated session. Each item is shaped as in the legacy list: a link to a public GOV.UK page has `linkService` `govuk` and the three `source…` fields. **Legacy alias:** `GET /api/documents/list`.",
         "security": [
           {
             "bearerAuth": []

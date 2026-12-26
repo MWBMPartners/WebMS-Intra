@@ -76,8 +76,13 @@ $totalPages = max(1, (int) ceil($totalItems / $limit));
 // 📋 Fetch
 $sessions = [];
 $stmt = $db->prepare(
-    'SELECT s.*, t.`typeName` FROM `tblAttendanceSessions` s '
+    // 🏫 `parentTypeID` / `parentTypeName`: the service type this one sits under
+    //    (a class under Sabbath School), or null (D-295, D-296). Only names, never
+    //    a headcount, so the limited caller above sees nothing more than the list
+    //    page already shows.
+    'SELECT s.*, t.`typeName`, t.`parentID` AS `parentTypeID`, pt.`typeName` AS `parentTypeName` FROM `tblAttendanceSessions` s '
     . 'LEFT JOIN `tblAttendanceServiceTypes` t ON t.`serviceTypeID` = s.`serviceTypeID` '
+    . 'LEFT JOIN `tblAttendanceServiceTypes` pt ON pt.`serviceTypeID` = t.`parentID` AND pt.`siteID` = s.`siteID` '
     . 'WHERE s.`siteID` = ?' . $notDeleted . ' ORDER BY s.`sessionDate` DESC LIMIT ? OFFSET ?'
 );
 if ($stmt !== false) {

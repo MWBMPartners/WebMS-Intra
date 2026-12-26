@@ -505,6 +505,48 @@ or by typing its address.
 
 The installer has locked itself. It cannot be run again by anybody who only has the portal's address.
 
+### Public holidays: the web addresses your server must be able to reach
+
+Only if an administrator switches public holidays on (Admin, Calendar, Public holidays). Your hosting must then
+allow the portal to ask these hosts, over https, from the server (not from anybody's browser):
+
+- `www.gov.uk` — the UK government's bank holidays list, for the built-in UK source.
+- `openholidaysapi.org` — a general list, used only for a country with no official source that an administrator
+  chose to use it for.
+- Any official calendar (`.ics`) address or data service an administrator types in: that host too.
+
+Nothing about a person is sent: only the request for the published list (for the general list it names the country
+and years). The portal's own Privacy page names these hosts and says the same. The Ordnance Survey look-ups that suggest a nation are described in the next section. The daily check runs from the existing "import outside calendars" scheduled job; no new scheduled job
+or key is needed.
+
+### UK government services: the web addresses your server must be able to reach
+
+Only if an administrator switches a service on at Admin, Integrations, UK government services. Your hosting must then
+allow the portal to ask these hosts, over https, from the server (not from anybody's browser):
+
+- `www.gov.uk` — the bank holidays list, GOV.UK search, and the details of one public GOV.UK page.
+- `api.os.uk` — Ordnance Survey's place-name service (free) and address service (paid, about 3p a request when this was
+  written: check Ordnance Survey's own page). Both need a key from Ordnance Survey, entered at Admin, Integrations, Geocoding.
+
+Nothing about a member is sent. `www.gov.uk` receives the request for the published list, the words an administrator
+typed in the search box, or the path of a public page; `api.os.uk` receives the organisation's postcode and the key,
+only when an administrator presses a button. Every service is off until an organisation's administrator switches it on,
+and whoever runs the installation can withhold any of them. No installation has yet made a live call to
+these services (real GOV.UK answers were saved and checked on 25 December 2026; no successful Ordnance Survey
+answer has been seen). The guide for administrators is Help, UK Government Services.
+
+### The church list and the Catholic calendar: web addresses your server must be able to reach
+
+Only if an administrator switches one on. Both are asked over https, from the server:
+
+- `orgmast.adventist.info` — the Adventist church's published list of its organisations (Admin, Integrations,
+  Church list; Adventist churches).
+- `litcal.johnromanodorazio.com` — the Liturgical Calendar API (Admin, Calendar, Catholic liturgical calendar).
+
+Nothing about a person is sent. We found no terms of use for either service, and no installation has yet asked either
+of them for real: both were built from answers saved on 26 December 2026. Both run from the existing "import outside
+calendars" scheduled job; no new job or key is needed.
+
 ## What the installer leaves on the hosting account
 
 | In `portal/` | What it is |
@@ -577,8 +619,8 @@ has another name" below before you unpack: there is one more thing to do.
    or "Export" for it (often inside a tool called phpMyAdmin: open the database, choose "Export", keep the
    format "SQL", and press the button). Export the **whole** database, every table. The folder: download it with
    the file manager, as under "Straight afterwards" above. Keep the two side by side. If you can, download the
-   `_uploads` folder as well (your organisation's logo is in `_uploads/brand/`; it is not in a database backup, so
-   it has to be copied when the portal moves to another server). **Keep the zip of the version you are running now**, too: the way back, at the end
+   `_uploads` folder as well (your organisation's logo is in `_uploads/brand/`; the portal's own backups carry it,
+   but your hosting panel's database export does not). **Keep the zip of the version you are running now**, too: the way back, at the end
    of this guide, needs it.
 3. **Look at the web folder's rules file, `portal/public_html/.htaccess`.** Unpacking replaces it with the
    package's own. Some hosting panels write lines of their own into that file, most often the lines that choose

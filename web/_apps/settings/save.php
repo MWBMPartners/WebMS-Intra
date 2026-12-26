@@ -202,6 +202,38 @@ if ($settingId > 0) {
     $isPortalWideRow = ($existing['siteID'] === null);
     $storedKey       = (string) $existing['settingKey'];
 
+    // 🔐 D-289: the backup schedule and the off-site destination ask for a sign-in within the last five minutes
+    //    on the backup pages; the same rows are stored by this editor, so it asks too. Before any write.
+    if (\Portal\Core\SelfServicePassword::isBackupSettingKey($storedKey) === true
+        && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+    ) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a backup setting and needs a recent sign-in',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been changed.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
+    // 🔐 D-289: the backup schedule and the off-site destination ask for a sign-in within the last five minutes
+    //    on the backup pages; the same rows are stored by this editor, so it asks too. Before any write.
+    if (\Portal\Core\SelfServicePassword::isBackupSettingKey($storedKey) === true
+        && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+    ) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a backup setting and needs a recent sign-in',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been changed.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
     // 🔒 The giving-records rule is changed on its own page, never here
     //    (roll-out package A2b). That page un-ticks "confirmed" when the
     //    figure changes and refuses a change that would clear kept donor
@@ -272,6 +304,61 @@ if ($settingId > 0) {
             $_SESSION['user_id'] ?? null
         );
         $_SESSION['flash_msg']  = \Portal\Core\Currency::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ⛪ The denomination and the day of worship (D-294): changed only on
+    //    Admin, Settings, Denomination, where choosing alone changes nothing
+    //    else and every offer is a separate tick. This editor would store any
+    //    text for them.
+    if (\Portal\Core\Denominations::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is changed only at Admin, Settings, Denomination',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\Denominations::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ✝️ The Catholic liturgical calendar (D-299): withheld only on its own page.
+    if (\Portal\Core\LiturgicalCalendar::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a Catholic calendar setting and can only be changed at Admin, Calendar',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\LiturgicalCalendar::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ⛪ The church organisation list (D-298): set on its own page, where the stricter
+    //    level wins; an installation-wide "on" made here would be ignored.
+    if (\Portal\Core\ChurchList::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a church organisation list setting and can only be changed at Admin, Integrations',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\ChurchList::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // 🇬🇧 The UK government services settings (D-291): on, off and withheld are set on
+    //    Admin, Integrations, UK government services, where the stricter level wins. A
+    //    row made here could be an installation-wide "on" (which is ignored) or a key
+    //    kept in the open.
+    if (\Portal\Core\UkGovServices::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a UK government services setting and can only be changed at Admin, Integrations, UK government services',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\UkGovServices::LOCKED_MESSAGE;
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();
@@ -946,6 +1033,38 @@ if ($settingId > 0) {
         exit();
     }
 
+    // 🔐 D-289: the backup schedule and the off-site destination ask for a sign-in within the last five minutes
+    //    on the backup pages; the same rows are stored by this editor, so it asks too. Before any write.
+    if (\Portal\Core\SelfServicePassword::isBackupSettingKey($settingKey) === true
+        && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+    ) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a backup setting and needs a recent sign-in',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been changed.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
+    // 🔐 D-289: the backup schedule and the off-site destination ask for a sign-in within the last five minutes
+    //    on the backup pages; the same rows are stored by this editor, so it asks too. Before any write.
+    if (\Portal\Core\SelfServicePassword::isBackupSettingKey($settingKey) === true
+        && \Portal\Core\SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+    ) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a backup setting and needs a recent sign-in',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing has been changed.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+
     // 🔒 Nor may one of the giving-records settings be ADDED here for this
     //    organisation: adding its own "confirmed" row is exactly how an
     //    organisation that has confirmed nothing would start having kept
@@ -1006,6 +1125,58 @@ if ($settingId > 0) {
             $_SESSION['user_id'] ?? null
         );
         $_SESSION['flash_msg']  = \Portal\Core\Currency::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ⛪ Nor the denomination or the day of worship (D-294): their own page.
+    if (\Portal\Core\Denominations::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is changed only at Admin, Settings, Denomination',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\Denominations::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ✝️ The Catholic liturgical calendar (D-299): withheld only on its own page.
+    if (\Portal\Core\LiturgicalCalendar::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a Catholic calendar setting and can only be changed at Admin, Calendar',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\LiturgicalCalendar::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ⛪ The church organisation list (D-298): set on its own page, where the stricter
+    //    level wins; an installation-wide "on" made here would be ignored.
+    if (\Portal\Core\ChurchList::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a church organisation list setting and can only be changed at Admin, Integrations',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\ChurchList::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // 🇬🇧 The UK government services settings (D-291): on, off and withheld are set on
+    //    Admin, Integrations, UK government services, where the stricter level wins. A
+    //    row made here could be an installation-wide "on" (which is ignored) or a key
+    //    kept in the open.
+    if (\Portal\Core\UkGovServices::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a UK government services setting and can only be changed at Admin, Integrations, UK government services',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\UkGovServices::LOCKED_MESSAGE;
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();

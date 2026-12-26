@@ -71,6 +71,7 @@ use Portal\Core\BackupArchive;
 use Portal\Core\DbBackup;
 use Portal\Core\Logger;
 use Portal\Core\Router;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -129,6 +130,14 @@ if (App::isRootAdmin() === false) {
 }
 
 $userId = isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null;
+
+// 🔐 D-289: downloading a backup asks for a sign-in within the last five
+//    minutes, for everybody. Asked before the snapshot is even named, so nothing
+//    is read or packed for a session that has not just proved who it is.
+if (SelfServicePassword::recentlyProvedThemselves((int) $userId) === false) {
+    $refuse(SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' Nothing was downloaded.');
+    return;
+}
 
 // ✅ The snapshot's name, through the one test for a name from a browser.
 $name = $_POST['name'] ?? '';
