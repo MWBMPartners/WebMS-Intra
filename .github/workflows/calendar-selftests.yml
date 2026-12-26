@@ -262,7 +262,7 @@ jobs:
             sleep 1
           done
           docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e 'SELECT VERSION(), @@collation_server'
-          for db in selftest_visibility selftest_resolver selftest_importer selftest_feedadmin selftest_notifier selftest_holidays selftest_reservedwords selftest_calimport selftest_eventaddress selftest_eventdaterange selftest_eventsuggester selftest_signinlimits selftest_heldtexts selftest_hdisp selftest_hpub; do
+          for db in selftest_visibility selftest_resolver selftest_importer selftest_feedadmin selftest_notifier selftest_holidays selftest_reservedwords selftest_calimport selftest_eventaddress selftest_eventdaterange selftest_eventsuggester selftest_signinlimits selftest_heldtexts selftest_hdisp selftest_hpub selftest_lit; do
             docker exec -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP -e "CREATE DATABASE ${db}"
             docker exec -i -e MYSQL_PWD="$SELFTEST_DB_PASS" "$MYSQL_CID" "$DB_CLIENT" -uroot -h 127.0.0.1 --protocol=TCP "${db}" < web/_sql/full_schema.sql > /dev/null
             echo "built ${db}"
@@ -553,3 +553,13 @@ jobs:
           SELFTEST_DB_NAME: selftest_hpub
           SELFTEST_WEB_PORT: '9441'
         run: php tools/public-holidays-selftest.php
+
+      # ✝️ D-299: the Catholic calendar's page, the import job and the event
+      #    page over HTTP against a stand-in. ⚠️ Not yet a live gate (#754).
+      - name: 'Catholic liturgical calendar self-test (D-299)'
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_lit
+          SELFTEST_WEB_PORT: '9454'
+        run: php tools/liturgical-calendar-selftest.php
+

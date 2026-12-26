@@ -535,6 +535,18 @@ and whoever runs the installation can withhold any of them. No installation has 
 these services (real GOV.UK answers were saved and checked on 25 December 2026; no successful Ordnance Survey
 answer has been seen). The guide for administrators is Help, UK Government Services.
 
+### The church list and the Catholic calendar: web addresses your server must be able to reach
+
+Only if an administrator switches one on. Both are asked over https, from the server:
+
+- `orgmast.adventist.info` — the Adventist church's published list of its organisations (Admin, Integrations,
+  Church list; Adventist churches).
+- `litcal.johnromanodorazio.com` — the Liturgical Calendar API (Admin, Calendar, Catholic liturgical calendar).
+
+Nothing about a person is sent. We found no terms of use for either service, and no installation has yet asked either
+of them for real: both were built from answers saved on 26 December 2026. Both run from the existing "import outside
+calendars" scheduled job; no new job or key is needed.
+
 ## What the installer leaves on the hosting account
 
 | In `portal/` | What it is |

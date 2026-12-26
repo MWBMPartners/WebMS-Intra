@@ -125,6 +125,11 @@ declare(strict_types=1);
 
 namespace Portal\Core;
 
+// Loaded here as well as by the portal's autoloader: some self-tests load
+// classes by hand.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'LiturgicalCalendar.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'LiturgicalSource.php';
+
 final class FeedAdmin
 {
     // =========================================================================
@@ -1241,6 +1246,15 @@ final class FeedAdmin
             return [
                 'ok' => false, 'status' => 'refused',
                 'message' => 'This calendar is the organisation\'s public holidays. Change it on the Public holidays page (Admin, Calendar, Public holidays).',
+                'sentBack' => 0, 'refreshNeeded' => false,
+            ];
+        }
+
+        // ✝️ The same for the Catholic liturgical calendar (D-299).
+        if (LiturgicalCalendar::isLiturgicalFeed($db, $feedId) === true) {
+            return [
+                'ok' => false, 'status' => 'refused',
+                'message' => 'This calendar is the organisation\'s Catholic calendar. Change it on its own page (Admin, Calendar, Catholic liturgical calendar).',
                 'sentBack' => 0, 'refreshNeeded' => false,
             ];
         }

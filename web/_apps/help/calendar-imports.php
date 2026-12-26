@@ -122,6 +122,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         has yet fetched one for itself. If a list changes shape, nothing is imported and the page says so. Both of
         these lists' licences ask for a credit, which the portal shows with the holidays.
     </p>
+    <p>A church can also switch on a <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/calendar'), ENT_QUOTES, 'UTF-8'); ?>">Catholic calendar of feast days</a> for five countries; it has a page of its own and is off until chosen.</p>
     <p>
         To add one, open <a href="<?php echo $esc($feedsUrl); ?>">Outside calendars</a> and choose
         <strong>Add an outside calendar</strong>. Paste the calendar's published address. An address that starts

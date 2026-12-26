@@ -58,8 +58,16 @@ final class UkGovFetcher implements Fetcher
      */
     public static array $selfTestBases = [];
 
-    public function __construct(private readonly bool $isSelfTestDatabase = false)
-    {
+    /**
+     * @param string $purpose The words the User-Agent says the request is for.
+     *                        Other connections (the Adventist church list, the
+     *                        Catholic calendar) use this same wrapper with their
+     *                        own words; the default is unchanged.
+     */
+    public function __construct(
+        private readonly bool $isSelfTestDatabase = false,
+        private readonly string $purpose = 'government service',
+    ) {
     }
 
     public function get(string $address, int $maxBytes, int $seconds, int $redirects): Answer
@@ -88,7 +96,7 @@ final class UkGovFetcher implements Fetcher
                 'maxRedirects'   => $redirects,
                 'httpsOnly'      => $httpsOnly,
                 'accept'         => 'application/json',
-                'purpose'        => 'government service',
+                'purpose'        => $this->purpose,
             ]);
         } catch (\Throwable) {
             return new Answer(0, '', 'unreachable');

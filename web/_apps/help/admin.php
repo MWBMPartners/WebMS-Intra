@@ -82,6 +82,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     'admin-sign-in' => 'Signing in and accounts',
     'admin-integrations' => 'E-mail, Teams, Zoom and document links',
     'uk-services' => 'UK government services: bank holidays, GOV.UK and Ordnance Survey',
+    'church-list' => 'Adventist church organisation list',
     'admin-api-and-alerts' => 'API, webhooks, push and texts',
     'admin-safety' => 'Health, backups, upgrades and emergency shutdown',
     'admin-privacy' => 'Privacy, retention and erasure',

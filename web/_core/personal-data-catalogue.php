@@ -3450,6 +3450,31 @@ return [
                     . 'bank\'s date and the moment the portal stored it. Nothing about any person',
         'columns'  => [],
     ],
+    'tblChurchListEntry' => [
+        'decision' => 'not-personal',
+        // D-298, migration 517.
+        'reason'   => 'The published list of the church\'s organisations: names of bodies such as unions and '
+                    . 'conferences, their codes and unit numbers. No person, address or telephone number is kept',
+        'columns'  => [],
+    ],
+    'tblChurchListFetch' => [
+        'decision' => 'not-personal',
+        'reason'   => 'When the church organisation list was last asked for, a fixed word for why it failed and a '
+                    . 'count. Nothing about any person, and never the reply itself',
+        'columns'  => [],
+    ],
+    'tblLiturgicalAnswer' => [
+        'decision' => 'not-personal',
+        'reason'   => 'The days of the Catholic year from the Liturgical Calendar API for one country, language and year, '
+                    . 'and when it was last asked for. Nothing about any person',
+        'columns'  => [],
+    ],
+    'tblChurchListMatch' => [
+        'decision' => 'not-personal',
+        'reason'   => 'One organisation\'s accepted place in the church\'s structure. It has no column for who '
+                    . 'accepted it; that is in the activity log, which an erasure reaches through its userID',
+        'columns'  => [],
+    ],
     'tblExchangeRateFetch' => [
         'decision' => 'not-personal',
         // #993, migration 301.

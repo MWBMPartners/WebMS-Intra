@@ -892,7 +892,7 @@ endif;
                     ?></span>
                 <?php endif; ?>
                 <?php if ($holiday !== null): ?>
-                    <span class="badge bg-info text-dark" data-public-holiday><i class="fa-solid fa-calendar-day me-1" aria-hidden="true"></i>Public holiday</span>
+                    <span class="badge bg-info text-dark"<?php echo $holiday['source'] === 'liturgical' ? ' data-liturgical-day' : ' data-public-holiday'; ?>><i class="fa-solid fa-calendar-day me-1" aria-hidden="true"></i><?php echo htmlspecialchars($holiday['badge'], ENT_QUOTES, 'UTF-8'); ?></span>
                 <?php endif; ?>
                 <?php if ($event['typeName'] !== null): ?>
                     <span class="badge bg-secondary"><?php echo htmlspecialchars($event['typeName'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -1023,7 +1023,7 @@ endif;
             <?php if ($holiday !== null): ?>
                 <!-- 🎌 Public holiday: no answer box, and where the date came from (D-288) -->
                 <p class="small text-muted mb-4" data-holiday-note>
-                    <?php echo htmlspecialchars(\Portal\Core\HolidayEventFacts::NO_ANSWERS_WORDS, ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars($holiday['noAnswers'], ENT_QUOTES, 'UTF-8'); ?>
                     <?php if ($canSeeFull === true): ?>
                         <?php echo htmlspecialchars($holiday['words'], ENT_QUOTES, 'UTF-8'); ?>
                         Source: <?php echo htmlspecialchars($holiday['sourceName'], ENT_QUOTES, 'UTF-8'); ?>.

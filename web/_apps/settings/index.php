@@ -336,6 +336,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             header('Location: ' . Site::url('settings'));
             exit();
         }
+        // ✝️ The Catholic liturgical calendar (D-299): withheld only on its own page.
+        if ($lockedKey !== null && \Portal\Core\LiturgicalCalendar::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is a Catholic calendar setting and can only be changed at Admin, Calendar',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\LiturgicalCalendar::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
+        // ⛪ The church organisation list (D-298): deleting a row here would change what
+        //    is switched on or withheld without the page that explains it.
+        if ($lockedKey !== null && \Portal\Core\ChurchList::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
+            Logger::activity(
+                'SettingsDeleteRefused',
+                'Refused: "' . (string) $lockedKey['settingKey'] . '" is a church organisation list setting and can only be changed at Admin, Integrations',
+                $_SESSION['user_id'] ?? null
+            );
+            $_SESSION['flash_msg']  = \Portal\Core\ChurchList::LOCKED_MESSAGE;
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('settings'));
+            exit();
+        }
         // 🇬🇧 The UK government services settings (D-291): deleting one here would change
         //    what is switched on or withheld without the page that explains it.
         if ($lockedKey !== null && \Portal\Core\UkGovServices::lockedInGeneralEditor((string) $lockedKey['settingKey']) === true) {
@@ -1209,6 +1234,10 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                     $denominationLocked = \Portal\Core\Denominations::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the UK government services settings (D-291), changed on their own page.
                                     $ukGovLocked = \Portal\Core\UkGovServices::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 🔒 And the church organisation list (D-298), changed on its own page.
+                                    $churchListLocked = \Portal\Core\ChurchList::lockedInGeneralEditor((string) $row['settingKey']);
+                                    // 🔒 And the Catholic liturgical calendar (D-299), changed on its own page.
+                                    $litcalLocked = \Portal\Core\LiturgicalCalendar::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 And the two sign-in group settings, changed on the Sign-in groups page.
                                     $ssoGroupsLocked = \Portal\Core\SsoGroupRoles::lockedInGeneralEditor((string) $row['settingKey']);
                                     // 🔒 #845: ONE answer each to "is Edit offered" and "is Delete
@@ -1243,7 +1272,7 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                         || $outsideLocked === true || $registrationsLocked === true || $activityLogLocked === true
                                         || $geocodeCacheLocked === true || $memberLimitsLocked === true
                                         || $copiedRuleLocked === true || $foyerLocked === true || $webhookPortsLocked === true
-                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $denominationLocked === true || $ukGovLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
+                                        || $transcriptLocked === true || $transcriptProgramLocked === true || $currencyLocked === true || $countryLocked === true || $exchangeRatesLocked === true || $denominationLocked === true || $ukGovLocked === true || $churchListLocked === true || $litcalLocked === true || $ssoGroupsLocked === true || $rowRefusal !== null;
                                     $deleteLocked = $editLocked === true || $isGivingRule === true;
                                     ?>
                                     <?php if ($editLocked === true): ?>
@@ -1321,6 +1350,10 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/settings/denomination'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Settings, Denomination</a>
                                     <?php elseif ($ukGovLocked === true): ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, UK government services</a>
+                                    <?php elseif ($churchListLocked === true): ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/church-list'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Adventist church organisation list</a>
+                                    <?php elseif ($litcalLocked === true): ?>
+                                        <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/calendar/liturgical'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Calendar, Catholic liturgical calendar</a>
                                     <?php elseif ($ssoGroupsLocked === true): ?>
                                         <?php /* Each organisation's own choice, set on the Sign-in groups page. */ ?>
                                         <a class="small" href="<?php echo htmlspecialchars(Site::url('admin/integrations/sso-groups'), ENT_QUOTES, 'UTF-8'); ?>">Changed at Admin, Integrations, Sign-in groups</a>

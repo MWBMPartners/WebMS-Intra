@@ -44,6 +44,8 @@ require dirname(__DIR__, 2) . '/stands-alone-reader.php';
 /** Every function of PHP these libraries may call. */
 const UKGOV_ALLOWED_FUNCTIONS = [
     // text and lists
+    // 'explode', 'is_int' added for the church list reader (D-298): pure text and list work.
+    'explode', 'is_int',
     'array_is_list', 'array_keys', 'array_map', 'array_unique', 'array_values', 'count', 'implode', 'in_array', 'is_array', 'is_string',
     'max', 'min', 'preg_match', 'preg_replace', 'rawurlencode', 'str_replace', 'strlen', 'strncmp', 'strpos',
     'strtolower', 'strtoupper', 'substr', 'trim',
@@ -67,12 +69,12 @@ foreach (array_slice($argv, 1) as $argument) {
 $realCore = dirname(__DIR__, 3) . '/web/_core';
 
 exit(standsAloneMain([
-    'label'            => 'UK services library',
+    'label'            => 'UK services and church list libraries',
     'hint'             => 'interfaces (its Fetcher, the key and the address it is handed) instead.',
-    'roots'            => [$core . '/ukgov', $core . '/connections'],
-    'loaders'          => [$core . '/ukgov/autoload.php', $core . '/connections/autoload.php'],
-    'namespaces'       => ['MWBM\\UkServices' => $core . '/ukgov/src', 'MWBM\\Connections' => $core . '/connections/src'],
-    'proofNamespaces'  => ['MWBM\\UkServices' => $realCore . '/ukgov/src', 'MWBM\\Connections' => $realCore . '/connections/src'],
+    'roots'            => [$core . '/ukgov', $core . '/churchlist', $core . '/connections'],
+    'loaders'          => [$core . '/ukgov/autoload.php', $core . '/churchlist/autoload.php', $core . '/connections/autoload.php'],
+    'namespaces'       => ['MWBM\\UkServices' => $core . '/ukgov/src', 'MWBM\\ChurchList' => $core . '/churchlist/src', 'MWBM\\Connections' => $core . '/connections/src'],
+    'proofNamespaces'  => ['MWBM\\UkServices' => $realCore . '/ukgov/src', 'MWBM\\ChurchList' => $realCore . '/churchlist/src', 'MWBM\\Connections' => $realCore . '/connections/src'],
     'allowedFunctions' => UKGOV_ALLOWED_FUNCTIONS,
     'takesACallback'   => ['array_map', 'spl_autoload_register'],
     'allowedClasses'   => ['Throwable', 'LogicException', 'InvalidArgumentException', 'Closure', 'WeakMap', 'SensitiveParameter'],

@@ -387,4 +387,25 @@ return [
     'noticeboard.w.category_c' => 'Categori',
     'noticeboard.w.paste_canva_code' => '…neu gludwch god mewnblannu Canva  —  yn Canva: Share → More → ‹›Embed → Copy',
 
+    // ⛪ Our place in the church (D-298). Welsh wording needs checking by a Welsh speaker.
+    'ourplace.title'                         => 'Ein lle yn yr eglwys',
+    'ourplace.intro_belongs'                 => 'Dyma lle mae ein sefydliad yn perthyn, o\'r eglwys fyd-eang i lawr.',
+    'ourplace.intro_self'                    => 'Mae ein sefydliad yn rhan o strwythur yr eglwys, o\'r eglwys fyd-eang i lawr.',
+    'ourplace.thatisus'                            => 'Dyna ni',
+    'ourplace.setup'                         => 'Nid oes dim yn cael ei ddangos i aelodau eto. Mae angen i weinyddwr ddewis yn gyntaf ble mae\'r sefydliad yn perthyn.',
+    'ourplace.setup_link'                    => 'Ei sefydlu',
+    'ourplace.source'                        => 'O restr gyhoeddedig Eglwys Adfentyddion y Seithfed Dydd. Fe\'i gwiriwyd ddiwethaf ar :date.',
+    'ourplace.stale'                         => 'Gallai hyn fod wedi dyddio.',
+    'ourplace.kind.AG'                       => 'eglwys fyd-eang',
+    'ourplace.kind.AD'                       => 'adran',
+    'ourplace.kind.ADB'                      => 'swyddfa adran',
+    'ourplace.kind.AUC'                      => 'cynhadledd undeb',
+    'ourplace.kind.AUM'                      => 'cenhadaeth undeb',
+    'ourplace.kind.AUOCC'                    => 'undeb eglwysi',
+    'ourplace.kind.AUOCM'                    => 'undeb eglwysi',
+    'ourplace.kind.ALC'                      => 'cynhadledd',
+    'ourplace.kind.ALM'                      => 'cenhadaeth neu faes',
+    'ourplace.kind.ALR'                      => 'rhanbarth lleol',
+    'ourplace.kind.ALF'                      => 'gorsaf faes',
+
 ];

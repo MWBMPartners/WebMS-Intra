@@ -7210,10 +7210,16 @@ CREATE TABLE IF NOT EXISTS `tblExternalFeeds` (
     `holidayMapping`      TEXT         DEFAULT NULL COMMENT 'Public holidays, described data service only: where in its answer the date and the name are (JSON)',
     `holidayImportedFor`  CHAR(64)     DEFAULT NULL COMMENT 'Public holidays: fingerprint of source, place and address at the last complete import',
     `holidaySlot`         TINYINT GENERATED ALWAYS AS (IF(`holidaySource` IS NULL, NULL, 1)) VIRTUAL COMMENT 'Worked out: 1 for a holiday source, empty otherwise; with siteID it keeps ONE holiday source per organisation',
+    `litcalNation`        CHAR(2)      DEFAULT NULL COMMENT 'NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)',
+    `litcalLocale`        VARCHAR(10)  DEFAULT NULL COMMENT 'Liturgical calendar: fr_CA, or empty for the calendar''s own language',
+    `litcalDetail`        ENUM('main','feasts') DEFAULT NULL COMMENT 'Liturgical calendar: main days only, or feasts and memorials too',
+    `litcalImportedFor`   CHAR(64)     DEFAULT NULL COMMENT 'Liturgical calendar: fingerprint of the choice the last import was made for',
+    `litcalSlot`          TINYINT GENERATED ALWAYS AS (IF(`litcalNation` IS NULL, NULL, 1)) VIRTUAL COMMENT 'Worked out: 1 for a liturgical calendar, empty otherwise; with siteID it keeps ONE per organisation',
     PRIMARY KEY (`feedID`),
     KEY `idx_feed_site_active` (`siteID`, `isActive`),
     KEY `idx_feed_due` (`isActive`, `nextFetchAt`),
     UNIQUE KEY `uq_feed_holiday_slot` (`siteID`, `holidaySlot`),
+    UNIQUE KEY `uq_feed_litcal_slot` (`siteID`, `litcalSlot`),
     CONSTRAINT `fk_feed_site`    FOREIGN KEY (`siteID`)     REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE,
     CONSTRAINT `fk_feed_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL,
     CONSTRAINT `fk_feed_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers`(`userID`) ON DELETE SET NULL
@@ -14012,4 +14018,140 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('516_help_uk_services.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 517_church_list.sql ──
+CREATE TABLE IF NOT EXISTS `tblChurchListEntry` (
+    `listKey`      VARCHAR(20)  NOT NULL COMMENT 'Which published list (adventist)',
+    `entryCode`    VARCHAR(20)  NOT NULL COMMENT 'The church''s own code for the body',
+    `unitID`       INT UNSIGNED NOT NULL COMMENT 'The body''s unit number',
+    `parentUnitID` INT UNSIGNED DEFAULT NULL COMMENT 'The unit number directly above; empty for the top',
+    `kindCode`     VARCHAR(12)  NOT NULL COMMENT 'Kind code (AG, AD, AUC, ALC and so on)',
+    `entryName`    VARCHAR(200) NOT NULL COMMENT 'Official name, as published',
+    `treePath`     VARCHAR(255) NOT NULL COMMENT 'Unit numbers from the top down, |1||2|',
+    PRIMARY KEY (`listKey`, `entryCode`),
+    UNIQUE KEY `uq_churchlist_unit` (`listKey`, `unitID`),
+    KEY `idx_churchlist_name` (`listKey`, `entryName`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  COMMENT='The one copy of the Adventist church''s published organisation list (D-298). Replaced whole.';
+
+CREATE TABLE IF NOT EXISTS `tblChurchListFetch` (
+    `listKey`        VARCHAR(20) NOT NULL,
+    `lastAttemptUtc` DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC',
+    `lastSuccessUtc` DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC',
+    `nextDueUtc`     DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC',
+    `leaseUntilUtc`  DATETIME    DEFAULT NULL COMMENT 'A real moment, UTC: one run asks at a time',
+    `lastProblem`    VARCHAR(30) NOT NULL DEFAULT '' COMMENT 'A fixed word, never the reply',
+    `entryCount`     INT         NOT NULL DEFAULT 0,
+    PRIMARY KEY (`listKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  COMMENT='When the church organisation list was last asked for (D-298).';
+
+CREATE TABLE IF NOT EXISTS `tblChurchListMatch` (
+    `siteID`        INT          NOT NULL,
+    `listKey`       VARCHAR(20)  NOT NULL,
+    `entryCode`     VARCHAR(20)  NOT NULL,
+    `unitID`        INT UNSIGNED NOT NULL,
+    `matchKind`     ENUM('belongs','self') NOT NULL,
+    `showMembers`   TINYINT      NOT NULL DEFAULT 0,
+    `acceptedJson`  MEDIUMTEXT   NOT NULL COMMENT 'The accepted chain, top first (church-list-accepted.schema.json)',
+    `keptOursHash`  CHAR(64)     DEFAULT NULL COMMENT 'The difference the administrator chose to keep theirs over',
+    `acceptedAtUtc` DATETIME     NOT NULL COMMENT 'A real moment, UTC',
+    PRIMARY KEY (`siteID`),
+    CONSTRAINT `fk_churchlistmatch_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites`(`siteID`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+  COMMENT='What each organisation accepted from the church organisation list (D-298).';
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'churchlist.adventist.withheld', '0', '0', 0),
+    (NULL, 'churchlist.adventist.enabled', '0', '0', 0),
+    (NULL, 'our-place.enabled', '1', '1', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/integrations/church-list',      'admin/integrations/church-list/index.php', 1),
+    ('admin/integrations/church-list/save', 'admin/integrations/church-list/save.php',  1),
+    ('our-place',                           'our-place/index.php',                      1),
+    ('help/church-list',                    'help/church-list.php',                     1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('517_church_list.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 518_liturgical_calendar.sql ──
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalNation');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalNation` CHAR(2) DEFAULT NULL COMMENT ''NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)'' AFTER `holidaySlot`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalLocale');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalLocale` VARCHAR(10) DEFAULT NULL COMMENT ''Liturgical calendar: fr_CA, or empty for the calendar''''s own language'' AFTER `litcalNation`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalDetail');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalDetail` ENUM(''main'',''feasts'') DEFAULT NULL COMMENT ''Liturgical calendar: main days only, or feasts and memorials too'' AFTER `litcalLocale`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalImportedFor');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalImportedFor` CHAR(64) DEFAULT NULL COMMENT ''Liturgical calendar: fingerprint of the choice the last import was made for'' AFTER `litcalDetail`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalSlot');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalSlot` TINYINT GENERATED ALWAYS AS (IF(`litcalNation` IS NULL, NULL, 1)) VIRTUAL COMMENT ''Worked out: 1 for a liturgical calendar, empty otherwise; with siteID it keeps ONE per organisation'' AFTER `litcalImportedFor`',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+SET @lc_has := (SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND INDEX_NAME = 'uq_feed_litcal_slot');
+SET @lc_sql := IF(@lc_has = 0,
+    'ALTER TABLE `tblExternalFeeds` ADD UNIQUE KEY `uq_feed_litcal_slot` (`siteID`, `litcalSlot`)',
+    'SELECT 1');
+PREPARE lc_stmt FROM @lc_sql;
+EXECUTE lc_stmt;
+DEALLOCATE PREPARE lc_stmt;
+
+CREATE TABLE IF NOT EXISTS `tblLiturgicalAnswer` (
+    `nation`         CHAR(2)      NOT NULL COMMENT 'CA, IT, NL, US or VA',
+    `localeKey`      VARCHAR(10)  NOT NULL DEFAULT '' COMMENT 'fr_CA, or empty for the calendar''s own language',
+    `yearNo`         SMALLINT     NOT NULL,
+    `lastAttemptUtc` DATETIME     DEFAULT NULL COMMENT 'UTC moment the service was last asked',
+    `lastSuccessUtc` DATETIME     DEFAULT NULL COMMENT 'UTC moment of the answer stored',
+    `lastProblem`    VARCHAR(30)  DEFAULT NULL COMMENT 'One fixed word; never the address or the answer',
+    `entriesJson`    MEDIUMTEXT   DEFAULT NULL COMMENT 'The days kept (web/_core/data/liturgical-answer.schema.json)',
+    PRIMARY KEY (`nation`, `localeKey`, `yearNo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) VALUES
+    (NULL, 'litcal.catholic.withheld', '0', '0', 0)
+ON DUPLICATE KEY UPDATE `defaultValue` = VALUES(`defaultValue`);
+
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('admin/calendar/liturgical',      'admin/calendar/liturgical.php',      1),
+    ('admin/calendar/liturgical/save', 'admin/calendar/liturgical-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('518_liturgical_calendar.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

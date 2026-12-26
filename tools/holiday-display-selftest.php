@@ -482,7 +482,7 @@ function hdPlant(string $name, string $relative, string $find, string $replace, 
 hdPlant(
     'P1 the RSVP handler no longer refuses a holiday',
     '_apps/calendar/rsvp.php',
-    'if (\\Portal\\Core\\HolidayEventFacts::forEvent($mysqli, $eventId, $siteId) !== null) {',
+    'if ($noAnswerDay !== null) {',
     'if (false) {',
     ['B01', 'B03'],
     ['A0', 'C0']
@@ -498,7 +498,7 @@ hdPlant(
 hdPlant(
     'P3 the invitation page forgets to refuse a holiday',
     '_apps/calendar/rsvp-by-link.php',
-    'if (\\Portal\\Core\\HolidayEventFacts::forEvent($mysqli, (int) $invite[\'eventID\'], (int) $invite[\'siteID\']) !== null) {',
+    'if ($noAnswerDay !== null) {',
     'if (false) {',
     ['C01', 'C02'],
     ['A0', 'B0']

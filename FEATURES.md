@@ -2504,3 +2504,9 @@ reads as reassurance. Run the loop above — it takes seconds.
 - Admin: History filters and CSV export, error-log batch resolve, user filters, Jump to, role filter; backup dates on the organisation's clock; "Changed" mark and "Go back" in Settings, Advanced.
 - Admin, Maintenance: sign everybody out, make everybody choose a new password, change the encryption key.
 - Dashboard tile descriptions, welcome card, no-apps message; Help search; twenty Help guides; one shared message box on every page.
+
+## Adventist church list and Catholic calendar (D-298, D-299)
+
+- Admin, Integrations, Church list (Adventist churches): accept the published list, show "Our place in the church" to members. Off by default; nothing about members is sent.
+- Admin, Calendar, Catholic liturgical calendar (churches): feast days for the United States, Canada, Italy, the Netherlands or the Vatican; preview first; weekly check; off by default. None for the United Kingdom or Ireland.
+
