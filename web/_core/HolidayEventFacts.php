@@ -52,16 +52,30 @@ final class HolidayEventFacts
     /** The sentence a page prints when a refused answer is for a holiday. */
     public const NO_ANSWERS_WORDS = 'This is a public holiday, so it does not take answers.';
 
+    /** The kind of a day from the Catholic liturgical calendar (D-299). */
+    public const SOURCE_LITURGICAL = 'liturgical';
+
+    /** @var bool|null whether the liturgical column exists, worked out once per request */
+    private static ?bool $litcalThere = null;
+
     /** @var bool|null whether the holiday column exists, worked out once per request */
     private static ?bool $columnThere = null;
 
     /**
-     * 🔎 The holiday facts of one event, or null when it is not a holiday.
+     * 🔎 The facts of one event that takes no answers: a public holiday, or a day
+     * of the Catholic liturgical calendar (`source` = `liturgical`, D-299). Null
+     * for every other event. `badge` and `noAnswers` are the words a page shows.
      *
-     * @return array{source:string, official:bool, sourceName:string, words:string}|null
+     * Works with either set of columns missing.
+     *
+     * @return array{source:string, official:bool, sourceName:string, words:string, badge:string, noAnswers:string}|null
      */
     public static function forEvent(\mysqli $db, int $eventId, int $siteId): ?array
     {
+        $liturgical = self::liturgicalFor($db, $eventId, $siteId);
+        if ($liturgical !== null) {
+            return $liturgical;
+        }
         if (self::columnExists($db) === false) {
             return null;
         }
@@ -91,11 +105,50 @@ final class HolidayEventFacts
             'source'     => $source,
             'official'   => $official,
             'sourceName' => (string) $row['name'],
+            'badge'      => 'Public holiday',
+            'noAnswers'  => self::NO_ANSWERS_WORDS,
             'words'      => $official === true
                 ? 'The date comes from an official source.'
                 : ($source === self::SOURCE_DATA_SERVICE
                     ? 'The date comes from a data service that an administrator of this organisation set up. Please check anything important.'
                     : 'The date comes from a general list of public holidays, not from an official government source. Please check anything important.'),
+        ];
+    }
+
+    /** The same question for the liturgical calendar. Never throws. */
+    private static function liturgicalFor(\mysqli $db, int $eventId, int $siteId): ?array
+    {
+        try {
+            if (self::$litcalThere === null) {
+                $result = $db->query("SHOW COLUMNS FROM tblExternalFeeds LIKE 'litcalNation'");
+                self::$litcalThere = $result instanceof \mysqli_result && $result->num_rows > 0;
+            }
+            if (self::$litcalThere !== true) {
+                return null;
+            }
+            $stmt = $db->prepare(
+                'SELECT ef.name FROM tblEvents e '
+                . 'JOIN tblExternalFeeds ef ON ef.feedID = e.externalFeedID AND ef.siteID = e.siteID '
+                . 'WHERE e.eventID = ? AND e.siteID = ? AND e.externalFeedID IS NOT NULL AND ef.litcalNation IS NOT NULL LIMIT 1'
+            );
+            $stmt->bind_param('ii', $eventId, $siteId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+        } catch (\Throwable) {
+            return null;
+        }
+        if (is_array($row) === false) {
+            return null;
+        }
+
+        return [
+            'source'     => self::SOURCE_LITURGICAL,
+            'official'   => false,
+            'sourceName' => (string) $row['name'],
+            'badge'      => 'Liturgical calendar',
+            'noAnswers'  => LiturgicalCalendar::NO_ANSWERS_WORDS,
+            'words'      => 'The date comes from the Liturgical Calendar API, a volunteer-run service. A diocese may keep some days differently.',
         ];
     }
 
@@ -194,6 +247,7 @@ final class HolidayEventFacts
     public static function forgetColumnAnswer(): void
     {
         self::$columnThere = null;
+        self::$litcalThere = null;
     }
 
     /** Is the column there? A failed question counts as "no". */

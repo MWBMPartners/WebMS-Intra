@@ -1245,6 +1245,15 @@ final class FeedAdmin
             ];
         }
 
+        // ✝️ The same for the Catholic liturgical calendar (D-299).
+        if (LiturgicalCalendar::isLiturgicalFeed($db, $feedId) === true) {
+            return [
+                'ok' => false, 'status' => 'refused',
+                'message' => 'This calendar is the organisation\'s Catholic calendar. Change it on its own page (Admin, Calendar, Catholic liturgical calendar).',
+                'sentBack' => 0, 'refreshNeeded' => false,
+            ];
+        }
+
         $currentList = ($existing['audienceLevel'] === 'groups')
             ? ExternalAudience::current($db, $siteId, $feedId, 'feed', $feedId)
             : [];

@@ -709,4 +709,25 @@ return [
     'auth.fresh_sign_in_needed'           => 'For this change, please sign out and sign in again.',
     'auth.fresh_sign_in_needed_restored'  => 'You were kept signed in on this browser. For this change, please sign out and sign in again.',
 
+    // ⛪ Our place in the church (D-298).
+    'ourplace.title'                         => 'Our place in the church',
+    'ourplace.intro_belongs'                 => 'This is where our organisation belongs, from the world church down.',
+    'ourplace.intro_self'                    => 'Our organisation is part of the church\'s structure, from the world church down.',
+    'ourplace.thatisus'                            => 'That is us',
+    'ourplace.setup'                         => 'Nothing is shown to members yet. An administrator has to choose where this organisation belongs first.',
+    'ourplace.setup_link'                    => 'Set it up',
+    'ourplace.source'                        => 'From the Seventh-day Adventist Church\'s published list. We last checked it on :date.',
+    'ourplace.stale'                         => 'This may be out of date.',
+    'ourplace.kind.AG'                       => 'world church',
+    'ourplace.kind.AD'                       => 'division',
+    'ourplace.kind.ADB'                      => 'division office',
+    'ourplace.kind.AUC'                      => 'union conference',
+    'ourplace.kind.AUM'                      => 'union mission',
+    'ourplace.kind.AUOCC'                    => 'union of churches',
+    'ourplace.kind.AUOCM'                    => 'union of churches',
+    'ourplace.kind.ALC'                      => 'conference',
+    'ourplace.kind.ALM'                      => 'mission or field',
+    'ourplace.kind.ALR'                      => 'local region',
+    'ourplace.kind.ALF'                      => 'field station',
+
 ];

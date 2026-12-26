@@ -672,6 +672,28 @@ final class OutsideServices
             'why'       => 'So the library can point to a file or an official page that is kept there instead of holding a copy.',
             'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com', 'www.gov.uk'],
         ],
+        'churchList' => [
+            'name'      => 'The Adventist church\'s list of its organisations',
+            'setUp'     => 'organisation',
+            'companies' => 'The Seventh-day Adventist Church\'s own service (orgmast.adventist.info).',
+            'from'      => 'server',
+            'when'      => 'Only if an administrator of this organisation has switched it on: about once a month, and when an administrator '
+                         . 'asks for a check.',
+            'sends'     => 'Nothing about you or anybody else. Only the request for the published list, which carries this server\'s internet '
+                         . 'address and the product\'s name.',
+            'why'       => 'To show which conference and union this organisation belongs to, and to offer a change when one is renamed or moved.',
+            'hosts'     => ['orgmast.adventist.info'],
+        ],
+        'liturgicalCalendar' => [
+            'name'      => 'The Catholic liturgical calendar',
+            'setUp'     => 'organisation',
+            'companies' => 'The Liturgical Calendar API, a volunteer-run service (litcal.johnromanodorazio.com).',
+            'from'      => 'server',
+            'when'      => 'Only if an administrator of this organisation has switched it on, or asks to see the days first: at most about once a month for each year, and when an administrator asks for a check.',
+            'sends'     => 'Nothing about you or anybody else. Only the request for the published calendar: the country, the year and, for Canada, the language. It carries this server\'s internet address and the product\'s name.',
+            'why'       => 'To show the days of the Catholic year in the calendar.',
+            'hosts'     => ['litcal.johnromanodorazio.com'],
+        ],
         'videoUploads' => [
             'name'      => 'Uploading a video',
             'setUp'     => 'installation',

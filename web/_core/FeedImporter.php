@@ -401,6 +401,12 @@ final class FeedImporter
             return self::afterClaimHoliday($db, $feed, $trigger, $byUserId, $deadline, $runStart);
         }
 
+        // ✝️ A liturgical calendar (D-299) is read from the stored answers of the
+        //    Liturgical Calendar API, never downloaded as a calendar file.
+        if (is_string($feed['litcalNation'] ?? null) === true && $feed['litcalNation'] !== '') {
+            return self::afterClaimLiturgical($db, $feed, $trigger, $byUserId, $runStart);
+        }
+
         // ---------------------------------------------------------------------
         // 2️⃣ Download it
         // ---------------------------------------------------------------------
@@ -418,6 +424,20 @@ final class FeedImporter
                 $runStart,
                 'This calendar was the organisation\'s public holidays, but that choice was lost (an older backup may have been restored). '
                 . 'Switch public holidays on again at Admin, Calendar, Public holidays. Earlier events were kept.',
+                null,
+                0,
+                $trigger,
+                $byUserId
+            );
+        }
+        // ✝️ The same for a liturgical calendar that lost its columns.
+        if (LiturgicalSource::isOurAddress($url) === true) {
+            return self::recordFailure(
+                $db,
+                $feed,
+                $runStart,
+                'This calendar was the organisation\'s Catholic calendar, but that choice was lost (an older backup may have been restored). '
+                . 'Switch it on again at Admin, Calendar, Catholic liturgical calendar. Earlier events were kept.',
                 null,
                 0,
                 $trigger,
@@ -940,6 +960,174 @@ final class FeedImporter
     }
 
     // =========================================================================
+    // ✝️ The Catholic liturgical calendar (D-299): the importer's path
+    // =========================================================================
+
+    /**
+     * The same claim, lock, writer, resolver and history as a holiday source,
+     * reading the stored answers `LiturgicalSource` keeps for the whole
+     * installation. It asks the service only when that class allows it.
+     *
+     * A day is removed only by a WHOLE stored answer for the same year; a year
+     * with no stored answer is left exactly as it is.
+     *
+     * @param array<string,mixed> $feed
+     *
+     * @return array{outcome:string, message:string, newPending:int}
+     */
+    private static function afterClaimLiturgical(
+        \mysqli $db,
+        array $feed,
+        string $trigger,
+        ?int $byUserId,
+        string $runStart
+    ): array {
+        $feedId = (int) $feed['feedID'];
+        $siteId = (int) $feed['siteID'];
+        $nation = (string) $feed['litcalNation'];
+        $locale = (string) ($feed['litcalLocale'] ?? '');
+        $detail = (string) ($feed['litcalDetail'] ?? 'main');
+
+        // ⏸️ Withheld, or no longer a church: a pause. Nothing is asked or
+        //    removed and no failure is counted.
+        $why = LiturgicalCalendar::whyNotAllowed($db, $siteId);
+        if ($why !== null) {
+            self::waitLiturgical($db, $feedId, LiturgicalCalendar::CHECK_EVERY_MINS);
+
+            return self::answer('skipped', LiturgicalCalendar::refusalWords($why));
+        }
+
+        $zone     = self::zoneFor($db, $feed);
+        $thisYear = (int) (new DateTimeImmutable('now', $zone))->format('Y');
+        $held     = [];
+        $states   = [];
+        $problem  = false;
+        foreach ([$thisYear, $thisYear + 1] as $year) {
+            $got = LiturgicalSource::refresh($db, $nation, $locale, $year, $trigger === 'manual');
+            $stored = LiturgicalSource::stored($db, $nation, $locale, $year);
+            if ($stored !== null) {
+                $held[$year] = $stored['entries'];
+                continue;
+            }
+            $states[$year] = $got['state'];
+            if ($got['state'] === LiturgicalSource::FAILED) {
+                $problem = true;
+            }
+        }
+        // ⏳ When to look again: a week with both years; a day if the service
+        //    failed for a missing year; an hour if it is only our own limit.
+        $wait = count($held) === 2 ? LiturgicalCalendar::CHECK_EVERY_MINS
+            : ($problem === true ? LiturgicalCalendar::WAIT_FAILED_MINS : LiturgicalCalendar::WAIT_LIMIT_MINS);
+
+        if ($held === []) {
+            $message = LiturgicalCalendar::missingWords((string) reset($states));
+            if ($problem === false) {
+                self::waitLiturgical($db, $feedId, $wait);
+
+                return self::answer('skipped', $message);
+            }
+            $result = self::recordFailure($db, $feed, $runStart, $message, null, 0, $trigger, $byUserId);
+            self::waitLiturgical($db, $feedId, $wait);
+
+            return $result;
+        }
+
+        $occurrences = [];
+        foreach ($held as $entries) {
+            array_push($occurrences, ...LiturgicalCalendar::occurrencesFor($entries, $nation, $detail));
+        }
+
+        $db->begin_transaction();
+        $locked = self::lockFeed($db, $feedId);
+        if ($locked === null) {
+            $db->rollback();
+
+            return self::answer('failed', 'The calendar was switched off or deleted during the refresh.');
+        }
+        if ((int) $locked['isActive'] !== 1) {
+            $db->rollback();
+
+            return self::recordFailure($db, $feed, $runStart, 'The calendar was switched off or deleted during the refresh.', null, 0, $trigger, $byUserId);
+        }
+
+        // 🏁 Has the choice changed since this refresh read the row?
+        $now = $db->prepare('SELECT litcalNation, litcalLocale, litcalDetail FROM tblExternalFeeds WHERE feedID = ? FOR UPDATE');
+        $now->bind_param('i', $feedId);
+        $now->execute();
+        $row = $now->get_result()->fetch_assoc();
+        $now->close();
+        if ($row === null || (string) $row['litcalNation'] !== $nation
+            || (string) ($row['litcalLocale'] ?? '') !== $locale || (string) ($row['litcalDetail'] ?? 'main') !== $detail) {
+            $release = $db->prepare('UPDATE tblExternalFeeds SET nextFetchAt = UTC_TIMESTAMP(), refreshLeaseUntil = NULL WHERE feedID = ?');
+            $release->bind_param('i', $feedId);
+            $release->execute();
+            $release->close();
+            $db->commit();
+
+            return self::answer('skipped', 'The calendar chosen was changed while this check was running, so nothing was written. It will run again shortly.');
+        }
+
+        $fingerprint = LiturgicalCalendar::fingerprint($feed);
+        // A change of country or language replaces this year's and later days,
+        // but only once this year's new days are actually here.
+        $placeChanged = isset($held[$thisYear]) === true
+            && (string) ($feed['litcalImportedFor'] ?? '') !== ''
+            && (string) $feed['litcalImportedFor'] !== $fingerprint;
+
+        $counts      = self::writeOccurrences($db, $siteId, $feedId, $occurrences, $zone, $runStart);
+        $rowsRemoved = self::removeUnseenHolidays($db, $feedId, $runStart, array_keys($held), $placeChanged, $thisYear);
+        $resolved    = FeedResolver::resolveFeed($db, $feedId, new DateTimeImmutable($runStart, new DateTimeZone('UTC')));
+
+        $message = 'Refreshed: ' . count($occurrences) . ' days (' . $counts['added'] . ' added, ' . $rowsRemoved
+            . ' removed). The days reach ' . (string) max(array_keys($held)) . '.';
+        if (count($held) < 2) {
+            $message .= ' One year is not fetched yet.';
+        }
+        self::stampSuccess($db, $feedId, $message, count($occurrences), hash('sha256', (string) json_encode([$held, $detail])), false);
+
+        if (isset($held[$thisYear]) === true) {
+            $mark = $db->prepare('UPDATE tblExternalFeeds SET litcalImportedFor = ? WHERE feedID = ?');
+            $mark->bind_param('si', $fingerprint, $feedId);
+            $mark->execute();
+            $mark->close();
+        }
+        if (count($held) < 2) {
+            self::waitLiturgical($db, $feedId, $wait);
+        }
+
+        self::recordRun($db, [
+            'feedID'           => $feedId,
+            'siteID'           => $siteId,
+            'startedAt'        => $runStart,
+            'outcome'          => 'ok',
+            'httpStatus'       => null,
+            'message'          => $message,
+            'bytes'            => 0,
+            'eventsSeen'       => count($occurrences),
+            'rowsAdded'        => $counts['added'],
+            'rowsUpdated'      => $counts['updated'],
+            'rowsRemoved'      => $rowsRemoved,
+            'rowsSkipped'      => $counts['skipped'],
+            'awaitingApproval' => $resolved['pendingTotal'],
+            'triggeredBy'      => $trigger,
+            'triggeredByID'    => $byUserId,
+        ]);
+        self::pruneRuns($db, $feedId);
+        $db->commit();
+
+        return ['outcome' => 'ok', 'message' => $message, 'newPending' => $resolved['newPending']];
+    }
+
+    /** Give back the lease and look again in this many minutes. */
+    private static function waitLiturgical(\mysqli $db, int $feedId, int $minutes): void
+    {
+        $stmt = $db->prepare('UPDATE tblExternalFeeds SET refreshLeaseUntil = NULL, nextFetchAt = UTC_TIMESTAMP() + INTERVAL ? MINUTE WHERE feedID = ?');
+        $stmt->bind_param('ii', $minutes, $feedId);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    // =========================================================================
     // 🗑️ deleteFeed() — remove a calendar and everything it brought in
     // =========================================================================
 
@@ -1281,6 +1469,10 @@ final class FeedImporter
         $holidayColumns = (HolidayCalendar::columnsExist($db) === true)
             ? ', holidaySource, holidayCountry, holidayRegion, holidayMapping, holidayImportedFor'
             : '';
+        // ✝️ The same rule for the liturgical calendar's columns (migration 518).
+        if (LiturgicalCalendar::columnsExist($db) === true) {
+            $holidayColumns .= ', litcalNation, litcalLocale, litcalDetail, litcalImportedFor';
+        }
         $stmt = $db->prepare(
             'SELECT feedID, siteID, url, fetchEveryMins, timezone, isActive, '
             . 'consecutiveFailures, lastContentHash, lastCompleteAt' . $holidayColumns . ' '

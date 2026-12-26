@@ -587,6 +587,13 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/HolidaySources.php': 1,
         '_core/OutsideServices.php': 1,
     },
+    # ⛪ D-298: the Adventist church's organisation list. One address, in the library.
+    'orgmast.adventist.info': {
+        '_core/OutsideServices.php': 1,
+        '_core/churchlist/src/OrgList.php': 1,
+    },
+    # ✝️ D-299: the Liturgical Calendar API. One address, in the source class.
+    'litcal.johnromanodorazio.com': {'_core/OutsideServices.php': 1, '_core/LiturgicalSource.php': 1},
     'what3words.com': {
         '_apps/admin/integrations/what3words/index.php': 1,
         '_core/GeoLocation.php': 1,

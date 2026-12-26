@@ -198,8 +198,9 @@ if ($event === null) {
 //    only AFTER the visibility rule found the event, so a holiday the viewer may not
 //    see is still "Event not found." and this refusal tells nobody it exists. The page
 //    hides the box too, but a hidden box is not a rule.
-if (\Portal\Core\HolidayEventFacts::forEvent($mysqli, $eventId, $siteId) !== null) {
-    $_SESSION['flash_msg']  = \Portal\Core\HolidayEventFacts::NO_ANSWERS_WORDS;
+$noAnswerDay = \Portal\Core\HolidayEventFacts::forEvent($mysqli, $eventId, $siteId);
+if ($noAnswerDay !== null) {
+    $_SESSION['flash_msg']  = $noAnswerDay['noAnswers'];
     $_SESSION['flash_type'] = 'warning';
     header('Location: ' . $redirect);
     exit();

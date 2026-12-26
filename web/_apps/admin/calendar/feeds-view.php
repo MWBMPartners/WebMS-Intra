@@ -91,6 +91,7 @@ use Portal\Core\ExternalAudience;
 use Portal\Core\FeedAdmin;
 use Portal\Core\FeedResolver;
 use Portal\Core\HolidayCalendar;
+use Portal\Core\LiturgicalCalendar;
 use Portal\Core\PublicWebsite;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -247,6 +248,13 @@ $csrf = $esc(Auth::csrfToken());
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">
+    <?php if (LiturgicalCalendar::isLiturgicalFeed($mysqli, (int) $calendar['feedID']) === true): ?>
+        <?php // ✝️ Changed on its own page; saving the ordinary form is refused (FeedAdmin::saveCalendar). ?>
+        <div class="alert alert-info small" data-liturgical-feed-notice="1">
+            This calendar is the organisation's Catholic liturgical calendar. Change it on the
+            <a href="<?php echo $esc(Site::url('admin/calendar/liturgical')); ?>">Catholic liturgical calendar page</a>.
+        </div>
+    <?php endif; ?>
     <?php if (HolidayCalendar::isHolidayFeed($mysqli, (int) $calendar['feedID']) === true): ?>
         <div class="alert alert-info small" data-holiday-feed-notice="1">
             <i class="fa-solid fa-champagne-glasses me-1" aria-hidden="true"></i>

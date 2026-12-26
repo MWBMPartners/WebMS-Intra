@@ -11,3 +11,5 @@ No terms of use were found (#1272): these are test samples only, not permission 
 | `REAL-entity-types.json` | `/lookups/entity-types` | first 40 whose code starts A, C or E |
 | `REAL-lookups-countries.json` | `/lookups/countries` | a few countries |
 | `REAL-country-instances-current.json` | `/country-instances/current?IncludeAll=true` | five countries; `totalCount` rewritten |
+
+`REAL-entity-lookup-type-a.json`: fetched 26 December 2026 with one GET of `/entity-lookup?EntityTypeFilter=A&IncludeAll=true` (User-Agent "Gate0-check"), reduced to entityName, entityTypeCode, orgMastCode, orgUnitId, orgUnitTreePath and totalCount (992). No person fields.

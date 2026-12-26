@@ -471,6 +471,12 @@ class AppRegistry
      */
     public static function mayOpen(string $key, string $route): bool
     {
+        // ⛪ D-298: the members' page is offered only when it would answer, for
+        //    administrators too (withheld, or not a church, means no menu line).
+        //    Above the administrators' early yes on purpose.
+        if ($key === 'our-place') {
+            return ChurchList::memberPage(App::db(), Site::id()) !== null;
+        }
         if (App::isAdmin() === true) {
             return true;
         }

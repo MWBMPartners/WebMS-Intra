@@ -105,6 +105,9 @@ $groups = [
     'safeguarding'    => ['Safeguarding', 'DBS (criminal record check) reminders and rules.'],
     'salvation'       => ['Decision cards', 'The app for recording decisions for Christ.'],
     'service_plans'   => ['Service plans', 'Orders of service.'],
+    'churchlist'      => ['Church organisation list', 'The Adventist church\'s published list of its organisations; set at Admin, Integrations, Adventist church organisation list.'],
+    'our-place'        => ['Our place in the church', 'The members\' page showing where this organisation belongs.'],
+    'litcal'          => ['Catholic liturgical calendar', 'The days of the Catholic year, from the Liturgical Calendar API; set at Admin, Calendar, Catholic liturgical calendar.'],
     'site'            => ['Website identity', 'The portal\'s name, logo, footer and whether search engines may list it.'],
     'small-groups'    => ['Small groups', 'The small groups app.'],
     'sms'             => ['Text messages', 'Sending SMS text messages.'],
@@ -150,6 +153,11 @@ $appNames = [
     'w3w' => 'what3words', 'webhooks' => 'Webhooks', 'workflows' => 'Approval workflows',
     'worship' => 'Worship presentation', 'zoom' => 'Zoom', 'teams' => 'Microsoft Teams', 'chatAlerts' => 'Chat alerts',
 ];
+
+$s['churchlist.adventist.enabled'] = ['Church list: on for this organisation', 'Whether this organisation has switched the Adventist church organisation list on (1 is on, 0 is off); changed at Admin, Integrations.'];
+$s['churchlist.adventist.withheld'] = ['Church list: withheld', 'Whether whoever runs this installation has withheld the list from every organisation (1 is withheld, 0 is not); changed at Admin, Integrations.'];
+$s['litcal.catholic.withheld'] = ['Catholic calendar: withheld', 'Whether whoever runs this installation has withheld it from every organisation (1 is withheld, 0 is not); changed at Admin, Calendar.'];
+$s['our-place.enabled'] = ['Our place in the church: switched on', 'Whether the members\' page is available at all. It still shows nothing until an administrator has chosen and agreed to show it.'];
 
 $switchable = 'ai_assist api-docs announcements approvals assets attendance calendar care cfstream chat directory discipleship'
     . ' documents expenses forms giving invites kids leadership livestream milestones monitoring newsletter'

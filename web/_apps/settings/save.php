@@ -323,6 +323,31 @@ if ($settingId > 0) {
         header('Location: ' . Site::url('settings'));
         exit();
     }
+    // ✝️ The Catholic liturgical calendar (D-299): withheld only on its own page.
+    if (\Portal\Core\LiturgicalCalendar::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a Catholic calendar setting and can only be changed at Admin, Calendar',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\LiturgicalCalendar::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ⛪ The church organisation list (D-298): set on its own page, where the stricter
+    //    level wins; an installation-wide "on" made here would be ignored.
+    if (\Portal\Core\ChurchList::lockedInGeneralEditor($storedKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $storedKey . '" is a church organisation list setting and can only be changed at Admin, Integrations',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\ChurchList::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
     // 🇬🇧 The UK government services settings (D-291): on, off and withheld are set on
     //    Admin, Integrations, UK government services, where the stricter level wins. A
     //    row made here could be an installation-wide "on" (which is ignored) or a key
@@ -1112,6 +1137,31 @@ if ($settingId > 0) {
             $_SESSION['user_id'] ?? null
         );
         $_SESSION['flash_msg']  = \Portal\Core\Denominations::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ✝️ The Catholic liturgical calendar (D-299): withheld only on its own page.
+    if (\Portal\Core\LiturgicalCalendar::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a Catholic calendar setting and can only be changed at Admin, Calendar',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\LiturgicalCalendar::LOCKED_MESSAGE;
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('settings'));
+        exit();
+    }
+    // ⛪ The church organisation list (D-298): set on its own page, where the stricter
+    //    level wins; an installation-wide "on" made here would be ignored.
+    if (\Portal\Core\ChurchList::lockedInGeneralEditor($settingKey) === true) {
+        Logger::activity(
+            'SettingsUpdateRefused',
+            'Refused: "' . $settingKey . '" is a church organisation list setting and can only be changed at Admin, Integrations',
+            $_SESSION['user_id'] ?? null
+        );
+        $_SESSION['flash_msg']  = \Portal\Core\ChurchList::LOCKED_MESSAGE;
         $_SESSION['flash_type'] = 'danger';
         header('Location: ' . Site::url('settings'));
         exit();

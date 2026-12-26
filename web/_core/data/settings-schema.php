@@ -568,6 +568,14 @@ $keys = [
     'ukgov.osPlaces.shareWithOrganisations' => $oz,
     'user_reminders.enabled' => $oz,
 
+    // ── The Adventist church organisation list (D-298) ──
+    'churchlist.adventist.enabled'  => $oz,
+    'churchlist.adventist.withheld' => $oz,
+    'our-place.enabled'              => $oz,
+
+    // ── The Catholic liturgical calendar (D-299) ──
+    'litcal.catholic.withheld'      => $oz,
+
     // ── Venues ──
     'venues.calendar_default_venue' => $int(0, 2147483647),
     'venues.enabled'                => $oz,

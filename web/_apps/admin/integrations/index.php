@@ -1053,6 +1053,32 @@ $hubPages = [
 </div>
 
 <!-- ====================================================================== -->
+<!-- 6️⃣e The Adventist church organisation list (D-298)                      -->
+<!-- ====================================================================== -->
+<?php
+// ⛪ Shown to churches only, from the one class that decides.
+$clWhy = \Portal\Core\ChurchList::whyNotAllowed(App::db(), Site::id());
+if ($clWhy !== \Portal\Core\ChurchList::WHY_NOT_CHURCH):
+?>
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="fa-solid fa-church me-2" aria-hidden="true"></i>Adventist church organisation list</h5>
+        <span class="badge bg-<?php echo $clWhy === null ? 'success' : 'secondary'; ?>" data-church-list-on="<?php echo $clWhy === null ? '1' : '0'; ?>"><?php echo $clWhy === null ? 'Switched on' : 'Off'; ?></span>
+    </div>
+    <div class="card-body">
+        <p class="text-secondary small mb-3">
+            Show your members which union and conference your organisation belongs to, from the Seventh-day
+            Adventist Church&rsquo;s published list. It is off until you switch it on, and nothing about any
+            person is sent.
+        </p>
+        <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/church-list'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm">
+            <i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>Manage the church list
+        </a>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- ====================================================================== -->
 <!-- 7️⃣ Webhooks — Outbound Event Notifications (#324)                      -->
 <!-- ====================================================================== -->
 <div class="card mb-4">

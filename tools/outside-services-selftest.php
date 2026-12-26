@@ -2648,7 +2648,7 @@ $wantGroups = [
     'named'        => ['what3words', 'addressLookup', 'addressSuggest', 'placeMaps', 'videoPlaceLink', 'linkedFiles', 'embeddedContent', 'sharedLibraries', 'robotCheck', 'errorMonitoring'],
     'organisation' => ['signIn', 'mailercloud', 'email', 'textMessages', 'payments', 'videoMeetings', 'directorySync', 'googleGroups', 'documentLinks', 'videoUploads', 'transcription', 'translation',
                        'pushNotifications', 'webhooks', 'chatAlerts', 'offsiteBackup', 'qrTracking', 'lookupsAboutNobody', 'publicHolidays',
-                       'govUkInformation', 'ordnanceSurvey'],
+                       'govUkInformation', 'ordnanceSurvey', 'churchList', 'liturgicalCalendar'],
 ];
 // ✋ Who contacts each company, pinned by hand from the code (round 1 of the check found
 //    the first version said "from this portal's own server" of sign-in and payments).
@@ -2664,6 +2664,10 @@ $wantFrom = [
     'webhooks' => 'server', 'offsiteBackup' => 'server', 'qrTracking' => 'both', 'lookupsAboutNobody' => 'server', 'publicHolidays' => 'server',
     // 🇬🇧 U1 (D-291): the UK services library. The portal's server asks; no browser is involved.
     'govUkInformation' => 'server', 'ordnanceSurvey' => 'server',
+    // ⛪ D-298: the portal's server asks; no browser is involved.
+    'churchList' => 'server',
+    // ✝️ D-299: the portal's server asks; no browser is involved.
+    'liturgicalCalendar' => 'server',
 ];
 // ✋ Who sets each service up, pinned by hand from the level each settings page writes (#808 round 4).
 $wantSetUp = [
@@ -2673,6 +2677,8 @@ $wantSetUp = [
     'offsiteBackup' => 'installation', 'qrTracking' => 'installation', 'lookupsAboutNobody' => 'both', 'publicHolidays' => 'organisation',
     // 🇬🇧 U1: the installation may withhold a service, and each organisation switches on its own (plan section 3.2).
     'govUkInformation' => 'both', 'ordnanceSurvey' => 'both',
+    'churchList' => 'organisation',
+    'liturgicalCalendar' => 'organisation',
 ];
 $setUpWords = [
     'installation' => 'Whoever runs this whole installation, for every organisation on it.',
@@ -2712,6 +2718,8 @@ $wantSaid = [
     'qrTracking'        => 'so the phone of anybody who scans it goes to CueRCode first, which receives its internet address and browser.',
     'lookupsAboutNobody' => 'Nothing about you or anybody else.',
     'publicHolidays'     => 'Nothing about you or anybody else. Only the request for the published list',
+    'churchList'         => 'Nothing about you or anybody else. Only the request for the published list, which carries this server\'s internet address and the product\'s name.',
+    'liturgicalCalendar' => 'Nothing about you or anybody else. Only the request for the published calendar: the country, the year and, for Canada, the language. It carries this server\'s internet address and the product\'s name.',
     // 🇬🇧 U1 (D-291): the two UK-government entries. What matters most is pinned: nothing about a member goes to GOV.UK, and only a postcode (never a member's address) goes to Ordnance Survey.
     'govUkInformation'   => 'Nothing about you or anybody else.',
     'ordnanceSurvey'     => 'Never a member\'s address, a house number or a name.',
