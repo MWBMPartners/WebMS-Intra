@@ -394,8 +394,9 @@ $steady = static function (string $html): string {
     return $html;
 };
 $lastActivity = static function (int $userId) use ($db): string {
-    $res = $db->query("SELECT GROUP_CONCAT(CONCAT(activityType, ' | ', activityDescription) SEPARATOR '\n') AS t FROM tblActivityLogs WHERE userID = {$userId} AND activityType LIKE 'AttendanceReportFormat%'");
-    return (string) ($res->fetch_assoc()['t'] ?? '');
+    // Read the rows and join them here: MySQL cuts GROUP_CONCAT at 1024 bytes, silently.
+    $res = $db->query("SELECT CONCAT(activityType, ' | ', activityDescription) FROM tblActivityLogs WHERE userID = {$userId} AND activityType LIKE 'AttendanceReportFormat%' ORDER BY logID");
+    return implode("\n", array_column($res->fetch_all(), 0));
 };
 
 // The real class and schema, for the plain checks (no database needed by these).

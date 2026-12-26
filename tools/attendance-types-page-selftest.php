@@ -546,7 +546,8 @@ check('F the existing short-code box still works', (function () use ($manage, $i
 check('F the suggested types button still works', (function () use ($manage, $http) {
     return $manage(['action' => 'add-suggested'])['status'];
 })(), 302);
-$logs = (string) $db->query("SELECT GROUP_CONCAT(activityDescription SEPARATOR '|') FROM tblActivityLogs WHERE userID = {$admin['id']} AND activityType LIKE 'AttendanceType%'")->fetch_row()[0];
+// Rows joined here, not GROUP_CONCAT: MySQL cuts that at 1024 bytes, so "no name in the log" would pass on the part not read.
+$logs = implode('|', array_column($db->query("SELECT activityDescription FROM tblActivityLogs WHERE userID = {$admin['id']} AND activityType LIKE 'AttendanceType%' ORDER BY logID")->fetch_all(), 0));
 check('F the activity log holds numbers and fixed words only, never a type\'s name', [str_contains($logs, 'Little'), str_contains($logs, 'Church School'), str_contains($logs, 'ID:')], [false, false, true]);
 // A name the page allows (up to 150 letters) must save: the mark derived from it sits in a
 // 100-letter column and used to overflow into a server error (round 2 check, 22 December 2026).
