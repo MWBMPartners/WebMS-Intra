@@ -5,7 +5,7 @@
 
 ### Product fixes (26 December 2026)
 
-- **Install script over an older database.** `web/_sql/full_schema.sql` updated `tblAttendanceServiceTypes.ageGroup` without first adding it, so the installer's "carry on" choice stopped with error 1054 on a database made before migration 509. The script now adds 509's columns, index and link when they are missing (the same guarded statements as the migration).
+- **Install script over an older database.** `web/_sql/full_schema.sql` updated `tblAttendanceServiceTypes.ageGroup` without first adding it, so the installer's "carry on" choice stopped with error 1054 on a database made before migration 509. (Databases older than about 21 September 2026 can still stop on other columns: #1277.) The script now adds 509's columns, index and link when they are missing (the same guarded statements as the migration).
 - **`/attendance?type=` with an unknown type** answered 500 on MySQL (error 1055): the empty-result condition was `1 = 0` in a grouped query. It is now `s.sessionID = 0`.
 
 ### Public door self-test repaired (26 December 2026; #1276)

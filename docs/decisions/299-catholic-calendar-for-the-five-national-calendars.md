@@ -3,7 +3,7 @@
 **Date:** 2026-12-26  
 **Status:** in force
 
-**Question:** the volunteer-run Catholic calendar service (litcal.johnromanodorazio.com, named in D-294 and D-295's denomination work) has national calendars only for the Vatican, Canada, Italy, the Netherlands and the USA, none for Britain, and no terms for using the hosted service were found. What should happen for version 1.6.0?
+**Question:** the volunteer-run Catholic calendar service (litcal.johnromanodorazio.com, named in D-294's denomination work) has national calendars only for the Vatican, Canada, Italy, the Netherlands and the USA, none for Britain, and no terms for using the hosted service were found. What should happen for version 1.6.0?
 
 **Answer:** build it for those **five** national calendars: Vatican, Canada, Italy, the Netherlands and the USA. The terms for using the hosted service remain **unconfirmed**.
 

@@ -106,7 +106,7 @@ $dbName = (string) getenv('SELFTEST_DB_NAME');
 if (str_starts_with($dbName, 'selftest_') === false) {
     refuse("set SELFTEST_DB_NAME to a database whose name starts with selftest_ (got '{$dbName}'). This test writes rows");
 }
-foreach (['curl_init', 'curl_multi_init', 'proc_open', 'mb_strlen'] as $needed) {
+foreach (['curl_init', 'curl_multi_init', 'proc_open', 'mb_strlen', 'posix_kill'] as $needed) {
     if (function_exists($needed) === false) {
         refuse("this PHP has no {$needed}()");
     }
