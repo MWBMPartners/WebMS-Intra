@@ -266,6 +266,24 @@ $state = [
 /** The installation-wide settings rows this test writes, so they can be put back exactly. */
 const TOUCHED_SETTINGS = ['auth.staySignedIn.days', 'mail.provider', 'portal.emergency.active'];
 
+/**
+ * A server started with PHP_CLI_SERVER_WORKERS forks worker processes, and
+ * stopping the parent leaves them listening. So stop this server's own children
+ * first (the same as glb_stopWorkers() in go-live-button-selftest.php).
+ *
+ * @param resource $proc
+ */
+function stopWorkers($proc): void
+{
+    $master = (int) proc_get_status($proc)['pid'];
+    $table  = (string) shell_exec('ps -A -o pid=,ppid= 2>/dev/null');
+    foreach (preg_split('/\R/', trim($table)) ?: [] as $line) {
+        if (preg_match('/^\s*(\d+)\s+(\d+)\s*$/', $line, $found) === 1 && (int) $found[2] === $master && (int) $found[1] > 1) {
+            posix_kill((int) $found[1], 15);   // 15 = SIGTERM
+        }
+    }
+}
+
 function cleanup(): void
 {
     global $state, $child, $sep;
@@ -275,6 +293,7 @@ function cleanup(): void
     $state['cleaned'] = true;
     foreach ($state['procs'] as $proc) {
         if (is_resource($proc) === true) {
+            stopWorkers($proc);
             proc_terminate($proc);
             $until = microtime(true) + 5;
             while (proc_get_status($proc)['running'] === true && microtime(true) < $until) {
@@ -597,6 +616,11 @@ file_put_contents($child . $sep . 'router.php', str_replace('__TOKEN__', $state[
 function startServer(int $onPort, int $workers): void
 {
     global $state, $child, $sep;
+    // A port that already answers is somebody else's server (or a leftover one):
+    // every check would then be reading that one, not this run's copy.
+    if (portAnswers($onPort) === true) {
+        refuse('something is already answering on port ' . $onPort . '; stop it, or choose another port');
+    }
     $env = getenv();
     unset($env['PHP_CLI_SERVER_WORKERS']);
     if ($workers > 1) {
@@ -1703,7 +1727,11 @@ if ($only !== []) {
 head('M. One real browser (headless Chrome)');
 $chrome = (string) (getenv('CHROME_PATH') !== false && getenv('CHROME_PATH') !== '' ? getenv('CHROME_PATH') : '');
 if ($chrome === '') {
-    foreach (['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'] as $try) {
+    foreach ([
+        '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    ] as $try) {
         if (is_file($try) === true) {
             $chrome = $try;
             break;
