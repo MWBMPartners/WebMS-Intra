@@ -35,7 +35,6 @@ const BROWSERS = [process.env.CHROME_PATH, '/Applications/Microsoft Edge.app/Con
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
     '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium'].filter((p) => typeof p === 'string' && p !== '');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PAGE = path.join(ROOT, 'web', '_apps', 'attendance', 'record.php');
 
 const HTML_FILE = process.env.ATT_RECORD_HTML ?? '';
 let IDS = {};
@@ -117,7 +116,11 @@ async function main() {
     let html = await readFile(HTML_FILE, 'utf8');
     check('S1 the saved page is the real record form (has the form, the panels and the script)',
         ['id="serviceTypeID"', 'data-class-panel="' + IDS.ss + '"', 'data-default-row="1"', 'id="totalHeadcount"', 'applyPanel'].map((x) => html.includes(x)), [true, true, true, true, true]);
-    html = html.replace(/<script\b[^>]*\bsrc=[^>]*><\/script>/gi, '');
+    // Repeated until nothing changes, so no tag can be rebuilt from two halves.
+    for (let before = ''; before !== html;) {
+        before = html;
+        html = html.replace(/<script\b[^>]*\bsrc=[^>]*><\/script>/gi, '');
+    }
 
     const work = await mkdtemp(path.join(tmpdir(), 'att-record-'));
     const server = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); });

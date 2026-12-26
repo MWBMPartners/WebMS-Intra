@@ -164,11 +164,7 @@ function dataFor(scenario) {
 
 function html(scenario, nonce, tag) {
     const d = dataFor(scenario);
-    const json = JSON.stringify(d).replace(/</g, '\\u003C').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027').replace(/"/g, '\\u0022').replace(/\\u0022/g, '\\u0022');
-    // JSON.stringify output keeps its own quotes: only characters INSIDE strings may be escaped, so escape
-    // < and & everywhere (they never occur outside strings) and leave the quotes alone.
     const safe = JSON.stringify(d).replace(/</g, '\\u003C').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027');
-    void json;
     const buttons = Object.entries(d.kinds).map(([k, v]) => `<button type="button" class="btn" data-chart-type="${k}" aria-pressed="false"${v.ok ? '' : ` disabled title="${v.why}"`}>${v.label}</button>`).join('');
     return `<!doctype html><html lang="en" data-bs-theme="light"><head><meta charset="utf-8"><title>fixture</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/fixture.css"></head><body>
 <a href="/attendance/report/pdf?from=2026-01-01&amp;to=2026-04-30" data-chart-link="1" id="pdf">PDF</a>
