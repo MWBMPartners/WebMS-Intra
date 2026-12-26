@@ -247,6 +247,7 @@ final class PublicDoor
         . '.door__kicker{color:var(--door-accent);font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;}'
         . '.door__when,.door__where{color:var(--door-muted);font-size:.9rem;}'
         . '.door__about{font-size:.95rem;white-space:pre-line;}'
+        . '.door__credit{color:var(--door-muted);font-size:.8rem;overflow-wrap:anywhere;}'
         . '.door__link a{color:var(--door-accent);}'
         . '.door__picture{display:block;max-width:100%;height:auto;border-radius:.4rem;margin-bottom:.5rem;}'
         . '.door__empty{color:var(--door-muted);}';
@@ -844,7 +845,7 @@ final class PublicDoor
      * because the real "now" cannot be chosen (the reason
      * `Events::deadlineReadingFor()` takes its moment too).
      *
-     * @return array{organisation:array{name:string, timezone:string}, events:list<array<string,mixed>>}
+     * @return array{organisation:array{name:string, timezone:string}, events:list<array<string,mixed>>, credits?:list<string>}
      */
     public static function events(\mysqli $db, int $siteId, int $limit, ?int $atUtc = null): array
     {
@@ -863,7 +864,7 @@ final class PublicDoor
         $read = static function (?string $upTo, ?int $max) use ($db, $siteId, $full, $listed, $vis): array {
             $stmt = $db->prepare(
                 'SELECT e.`eventID`, e.`eventSlug`, e.`eventName`, e.`description`, e.`startDateTime`, e.`endDateTime`, e.`timezone`, '
-                . 'e.`isAllDay`, e.`locationName`, e.`locationAddress`, e.`locationWebURL`, ' . $full['sql'] . ' '
+                . 'e.`isAllDay`, e.`locationName`, e.`locationAddress`, e.`locationWebURL`, e.`externalFeedID`, ' . $full['sql'] . ' '
                 . 'FROM `tblEvents` e WHERE e.`siteID` = ? AND e.`isDeleted` = 0 AND e.`status` = \'published\' '
                 . 'AND ' . $listed['sql']
                 . ($upTo === null ? '' : ' AND e.`startDateTime` <= CAST(? AS DATETIME)')
@@ -886,10 +887,24 @@ final class PublicDoor
         $rows = Events::soonestByRealStart($db, $siteId, $limit, $read);
 
         $events = [];
+        // 📜 Licence credits. A holiday source whose licence asks for a credit must
+        //    be credited wherever its names are shown, and a title-only event
+        //    has no description to carry it (the countdown shows no description
+        //    at all). The calendar's number is used here and NEVER sent.
+        $credits = [];
+        $byFeed  = [];
         foreach ($rows as $row) {
             $row  = EventVisibility::redact($row, (int) $row['canSeeFull'] === 1);
             $zone = Site::zoneFor((string) $row['timezone'], $siteId);
-            $events[] = [
+            $feed = (int) ($row['externalFeedID'] ?? 0);
+            if ($feed > 0 && isset($byFeed[$feed]) === false) {
+                $byFeed[$feed] = HolidayEventFacts::creditForFeeds($db, $siteId, [$feed]);
+            }
+            $mine = $byFeed[$feed] ?? [];
+            foreach ($mine as $line) {
+                $credits[$line] = $line;
+            }
+            $event = [
                 'id'             => (string) $row['eventSlug'],
                 'title'          => (string) $row['eventName'],
                 'startsAt'       => self::instantText($row['startDateTime'], $zone),
@@ -916,9 +931,18 @@ final class PublicDoor
                 'description'    => $row['detailsLimited'] === true ? null : self::textOrNull($row['description'] ?? null),
                 'location'       => $row['detailsLimited'] === true ? null : self::locationFrom($row),
             ];
+            if ($mine !== []) {
+                $event['credit'] = implode(' ', $mine);
+            }
+            $events[] = $event;
         }
 
-        return ['organisation' => $org, 'events' => $events];
+        $answer = ['organisation' => $org, 'events' => $events];
+        if ($credits !== []) {
+            $answer['credits'] = array_values($credits);
+        }
+
+        return $answer;
     }
 
     /**
@@ -1297,18 +1321,25 @@ final class PublicDoor
 
     /**
      * The events feed, as JSON. Pure: what it is given is what it writes.
+     * `credits` (licence credit lines) is written only when there are any, so
+     * the format's version does not move.
      *
-     * @param array{organisation:array{name:string, timezone:string}, events:list<array<string,mixed>>} $read
+     * @param array{organisation:array{name:string, timezone:string}, events:list<array<string,mixed>>, credits?:list<string>} $read
      */
     public static function renderEvents(array $read, string $generatedAt): string
     {
-        return self::json([
+        $out = [
             'format'       => self::EVENTS_FORMAT,
             'version'      => self::FORMAT_VERSION,
             'organisation' => $read['organisation'],
             'generatedAt'  => $generatedAt,
             'events'       => $read['events'],
-        ]);
+        ];
+        if (($read['credits'] ?? []) !== []) {
+            $out['credits'] = $read['credits'];
+        }
+
+        return self::json($out);
     }
 
     /**
@@ -1382,7 +1413,7 @@ final class PublicDoor
             . '<title>' . self::text($title) . "</title>\n"
             . '<style>' . self::pageCss($accent) . "</style>\n</head>\n<body>\n<main class=\"door\">\n";
         if ($events !== null) {
-            $out .= self::pageEvents($events['events'], $orgClock, $both);
+            $out .= self::pageEvents($events['events'], $orgClock, $both, $events['credits'] ?? []);
         }
         if ($posters !== null) {
             $out .= self::pagePosters($posters['posters'], $both);
@@ -1392,7 +1423,7 @@ final class PublicDoor
     }
 
     /** The events part of the page. */
-    private static function pageEvents(array $events, string $orgClock, bool $heading): string
+    private static function pageEvents(array $events, string $orgClock, bool $heading, array $credits = []): string
     {
         $out = "<section class=\"door__part\" data-door-part=\"events\">\n"
             . ($heading === true ? "<h2 class=\"door__heading\">Events</h2>\n" : '');
@@ -1421,8 +1452,12 @@ final class PublicDoor
             }
             $out .= "</li>\n";
         }
+        $out .= "</ul>\n";
+        foreach ($credits as $credit) {
+            $out .= '<p class="door__credit">' . self::text($credit) . "</p>\n";
+        }
 
-        return $out . "</ul>\n</section>\n";
+        return $out . "</section>\n";
     }
 
     /**

@@ -334,6 +334,26 @@ function hdCreditChecks(): array
             && str_contains($text($page['body']), $own) === true && str_contains($text($page['body']), $other) === false, said($page));
         $mail = $get('/newsletter/preview?id=' . $news, $adminIn);
         $on('H08b ' . $k . ': the newsletter\'s events block carries the credit', str_contains($mail['body'], HD_NAME . ' Soon holiday') === true && $only($mail['body']) === true, said($mail));
+        // Title-only views: the description (where the importer writes the credit) is withheld.
+        $public  = '/e/' . rawurlencode(hdSlug($evHolidayPub));
+        $landing = req('', 'GET', $public);
+        $on('H11 ' . $k . ': the public event page of a title-only holiday shows the credit once', str_contains($landing['body'], HD_NAME . ' Public basic holiday') === true && $only($landing['body']) === true, said($landing));
+        $unfold = static fn (string $ics): string => str_replace(["\r\n ", '\\'], '', $ics);
+        $file   = req('', 'GET', '/calendar/export?id=' . $evHolidayPub);
+        $on('H12 ' . $k . ': the downloaded calendar file of a title-only holiday carries the short credit', str_contains($unfold($file['body']), $own) === true && str_contains($unfold($file['body']), $other) === false, said($file));
+        $token = bin2hex(random_bytes(32));
+        q('UPDATE `tblUsers` SET `calendarToken` = ? WHERE `userID` = 942001', 's', [hash('sha256', $token)]);
+        // A member is shown title and date only where the event is public at "basic"
+        // detail and its calendar is for groups the member is not in.
+        q('UPDATE `tblEvents` SET `importDetail` = \'basic\', `importLevel` = \'public\' WHERE `eventID` = ?', 'i', [$evCred]);
+        q('UPDATE `tblExternalFeeds` SET `audienceLevel` = \'groups\' WHERE `feedID` = ?', 'i', [$feedHoliday]);
+        $feed = req('', 'GET', '/calendar.ics?token=' . $token);
+        q('UPDATE `tblEvents` SET `importDetail` = \'full\', `importLevel` = \'members\' WHERE `eventID` = ?', 'i', [$evCred]);
+        q('UPDATE `tblExternalFeeds` SET `audienceLevel` = \'members\' WHERE `feedID` = ?', 'i', [$feedHoliday]);
+        $on('H13 ' . $k . ': the personal calendar feed carries the credit for a title-only holiday', str_contains($feed['body'], 'Soon holiday') === true && str_contains($unfold($feed['body']), $own) === true, said($feed));
+        $detail  = $get('/api/events/detail?id=' . $evHolidayPub);
+        $credits = (array) (json_decode($detail['body'], true)['data']['credits'] ?? []);
+        $on('H14 ' . $k . ': the single-event API answer lists the credit under `credits`', count($credits) === 1 && str_contains((string) $credits[0], $own) === true, said($detail));
     }
 
     $source('uk-official');
@@ -364,6 +384,8 @@ function hdCreditChecks(): array
     $api  = $get('/api/events/list?limit=100');
     $on('H09 with only ordinary calendars no page, e-mail or API answer carries a credit', $plain === true && $none($mail['body']) === true
         && array_key_exists('credits', json_decode($api['body'], true)['data'] ?? ['credits' => 1]) === false, said($api));
+    $detail = $get('/api/events/detail?id=' . $evOrdinary);
+    $on('H15 the single-event API answer for an ordinary event has no `credits`', $detail['status'] === 200 && array_key_exists('credits', json_decode($detail['body'], true)['data'] ?? ['credits' => 1]) === false, said($detail));
     $source('uk-official');
 
     return $r;
@@ -519,12 +541,12 @@ hdPlantSave('P10 the page loses the licence and the credit', '_apps/admin/calend
 
 // ---- the plants for the credit lines (H) ----
 /** A plant judged on the credit checks only. @param list<string> $mustBeRed */
-function hdPlantCredit(string $name, string $find, string $replace, array $mustBeRed): void
+function hdPlantCredit(string $name, string $find, string $replace, array $mustBeRed, string $file = '_core/HolidayEventFacts.php'): void
 {
-    $original = hh_plant('_core/HolidayEventFacts.php', $find, $replace);
+    $original = hh_plant($file, $find, $replace);
     $got      = hdCreditChecks();
     $red      = array_keys(array_filter($got, static fn (array $v): bool => $v[0] === false));
-    $back     = hh_unplant('_core/HolidayEventFacts.php', $original);
+    $back     = hh_unplant($file, $original);
     $redOk    = true;
     foreach ($mustBeRed as $prefix) {
         $redOk = $redOk && array_filter($red, static fn (string $l): bool => str_starts_with($l, $prefix)) !== [];
@@ -534,4 +556,8 @@ function hdPlantCredit(string $name, string $find, string $replace, array $mustB
 }
 hdPlantCredit('P11 creditForFeeds() always answers nothing', "        \$ids = [];\n        foreach (\$feedIds as \$id) {", "        return [];\n        \$ids = [];\n        foreach (\$feedIds as \$id) {", ['H03', 'H04', 'H05', 'H06', 'H08']);
 hdPlantCredit('P12 creditForFeeds() always answers a credit', "        \$ids = [];\n        foreach (\$feedIds as \$id) {", "        return [HolidaySources::UK_CREDIT];\n        \$ids = [];\n        foreach (\$feedIds as \$id) {", ['H09']);
+hdPlantCredit('P13 the public event page prints no credit', "            \\Portal\\Core\\HolidayEventFacts::creditsForEvent(\$mysqli, (int) \$event['eventID'], \$siteId)\n", "            []\n", ['H11'], '_apps/calendar/public-landing.php');
+hdPlantCredit('P14 the downloaded file loses the credit', "\$entry['description'] = implode(' ', \\Portal\\Core\\HolidayEventFacts::creditsForEvent(\$db, (int) \$ev['eventID'], \$siteId));", "\$entry['description'] = '';", ['H12'], '_apps/calendar/export.php');
+hdPlantCredit('P15 the personal feed loses the credit', "\$entry['description'] = implode(' ', \\Portal\\Core\\HolidayEventFacts::creditsForEvent(\$db, (int) \$r['eventID'], \$siteId));", "\$entry['description'] = '';", ['H13'], '_apps/calendar/feed.php');
+hdPlantCredit('P16 the single-event API loses the credit', "\$credits = \\Portal\\Core\\HolidayEventFacts::creditsForEvent(\$db, (int) \$event['eventID'], \$siteId);", "\$credits = [];", ['H14'], '_apps/events/api/detail.php');
 hh_finish();

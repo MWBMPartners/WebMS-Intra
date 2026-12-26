@@ -42,8 +42,8 @@
  * WHAT THIS CANNOT DO: tell a real service's answer from a stand-in's. No
  * installation has made a live call, no Ordnance Survey success answer has been
  * seen (there is no key) and no GOV.UK "gone" page has been seen. Real GOV.UK
- * answers were saved on 25 December 2026 (#1272), so the page says plainly when a
- * real call fails.
+ * answers were saved on 25 December 2026 (#1272). Because the Ordnance Survey
+ * side is still unproved, the page says plainly when a real call fails.
  *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)

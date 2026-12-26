@@ -6,6 +6,7 @@
 ### Credit lines the holiday data licences require (25 December 2026; #1272)
 
 - OpenHolidays' data is under the Open Database License and the UK bank holidays under the Open Government Licence v3.0. Holidays now carry the credit in their description; pages that list them by name show it once (calendar views, Dashboard, newsletter, year planner print/PDF, an event page with no description); the events API has an optional `credits` list. The Public holidays page names the licence instead of "not confirmed yet".
+- Also shown where only title and date are: the public door (`events.json` `credits` and per-event `credit`, framed page, script, countdown), the public event page, `.ics` download and personal feed, and `events/api/detail`.
 - Not independently checked. Codex has not reviewed this.
 
 ### Gate 0: the real GOV.UK and Ordnance Survey answers (25 December 2026; #1272)

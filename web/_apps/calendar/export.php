@@ -921,6 +921,12 @@ foreach ($events as $ev) {
         'status'      => $status,
     ];
 
+    // 📜 Title and date only drops the description, which is where a holiday
+    //    source's licence credit lives. The credit goes in its place.
+    if ($canSeeFull === false) {
+        $entry['description'] = implode(' ', \Portal\Core\HolidayEventFacts::creditsForEvent($db, (int) $ev['eventID'], $siteId));
+    }
+
     // #514 part P2: no LAST-MODIFIED at "title, date and time only" — when an
     // event last changed can itself tell somebody that its hidden details did.
     if ($ev['updatedAt'] !== null && $canSeeFull === true) {

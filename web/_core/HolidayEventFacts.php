@@ -100,6 +100,21 @@ final class HolidayEventFacts
     }
 
     /**
+     * 📜 The licence credit for one event, as a list of none or one. For places
+     * that show a single event by name and may not show its description (which
+     * is where the importer writes the credit).
+     *
+     * @return list<string>
+     */
+    public static function creditsForEvent(\mysqli $db, int $eventId, int $siteId, bool $short = false): array
+    {
+        $facts  = self::forEvent($db, $eventId, $siteId);
+        $credit = $facts === null ? null : HolidaySources::creditFor($facts['source'], $short);
+
+        return $credit === null ? [] : [$credit];
+    }
+
+    /**
      * 📜 The licence credits for a page that lists events by name: only for the
      * sources of the rows actually shown. Give it the `externalFeedID` of every
      * row on the page (nulls and repeats are fine). An empty list means no
