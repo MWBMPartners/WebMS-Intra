@@ -28,6 +28,45 @@ const ADMIN = 935001;
 const ADMIN2 = 935002;
 const MEMBER = 935003;
 
+/** A JPEG holding GPS position, a phone make and (optionally) an orientation mark, built by hand into EXIF. */
+function ft_jpeg_with_exif(int $w, int $h, int $orientation = 1): string
+{
+    $img = imagecreatetruecolor($w, $h);
+    imagefilledrectangle($img, 0, 0, $w, $h, imagecolorallocate($img, 200, 30, 30));
+    imagefilledrectangle($img, 0, 0, intdiv($w, 2), $h, imagecolorallocate($img, 30, 30, 200)); // left half blue
+    ob_start();
+    imagejpeg($img, null, 90);
+    $jpeg = (string) ob_get_clean();
+
+    // TIFF block: IFD0 (Make, Orientation, GPS pointer) + GPS IFD (latitude ref/value, longitude ref/value).
+    $le  = static fn (int $n, int $len): string => substr(pack('V', $n), 0, $len);
+    $ent = static fn (int $tag, int $type, int $count, string $val): string => $le($tag, 2) . $le($type, 2) . $le($count, 4) . str_pad($val, 4, "\0");
+    $make = "SecretPhone\0";                         // 12 bytes
+    $ifd0Count = 3;
+    $ifd0Size = 2 + $ifd0Count * 12 + 4;
+    $makeOffset = 8 + $ifd0Size;
+    $gpsOffset  = $makeOffset + strlen($make);
+    $ifd0  = $le($ifd0Count, 2)
+        . $ent(0x010F, 2, strlen($make), $le($makeOffset, 4))
+        . $ent(0x0112, 3, 1, $le($orientation, 2))
+        . $ent(0x8825, 4, 1, $le($gpsOffset, 4))
+        . $le(0, 4);
+    $gpsCount = 4;
+    $gpsDataOffset = $gpsOffset + 2 + $gpsCount * 12 + 4;
+    $latRational = $le(51, 4) . $le(1, 4) . $le(30, 4) . $le(1, 4) . $le(0, 4) . $le(1, 4);   // 51 30 0
+    $lonRational = $le(0, 4) . $le(1, 4) . $le(7, 4) . $le(1, 4) . $le(0, 4) . $le(1, 4);     // 0 7 0
+    $gps = $le($gpsCount, 2)
+        . $ent(0x0001, 2, 2, "N\0")
+        . $ent(0x0002, 5, 3, $le($gpsDataOffset, 4))
+        . $ent(0x0003, 2, 2, "W\0")
+        . $ent(0x0004, 5, 3, $le($gpsDataOffset + 24, 4))
+        . $le(0, 4);
+    $tiff = "II*\0" . $le(8, 4) . $ifd0 . $make . $gps . $latRational . $lonRational;
+    $app1 = "\xFF\xE1" . pack('n', strlen($tiff) + 8) . "Exif\0\0" . $tiff;
+
+    return substr($jpeg, 0, 2) . $app1 . substr($jpeg, 2);
+}
+
 function refuse(string $why): never
 {
     echo "REFUSED — {$why}. Nothing more was checked, and this run fails.\n";
@@ -682,6 +721,56 @@ $idx = req($jarM, 'GET', '/photos');
 ok('C13 the photos page lists the member\'s own waiting photos', str_contains($idx['body'], 'My photos waiting for approval') && str_contains($idx['body'], 'FT-batch'), 'HTTP ' . $idx['status']);
 $idx2 = req($jarA, 'GET', '/photos');
 ok('C14 …and an administrator\'s page does not show somebody else\'s', str_contains($idx2['body'], 'FT-batch') === false);
+
+// #1264: what a photo carries with it. A hand-built JPEG with a GPS position,
+// a phone make and a "turn right" mark, sent through the real upload page.
+$gpsJpeg  = ft_jpeg_with_exif(80, 40, 6);
+$carries  = static fn (string $bytes): bool => str_contains($bytes, 'SecretPhone') || str_contains($bytes, "Exif\0\0");
+$send     = static function (string $name, string $bytes, string $type, string $caption) use ($jarM, $file, $alb): string {
+    req($jarM, 'POST', '/photos/upload', ['csrf_token' => token(req($jarM, 'GET', '/photos/upload')['body']), 'albumID' => (string) $alb, 'caption' => $caption, 'photo[0]' => $file($name, $bytes, $type)]);
+    $page = req($jarM, 'GET', '/photos/upload')['body'];
+
+    return preg_match('/data-upload-results>(.*?)<\/ul>/s', $page, $m) === 1 ? trim(preg_replace('/\s+/', ' ', strip_tags($m[1])) ?? '') : '';
+};
+$rowOf    = static fn (string $caption): ?array => q('SELECT * FROM tblPhoto WHERE caption = ?', 's', [$caption])[0] ?? null;
+$onDisk   = static fn (array $row): string => $child . $sep . 'web' . $sep . '..' . $sep . '_uploads' . $sep . 'photos' . $sep . $row['filePath'];
+$send('gps.jpg', $gpsJpeg, 'image/jpeg', 'FT-gps');
+$row = $rowOf('FT-gps');
+ok('C15 premise: the file sent really carries a position and a phone make', $carries($gpsJpeg) === true);
+$found = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($child, FilesystemIterator::SKIP_DOTS)) as $f) {
+    if ($row !== null && $f->getFilename() === basename($row['filePath'])) {
+        $found[] = (string) $f->getPathname();
+    }
+}
+$stored = count($found) === 1 ? (string) file_get_contents($found[0]) : '';
+$size   = $stored === '' ? [0, 0] : getimagesizefromstring($stored);
+ok('C16 what is stored carries none of it, and the picture is the right way up', $stored !== '' && $carries($stored) === false && [$size[0], $size[1]] === [40, 80], json_encode([count($found), $carries($stored), $size]));
+$mine = req($jarM, 'GET', '/photos/serve?id=' . (int) ($row['photoID'] ?? 0));
+ok('C17 the stored photo can be shown at all (its folder was thrown away until #1264)', $mine['status'] === 200 && str_starts_with($mine['body'], "\xFF\xD8"), 'HTTP ' . $mine['status']);
+
+// A photo stored BEFORE this change: the file as sent, position and all.
+$oldPath = count($found) === 1 ? $found[0] : '';
+if ($oldPath !== '') {
+    file_put_contents($oldPath, $gpsJpeg);
+}
+$id     = (int) ($row['photoID'] ?? 0);
+$own    = req($jarM, 'GET', '/photos/serve?id=' . $id);
+$other  = req($jarA, 'GET', '/photos/serve?id=' . $id);
+ok('C18 an old photo: its uploader is sent the stored file', $own['status'] === 200 && $own['body'] === $gpsJpeg, 'HTTP ' . $own['status']);
+ok('C19 an old photo: anybody else, an administrator included, is sent a copy with no position', $other['status'] === 200 && str_starts_with($other['body'], "\xFF\xD8") && $carries($other['body']) === false, 'HTTP ' . $other['status']);
+ok('C20 and cannot download the stored file either', req($jarA, 'GET', '/photos/serve-raw?id=' . $id)['status'] === 403);
+ok('C21 nor read its hidden details on the photo\'s page', str_contains(req($jarA, 'GET', '/photos/view?id=' . $id)['body'], 'SecretPhone') === false && str_contains(req($jarA, 'GET', '/photos/view?id=' . $id)['body'], 'Download the stored file') === false);
+ok('C22 the stored file was not rewritten by serving it', $oldPath !== '' && file_get_contents($oldPath) === $gpsJpeg);
+if ($oldPath !== '') {
+    file_put_contents($oldPath, 'not a picture any more, but SecretPhone was here');
+}
+$other = req($jarA, 'GET', '/photos/serve?id=' . $id);
+ok('C23 an old file that cannot be cleaned is not sent to anybody else at all', $other['status'] === 404 && str_contains($other['body'], 'SecretPhone') === false, 'HTTP ' . $other['status']);
+
+$before = (int) q('SELECT COUNT(*) AS c FROM tblPhoto')[0]['c'];
+$lines  = $send('broken.jpg', substr($gpsJpeg, 0, 300), 'image/jpeg', 'FT-broken');
+ok('C24 a picture that cannot be cleaned is refused, in plain words, and nothing is kept', (int) q('SELECT COUNT(*) AS c FROM tblPhoto')[0]['c'] === $before && str_contains($lines, 'could not be removed'), $lines);
 foreach ($tmp as $t) {
     @unlink($t);
 }

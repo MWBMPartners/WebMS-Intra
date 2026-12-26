@@ -1,8 +1,8 @@
 <?php
 // Path: public_html/photos/serve.php
 /**
- * Photos — stream a photo with EXIF stripped (unless viewer is the
- * uploader or an admin, in which case the raw bytes pass through).
+ * Photos — stream a photo with its hidden details removed (unless the
+ * viewer is the uploader, who gets the stored file) (#1264).
  *
  * @package   Portal\Photos
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/236

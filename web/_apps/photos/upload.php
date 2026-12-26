@@ -2,7 +2,8 @@
 // Path: public_html/photos/upload.php
 /**
  * Photos — upload form. Logged-in users upload to the queue with
- * pending_approval status. EXIF retained on disk.
+ * pending_approval status. Only a copy with its hidden details removed is
+ * stored (#1264).
  *
  * @package   Portal\Photos
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/236
@@ -12,6 +13,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\ImageClean;
 use Portal\Core\Photos;
 use Portal\Core\Site;
 
@@ -123,7 +125,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ext  = $allowedMimeExt[$sniffedMime];
         $name = 'q-' . date('Ymd_His') . '-' . bin2hex(random_bytes(6)) . '.' . $ext;
         $dst  = Photos::queueDir() . DIRECTORY_SEPARATOR . $name;
-        if (move_uploaded_file($f['tmp_name'], $dst) === false) {
+        // 🧼 Only a clean copy is kept (#1264): a phone photo carries where it
+        //    was taken. One that cannot be cleaned is refused, never stored.
+        //    The date it was taken is read first, because cleaning removes it.
+        $taken = is_uploaded_file($f['tmp_name']) === true ? Photos::exifTakenAt($f['tmp_name']) : null;
+        $clean = is_uploaded_file($f['tmp_name']) === true ? ImageClean::clean($f['tmp_name'], $mime) : null;
+        if ($clean === null || $clean['status'] !== ImageClean::CLEANED || $clean['bytes'] === null) {
+            $results[] = [false, $label . ': not uploaded, because its hidden details (such as where it was taken) could not be removed. '
+                . (function_exists('imagecreatefromstring') === false
+                    ? 'This server cannot process pictures; please tell your administrator.'
+                    : 'It may be too large, animated or damaged. Try sending a smaller copy of it.')];
+            continue;
+        }
+        if (@file_put_contents($dst, $clean['bytes']) !== strlen($clean['bytes'])) {
+            if (is_file($dst) === true) {
+                unlink($dst);
+            }
             $results[] = [false, $label . ': could not be saved.'];
             continue;
         }
@@ -135,9 +152,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $width  = (int) $info[0];
             $height = (int) $info[1];
         }
-        $taken = Photos::exifTakenAt($dst);
         $rel  = 'queue' . DIRECTORY_SEPARATOR . $name;
-        $size = $f['size'];
+        $size = strlen($clean['bytes']);
 
         // A row that cannot be written must not leave its file behind with
         // nothing pointing at it: the file is removed and the line says so.
@@ -168,7 +184,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             continue;
         }
         $stored++;
-        $results[] = [true, $label . ': uploaded, waiting for a moderator.'];
+        $results[] = [true, $label . ': uploaded, waiting for a moderator.'
+            . ($clean['resized'] === true ? ' It was made smaller, to ' . ImageClean::MAX_EDGE . ' pixels on its longest side.' : '')];
     }
 
     $_SESSION['photo_upload_results'] = $results;
@@ -197,7 +214,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-upload me-2"></i>Upload photos</h1>
-<p class="text-secondary">Photos are reviewed by a moderator before publishing. Up to <?php echo (int) Photos::MAX_PER_POST; ?> photos at once, each max <?php echo (int) $maxMb; ?> MB. JPEG / PNG / WebP.</p>
+<p class="text-secondary">Photos are reviewed by a moderator before publishing. Hidden details, such as where a photo was taken, are removed, and very large pictures are made smaller. Up to <?php echo (int) Photos::MAX_PER_POST; ?> photos at once, each max <?php echo (int) $maxMb; ?> MB. JPEG / PNG / WebP.</p>
 
 <form method="post" enctype="multipart/form-data" class="card"><div class="card-body row g-3">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">

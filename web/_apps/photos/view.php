@@ -55,7 +55,7 @@ if (Photos::canView($photo, $album) === false) {
 }
 
 $isUploader = (int) ($_SESSION['user_id'] ?? 0) === (int) $photo['uploadedByUserID'];
-$showExif   = App::isAdmin() === true || $isUploader === true;
+$showExif   = $isUploader === true; // #1264: hidden details are the uploader's alone
 $exif       = $showExif === true ? Photos::readExif($photo) : [];
 
 // ⏮️⏭️ Neighbours in the album, skipping anything this viewer may not see (M18).
@@ -93,10 +93,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php if ($showExif === true): ?>
     <div class="card mt-3"><div class="card-body">
         <h5><i class="fa-solid fa-info-circle me-1"></i>Metadata</h5>
-        <p class="small text-muted">EXIF visible because you are the uploader or an admin. Non-privileged viewers receive an EXIF-stripped copy.</p>
+        <p class="small text-muted">Shown to you because you uploaded this photo. Everyone else is sent a copy with these details removed. Photos uploaded since this change are stored without them.</p>
         <p>
             <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Site::url('photos/serve-raw'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $id; ?>">
-                <i class="fa-solid fa-download me-1"></i>Download with full EXIF
+                <i class="fa-solid fa-download me-1"></i>Download the stored file
             </a>
         </p>
         <?php if (count($exif) > 0): ?>

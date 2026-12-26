@@ -3,6 +3,13 @@
 
 ## [Unreleased] (alpha)
 
+### Photos keep no hidden location data (26 December 2026; #1264)
+
+- Upload stores only the copy `ImageClean` makes (right way up, at most 2000 pixels); one it cannot make is refused. `takenAt` is read first.
+- Already-stored files are not rewritten. Only the uploader gets the stored file (display, download, metadata panel); everyone else, administrators included, gets a cleaned copy or nothing.
+- Fixed: `Photos` dropped the `queue/` or `album-N/` folder from the stored path, so no uploaded photo could be served.
+- Not independently checked. Codex has not reviewed this.
+
 ### A refresh overlapping an address change writes nothing (26 December 2026; #1268)
 
 - `FeedImporter` re-reads the address under the calendar's lock, on the ordinary path and the "file unchanged" shortcut, and leaves the calendar due at once.

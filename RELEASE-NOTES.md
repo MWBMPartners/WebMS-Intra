@@ -56,6 +56,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Photos: hidden details (such as where a photo was taken) are now removed when it is uploaded, very large pictures are made smaller, and a photo that cannot be cleaned (for example over 16 megapixels) is refused. Photos uploaded earlier are not changed on disk; everyone except the person who uploaded them is sent a cleaned copy, or nothing. Uploaded photos can now be displayed (they could not before).
 - Outside calendars: if a calendar's address is changed while it is being refreshed, the old address's events are no longer written.
 - When a password is changed or set (by the person or by an administrator), when everybody is signed out, and after a database restore, devices that had been trusted for two-step sign-in are asked for the code again.
 - Public holidays credits now also show on your public website (the events list, the framed page and the countdown), on an event's public page and in calendar files, even where only the title and date are shown.
