@@ -782,6 +782,22 @@ jobs:
             echo "built ${db}"
           done
 
+      # ⛪ D-298: the list's real pages over HTTP against a stand-in; the real
+      #    service is never called. ⚠️ Not yet a live gate (#754).
+      - name: "Adventist church list pages (D-298)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_chl
+          SELFTEST_WEB_PORT: '9455'
+        run: php tools/church-list-selftest.php
+
+      # ✝️ D-299: reading the saved calendar answers and the request limits.
+      - name: "Catholic calendar reader and limits (D-299)"
+        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
+        env:
+          SELFTEST_DB_NAME: selftest_litsrc
+        run: php tools/liturgical-source-selftest.php
+
       # 💬 Chat alerts retry queue: kept with a fixed kind only, waits longer each
       #    time, claimed so it is never sent twice, dropped when delivered, after
       #    the last try, when stale or refused. Needs a database; no network.
@@ -3037,19 +3053,3 @@ jobs:
             | sed -E 's/ on line [0-9]+//' | sort -u | head -100 \
             | while IFS= read -r line; do echo "::warning::PHP 8.6: ${line}"; done
           exit 0
-
-      # ⛪ D-298: the list's real pages over HTTP against a stand-in; the real
-      #    service is never called. ⚠️ Not yet a live gate (#754).
-      - name: "Adventist church list pages (D-298)"
-        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
-        env:
-          SELFTEST_DB_NAME: selftest_chl
-          SELFTEST_WEB_PORT: '9455'
-        run: php tools/church-list-selftest.php
-
-      # ✝️ D-299: reading the saved calendar answers and the request limits.
-      - name: "Catholic calendar reader and limits (D-299)"
-        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
-        env:
-          SELFTEST_DB_NAME: selftest_litsrc
-        run: php tools/liturgical-source-selftest.php

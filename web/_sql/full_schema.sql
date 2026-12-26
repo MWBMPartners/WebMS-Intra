@@ -7210,7 +7210,7 @@ CREATE TABLE IF NOT EXISTS `tblExternalFeeds` (
     `holidayMapping`      TEXT         DEFAULT NULL COMMENT 'Public holidays, described data service only: where in its answer the date and the name are (JSON)',
     `holidayImportedFor`  CHAR(64)     DEFAULT NULL COMMENT 'Public holidays: fingerprint of source, place and address at the last complete import',
     `holidaySlot`         TINYINT GENERATED ALWAYS AS (IF(`holidaySource` IS NULL, NULL, 1)) VIRTUAL COMMENT 'Worked out: 1 for a holiday source, empty otherwise; with siteID it keeps ONE holiday source per organisation',
-    `litcalNation`        CHAR(2)      DEFAULT NULL COMMENT 'NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)',
+    `litcalNation`        VARCHAR(2)   DEFAULT NULL COMMENT 'NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)',
     `litcalLocale`        VARCHAR(10)  DEFAULT NULL COMMENT 'Liturgical calendar: fr_CA, or empty for the calendar''s own language',
     `litcalDetail`        ENUM('main','feasts') DEFAULT NULL COMMENT 'Liturgical calendar: main days only, or feasts and memorials too',
     `litcalImportedFor`   CHAR(64)     DEFAULT NULL COMMENT 'Liturgical calendar: fingerprint of the choice the last import was made for',
@@ -14082,7 +14082,7 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalNation');
 SET @lc_sql := IF(@lc_has = 0,
-    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalNation` CHAR(2) DEFAULT NULL COMMENT ''NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)'' AFTER `holidaySlot`',
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalNation` VARCHAR(2) DEFAULT NULL COMMENT ''NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)'' AFTER `holidaySlot`',
     'SELECT 1');
 PREPARE lc_stmt FROM @lc_sql;
 EXECUTE lc_stmt;

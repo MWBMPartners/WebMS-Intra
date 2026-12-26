@@ -12,7 +12,7 @@
 SET @lc_has := (SELECT COUNT(*) FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblExternalFeeds' AND COLUMN_NAME = 'litcalNation');
 SET @lc_sql := IF(@lc_has = 0,
-    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalNation` CHAR(2) DEFAULT NULL COMMENT ''NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)'' AFTER `holidaySlot`',
+    'ALTER TABLE `tblExternalFeeds` ADD COLUMN `litcalNation` VARCHAR(2) DEFAULT NULL COMMENT ''NULL = not a liturgical calendar; otherwise the national calendar chosen (D-299)'' AFTER `holidaySlot`',
     'SELECT 1');
 PREPARE lc_stmt FROM @lc_sql;
 EXECUTE lc_stmt;
