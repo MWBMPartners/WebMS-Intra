@@ -607,8 +607,8 @@ has another name" below before you unpack: there is one more thing to do.
    or "Export" for it (often inside a tool called phpMyAdmin: open the database, choose "Export", keep the
    format "SQL", and press the button). Export the **whole** database, every table. The folder: download it with
    the file manager, as under "Straight afterwards" above. Keep the two side by side. If you can, download the
-   `_uploads` folder as well (your organisation's logo is in `_uploads/brand/`; it is not in a database backup, so
-   it has to be copied when the portal moves to another server). **Keep the zip of the version you are running now**, too: the way back, at the end
+   `_uploads` folder as well (your organisation's logo is in `_uploads/brand/`; the portal's own backups carry it,
+   but your hosting panel's database export does not). **Keep the zip of the version you are running now**, too: the way back, at the end
    of this guide, needs it.
 3. **Look at the web folder's rules file, `portal/public_html/.htaccess`.** Unpacking replaces it with the
    package's own. Some hosting panels write lines of their own into that file, most often the lines that choose

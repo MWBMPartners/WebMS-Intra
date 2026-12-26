@@ -1055,7 +1055,8 @@ if (DbBackup::isSnapshotName($inspect) === true) {
         //   tblLinkedAccounts are not on DbBackup::WHOLE_DATABASE_ONLY, so a
         //   restore of either kind puts them back (what an old-form snapshot
         //   leaves alone is that list: the upgrade record, the single-use
-        //   sign-in codes, the settings and the kept rows). The limit, said
+        //   sign-in codes, the settings, the remembered devices and the other
+        //   tables that list names). The limit, said
         //   here rather than in every sentence: a snapshot that holds tblUsers
         //   but NOT one of those three tables (hand-edited, or older than the
         //   table) leaves that table EMPTY, not as it is today - the restore

@@ -353,10 +353,16 @@ appended with its real date and a note that it was added later.
 | [D-295](295-sabbath-school-classes-in-attendance.md) | 2026-12-22 | D-295 · Sabbath School classes in Attendance: both ways of recording, optional who-split, editable names | in force |
 | [D-296](296-attendance-service-type-short-codes.md) | 2026-12-22 | D-296 · Attendance: a class shows its parent's short code, and every service type may have a short code | in force |
 | [D-297](297-attendance-reports-graphs-pdf-and-nested-types.md) | 2026-12-22 | D-297 · Attendance reports: interactive graphs, PDF reports with graphs, and nested service types | in force |
+<<<<<<< HEAD
 | [D-298](298-adventist-organisation-list-built-now-switched-off.md) | 2026-12-26 | D-298 · Adventist organisation list: build it now, switched off by default | in force |
 | [D-299](299-catholic-calendar-for-the-five-national-calendars.md) | 2026-12-26 | D-299 · Catholic liturgical calendar: the five national calendars the service has | in force |
 | [D-300](300-next-build-is-named-1-6-0-alpha-4.md) | 2026-12-26 | D-300 · The next build is named 1.6.0-alpha.4 | in force |
 
 *300 decisions. This index is checked against the folder by
+=======
+| [D-301](301-only-the-uploader-is-sent-a-stored-photo.md) | 2026-12-26 | D-301 · Photos: only the person who uploaded one is sent the stored file | in force |
+
+*298 decisions. This index is checked against the folder by
+>>>>>>> sec-26dec
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

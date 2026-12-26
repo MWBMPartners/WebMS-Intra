@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 213; // two by #1257 (Z4a, Z4b); one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b); four by D-289 (N11-N14)
+const EXPECTED_CHECKS = 214; // one by #1269 (L6); two by #1257 (Z4a, Z4b); one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b); four by D-289 (N11-N14)
 
 function refuse(string $why): never
 {
@@ -3082,6 +3082,16 @@ $trusted = codeStep($fourth, ip(173), ['code' => nth($wesOn['codes'], 2), 'use_b
 ok('L5 that browser, asking to be trusted at the code step after the change, is given NO remembered device, the refusal is recorded, and it is not left signed in (red on round 2: a device was issued)',
     $devicesBefore === 0 && $liveDevices() === 0 && records('wes', 'TotpDeviceTrustRefused') === 1 && signedIn($fourth, ip(173)) === false,
     describe($trusted) . '; live devices before ' . $devicesBefore . ', after ' . $liveDevices() . '; refusals recorded ' . records('wes', 'TotpDeviceTrustRefused'));
+
+// L6: switching two-step verification off cancels the remembered devices; one
+// left behind would skip the code again when it is switched back on.
+q("INSERT INTO tblTrustedDevices (userID, tokenHash, expiresAt) VALUES (?, ?, NOW() + INTERVAL 1 DAY)", 'is', [PEOPLE['wes'], hash('sha256', 'l6-' . random_bytes(8))]);
+$devicesBefore = $liveDevices();
+$accountPage   = req($wesOn['jar'], 'GET', '/account', null, ip(170));
+$off           = req($wesOn['jar'], 'POST', '/auth/2fa/disable', ['csrf_token' => token($accountPage['body']), 'current_password' => $wesNewest], ip(170));
+ok('L6 switching two-step verification off cancels the remembered devices',
+    $devicesBefore === 1 && $liveDevices() === 0 && (int) one('SELECT totpEnabled AS n FROM tblUsers WHERE userID = ?', 'i', [PEOPLE['wes']])['n'] === 0,
+    describe($off) . '; live devices before ' . $devicesBefore . ', after ' . $liveDevices());
 
 // =============================================================================
 head('M. #1042: a Microsoft sign-in that matches no account makes one only where the setting allows it (D-185)');
