@@ -444,6 +444,9 @@ check('B2 nothing was stored or changed', $row(1) === $before && $stored() === [
 check('B3 and the box comes back with what was typed', str_contains($page, 'id="formRefusal"') && str_contains($page, '"copyrightOrg":"Typed And Kept"'));
 $page = $http('GET', '/admin/sites')['body'];
 check('B4 once only: the next visit does not reopen it', str_contains($page, 'Typed And Kept') === false);
+$http('POST', '/admin/sites/save', ['csrf_token' => 'wrong', 'siteID' => '1', 'copyrightOrg' => 'Planted Without A Token']);
+$page = $http('GET', '/admin/sites')['body'];
+check('B4b a request with a bad form token writes nothing to fill the box with (#1227)', str_contains($page, 'Planted Without A Token') === false);
 $page = $save(1, [], $fixture('notes.png', "just some words, not a picture\n"));
 check('B5 a text file called .png is refused', str_contains($page, 'is not a PNG, JPEG or WebP picture') && $row(1) === $before && $stored() === [$name]);
 $page = $save(1, [], $fixture('huge.png', $png . str_repeat("\0", 2097153)));

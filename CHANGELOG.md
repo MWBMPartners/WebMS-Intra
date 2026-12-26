@@ -3,6 +3,12 @@
 
 ## [Unreleased] (alpha)
 
+### Organisations save and an install-guide sentence (26 December 2026; #1227 item 1)
+
+- `admin/sites/save.php` keeps the typed values only after the form token is accepted (so an expired page now loses them).
+- `docs/INSTALL.md`: logos are in the portal's own backup, not in a hosting panel's database export.
+- Not independently checked. Codex has not reviewed this.
+
 ### Photos keep no hidden location data (26 December 2026; #1264)
 
 - Upload stores only the copy `ImageClean` makes (right way up, at most 2000 pixels); one it cannot make is refused. `takenAt` is read first.
