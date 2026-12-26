@@ -246,12 +246,12 @@ if (is_resource($state['proc']) === false) {
 }
 
 /** One request: status, Location and body. Redirects are NOT followed. */
-$http = static function (string $method, string $path, array $post = []) use ($port, $jar): array {
+$http = static function (string $method, string $path, array $post = [], array $headers = []) use ($port, $jar): array {
     $handle = curl_init('http://127.0.0.1:' . $port . $path);
     curl_setopt_array($handle, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_TIMEOUT => 90, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*',
-        CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar,
+        CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar, CURLOPT_HTTPHEADER => $headers,
     ]);
     if ($method === 'POST') {
         curl_setopt($handle, CURLOPT_POST, true);
@@ -444,9 +444,17 @@ check('B2 nothing was stored or changed', $row(1) === $before && $stored() === [
 check('B3 and the box comes back with what was typed', str_contains($page, 'id="formRefusal"') && str_contains($page, '"copyrightOrg":"Typed And Kept"'));
 $page = $http('GET', '/admin/sites')['body'];
 check('B4 once only: the next visit does not reopen it', str_contains($page, 'Typed And Kept') === false);
-$http('POST', '/admin/sites/save', ['csrf_token' => 'wrong', 'siteID' => '1', 'copyrightOrg' => 'Planted Without A Token']);
+// Two tabs: the second holds the token the first tab's save has used up.
+$stale = $tokenOn($http('GET', '/admin/sites')['body']);
+$save(1, ['copyrightOrg' => 'Saved From The First Tab']);
+$http('POST', '/admin/sites/save', ['csrf_token' => $stale, 'siteID' => '1', 'copyrightOrg' => 'Typed In The Second Tab']);
 $page = $http('GET', '/admin/sites')['body'];
-check('B4b a request with a bad form token writes nothing to fill the box with (#1227)', str_contains($page, 'Planted Without A Token') === false);
+check('B4b a save from a second tab changes nothing and keeps what was typed (#1227)', str_contains($page, '"copyrightOrg":"Typed In The Second Tab"')
+    && str_contains($page, 'What you typed is still in the box; press Save again.') && $row(1)['copyrightOrg'] === 'Saved From The First Tab');
+$http('POST', '/admin/sites/save', ['csrf_token' => 'wrong', 'siteID' => '1', 'copyrightOrg' => 'Planted By Another Website'], ['Sec-Fetch-Site: cross-site']);
+$page = $http('GET', '/admin/sites')['body'];
+check('B4c a request another website sent fills nothing into the box', str_contains($page, 'Planted By Another Website') === false);
+$before = $row(1);
 $page = $save(1, [], $fixture('notes.png', "just some words, not a picture\n"));
 check('B5 a text file called .png is refused', str_contains($page, 'is not a PNG, JPEG or WebP picture') && $row(1) === $before && $stored() === [$name]);
 $page = $save(1, [], $fixture('huge.png', $png . str_repeat("\0", 2097153)));

@@ -48,7 +48,7 @@ if ($photo['albumID'] !== null) {
 
 // Status check — non-approved photos only visible to uploader + admin.
 $uid = (int) ($_SESSION['user_id'] ?? 0);
-if ((string) $photo['status'] !== 'approved' && App::isAdmin() === false && $uid !== (int) $photo['uploadedByUserID']) {
+if ((string) $photo['status'] !== 'approved' && App::isAdmin() === false && ($uid <= 0 || $uid !== (int) $photo['uploadedByUserID'])) {
     http_response_code(404);
     exit();
 }

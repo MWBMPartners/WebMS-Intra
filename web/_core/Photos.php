@@ -8,11 +8,11 @@
  *
  *   Tier ladder: public < volunteers < staff < admin_only
  *
- * On disk every photo keeps its EXIF (legitimate use: date/time, event location
- * for editor reference). On the wire the bytes are EXIF-stripped via GD
- * re-encode for every viewer who is neither the uploader nor an admin. Full
- * EXIF download is gated behind `/photos/serve-raw` which checks uploader-OR-
- * admin before sending.
+ * Since #1264 an upload is stored as a copy with its hidden details (where it
+ * was taken, the phone) already removed. Photos stored before that keep them
+ * on disk. Only the UPLOADER is sent a stored file as it is; everyone else,
+ * administrators included, is sent a cleaned copy or nothing (D-301). A photo
+ * whose uploader has been erased has no uploader.
  *
  * @package   Portal\Core
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/236
@@ -340,16 +340,17 @@ class Photos
     }
 
     /**
-     * Move a queued file from queue/ into album-N/ on approval.
-     * Returns the new relative filename.
+     * Move a photo's file into album-N/ on approval. Returns the new relative
+     * filename, or null when the file could not be moved: the caller must then
+     * record nothing, or the row would point where no file is.
      */
-    public static function moveToAlbum(string $relPath, int $albumId): string
+    public static function moveToAlbum(string $relPath, int $albumId): ?string
     {
         $base = basename($relPath);
-        $src  = self::queueDir() . DIRECTORY_SEPARATOR . $base;
+        $src  = self::storedPath(['filePath' => $relPath]); // queue/ or the album it is already in
         $dst  = self::albumDir($albumId) . DIRECTORY_SEPARATOR . $base;
-        if (is_file($src) === true) {
-            @rename($src, $dst);
+        if (is_file($src) === false || ($src !== $dst && @rename($src, $dst) === false)) {
+            return null;
         }
         return 'album-' . $albumId . DIRECTORY_SEPARATOR . $base;
     }

@@ -5,25 +5,27 @@
 
 ### Organisations save and an install-guide sentence (26 December 2026; #1227 item 1)
 
-- `admin/sites/save.php` keeps the typed values only after the form token is accepted (so an expired page now loses them).
+- `admin/sites/save.php` keeps the typed values even when the form token is refused (a second tab or an old page), and says nothing was saved; not for a request the browser marks as coming from another website.
 - `docs/INSTALL.md`: logos are in the portal's own backup, not in a hosting panel's database export.
 - Not independently checked. Codex has not reviewed this.
 
 ### Photos keep no hidden location data (26 December 2026; #1264)
 
-- Upload stores only the copy `ImageClean` makes (right way up, at most 2000 pixels); one it cannot make is refused. `takenAt` is read first.
+- Upload stores only the copy `ImageClean` makes; one it cannot make is refused. `takenAt` is read first.
+- `ImageClean` shrinks to 2000 pixels and turns upright where it can open the picture. A JPEG it cannot open (no GD, over 16 million pixels, or too big for the server's memory) now has its details left out without decoding (`stripJpeg()`, an allow-list), keeping orientation and colour profile: at 128 MB, 16, 24 and 48 megapixel phone photos are accepted. This applies to noticeboard pictures too.
+- Fixed: with the uploader erased, a signed-out visitor was treated as the uploader (hidden details shown; waiting and rejected photos served). Approval checks the album's organisation and records nothing if the file cannot be moved. Only the uploader gets the stored file (D-301).
 - Already-stored files are not rewritten. Only the uploader gets the stored file (display, download, metadata panel); everyone else, administrators included, gets a cleaned copy or nothing.
 - Fixed: `Photos` dropped the `queue/` or `album-N/` folder from the stored path, so no uploaded photo could be served.
 - Not independently checked. Codex has not reviewed this.
 
-### A refresh overlapping an address change writes nothing (26 December 2026; #1268)
+### A refresh overlapping an address or time-zone change writes nothing (26 December 2026; #1268)
 
-- `FeedImporter` re-reads the address under the calendar's lock, on the ordinary path and the "file unchanged" shortcut, and leaves the calendar due at once.
+- `FeedImporter` re-reads the address under the calendar's lock, on the ordinary path and the "file unchanged" shortcut, and leaves the calendar due at once. A time zone changed meanwhile is treated the same way.
 - Not independently checked. Codex has not reviewed this.
 
 ### Remembered two-step devices no longer outlive a password set by an administrator, "sign everybody out" or a restore (26 December 2026; #1269)
 
-- Every path that ends sessions (`Auth::endOtherSessionsOf()`, `endEverySession()`, `endEverySessionAfterRestore()`) now cancels remembered devices too, and `tblTrustedDevices` can only be restored with the whole database.
+- Every path that ends sessions (`Auth::endOtherSessionsOf()`, `endEverySession()`, `endEverySessionAfterRestore()`) now cancels remembered devices too, and `tblTrustedDevices` can only be restored with the whole database. Turning two-step verification off cancels them too. The disaster-recovery help now says four tables, not three, are left alone by an older backup.
 - Not independently checked. Codex has not reviewed this.
 
 ### Public door self-test repaired (26 December 2026; #1276)

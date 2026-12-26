@@ -389,7 +389,7 @@ unset($env['PHP_CLI_SERVER_WORKERS']);
 $env['PORTAL_ENV'] = 'prod';
 $state['proc']     = proc_open(
     [PHP_BINARY, '-d', 'session.save_path=' . $child . $sep . 'sessions', '-d', 'error_log=' . $child . $sep . 'php-errors.log', '-d', 'log_errors=1',
-        '-d', 'display_errors=0', '-d', 'max_file_uploads=100', '-d', 'opcache.enable=0', '-d', 'opcache.enable_cli=0',
+        '-d', 'display_errors=0', '-d', 'max_file_uploads=100', '-d', 'memory_limit=128M', '-d', 'upload_max_filesize=20M', '-d', 'post_max_size=40M', '-d', 'opcache.enable=0', '-d', 'opcache.enable_cli=0',
         '-S', '127.0.0.1:' . $port, '-t', $child . $sep . 'web' . $sep . 'public_html', $child . $sep . 'router.php'],
     [0 => ['file', '/dev/null', 'r'], 1 => ['file', $child . $sep . 'server-output.log', 'a'], 2 => ['file', $child . $sep . 'server-output.log', 'a']],
     $pipes,
@@ -771,6 +771,68 @@ ok('C23 an old file that cannot be cleaned is not sent to anybody else at all', 
 $before = (int) q('SELECT COUNT(*) AS c FROM tblPhoto')[0]['c'];
 $lines  = $send('broken.jpg', substr($gpsJpeg, 0, 300), 'image/jpeg', 'FT-broken');
 ok('C24 a picture that cannot be cleaned is refused, in plain words, and nothing is kept', (int) q('SELECT COUNT(*) AS c FROM tblPhoto')[0]['c'] === $before && str_contains($lines, 'could not be removed'), $lines);
+
+// Phone-sized photos on a 128 MB server (the usual shared host): each must be accepted.
+$xmp = "http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>XMP-SECRET-PLACE</x:xmpmeta>";
+foreach (['12' => [4032, 3024], '16' => [4624, 3468], '24' => [5712, 4284], '48' => [8064, 6048]] as $mp => [$w, $h]) {
+    $j = ft_jpeg_with_exif($w, $h, 6);
+    $j = substr($j, 0, 2) . "\xFF\xE1" . pack('n', strlen($xmp) + 2) . $xmp . substr($j, 2) . 'TRAILING-SECRET';
+    $lines = $send('phone' . $mp . '.jpg', $j, 'image/jpeg', 'FT-phone' . $mp);
+    $row   = $rowOf('FT-phone' . $mp);
+    $path  = $row === null ? '' : dirname($oldPath) . $sep . basename($row['filePath']);
+    $kept  = is_file($path) === true ? (string) file_get_contents($path) : '';
+    ok('D01 a ' . $mp . ' megapixel phone photo is accepted at 128 MB', $row !== null && $kept !== '' && str_contains($lines, ': uploaded'), $lines);
+    ok('D02 …and carries no position, make, XMP or trailing data (' . $mp . ' MP)', $kept !== '' && str_contains($kept, 'SecretPhone') === false && str_contains($kept, 'XMP-SECRET') === false && str_contains($kept, 'TRAILING-SECRET') === false && ((@exif_read_data($path, 'ANY_TAG', true))['GPS'] ?? null) === null);
+}
+$big = imagecreatetruecolor(4100, 4100);
+ob_start();
+imagepng($big);
+$bigPng = (string) ob_get_clean();
+unset($big);
+$lines = $send('big.png', $bigPng, 'image/png', 'FT-bigpng');
+ok('D03 a PNG too large to process is refused, suggesting a JPEG', $rowOf('FT-bigpng') === null && str_contains($lines, 'saving it as a JPEG'), $lines);
+
+// A photo whose uploader has been erased (uploadedByUserID is NULL): nobody is "the uploader" of it.
+$photoDir = dirname($oldPath); // the queue folder the upload page really writes to
+file_put_contents($photoDir . $sep . 'ft-nobody.jpg', $gpsJpeg);
+$anon = newJar();
+foreach (['approved', 'pending_approval', 'rejected'] as $status) {
+    q("INSERT INTO tblPhoto (siteID, albumID, uploadedByUserID, filePath, mimeType, caption, visibility, status) VALUES (?, ?, NULL, 'queue/ft-nobody.jpg', 'image/jpeg', ?, 'public', ?)", 'iiss', [$site, $alb, 'FT-nobody-' . $status, $status]);
+    $nid   = (int) q('SELECT MAX(photoID) AS p FROM tblPhoto')[0]['p'];
+    $serve = req($anon, 'GET', '/photos/serve?id=' . $nid);
+    $view  = req($anon, 'GET', '/photos/view?id=' . $nid);
+    $noExif = str_contains($view['body'], 'SecretPhone') === false && str_contains($view['body'], 'Download the stored file') === false;
+    if ($status === 'approved') {
+        ok('D04 erased uploader, approved: a signed-out visitor gets only a cleaned copy', $serve['status'] === 200 && $carries($serve['body']) === false, 'HTTP ' . $serve['status']);
+        ok('D05 erased uploader, approved: no hidden details on the page', $noExif, 'HTTP ' . $view['status']);
+    } else {
+        ok('D06 erased uploader, ' . $status . ': the picture is not served to a signed-out visitor', $serve['status'] === 404, 'HTTP ' . $serve['status']);
+        ok('D07 erased uploader, ' . $status . ': nor is its page', $view['status'] === 404 && $noExif, 'HTTP ' . $view['status']);
+    }
+}
+
+// Approving: the album must be this organisation's, and a file that cannot be moved is not approved.
+q("INSERT INTO tblSites (siteName, siteKey) VALUES ('FT-Other', 'ft-other')");
+$otherSite = (int) q("SELECT siteID FROM tblSites WHERE siteKey = 'ft-other'")[0]['siteID'];
+q("INSERT INTO tblPhotoAlbum (siteID, name, slug, visibility) VALUES (?, 'FT-Theirs', 'ft-theirs', 'public')", 'i', [$otherSite]);
+$theirs = (int) q("SELECT albumID FROM tblPhotoAlbum WHERE slug = 'ft-theirs'")[0]['albumID'];
+$approve = static function (string $caption, int $album) use ($jarA, $rowOf): array {
+    req($jarA, 'POST', '/admin/photos/moderate', ['csrf_token' => token(req($jarA, 'GET', '/admin/photos/queue')['body']), 'photoID' => (string) $rowOf($caption)['photoID'], 'action' => 'approve', 'albumID' => (string) $album, 'visibility' => 'inherit']);
+
+    return $rowOf($caption);
+};
+$send('approve.jpg', $gpsJpeg, 'image/jpeg', 'FT-approve');
+$after = $approve('FT-approve', $theirs);
+ok('D08 approving into another organisation\'s album changes nothing', $after['status'] === 'pending_approval' && str_starts_with(str_replace('\\', '/', $after['filePath']), 'queue/'), json_encode([$after['status'], $after['filePath']]));
+$file1 = dirname($oldPath) . $sep . basename($after['filePath']);
+rename($file1, $file1 . '.away');
+$after = $approve('FT-approve', $alb);
+ok('D09 a file that cannot be moved leaves the photo waiting', $after['status'] === 'pending_approval' && str_starts_with(str_replace('\\', '/', $after['filePath']), 'queue/'), json_encode([$after['status'], $after['filePath']]));
+rename($file1 . '.away', $file1);
+$after = $approve('FT-approve', $alb);
+ok('D10 and into this organisation\'s album it is approved and moved', $after['status'] === 'approved' && str_replace('\\', '/', $after['filePath']) === 'album-' . $alb . '/' . basename($file1) && is_file(dirname($oldPath, 2) . $sep . 'album-' . $alb . $sep . basename($file1)), json_encode([$after['status'], $after['filePath']]));
+q('DELETE FROM tblPhotoAlbum WHERE albumID = ?', 'i', [$theirs]);
+q('DELETE FROM tblSites WHERE siteID = ?', 'i', [$otherSite]);
 foreach ($tmp as $t) {
     @unlink($t);
 }

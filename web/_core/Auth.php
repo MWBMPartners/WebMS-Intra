@@ -1432,8 +1432,10 @@ class Auth
      * second copy, because "every session ends" must be ONE rule (a number no
      * account holds, so each browser is ended on its next request). That also
      * ends the PRESSING administrator's own sign-in, which the pages say.
-     * Callers outside a restore have no transaction around it: it is one
-     * statement, so it is all-or-nothing by itself.
+     * Callers outside a restore have no transaction around it. It is two
+     * statements: remembered devices are cancelled first, then the number
+     * moves, so a failure between them leaves the safe half done (devices
+     * asked for a code again, nobody left trusted).
      *
      * @return bool True when every session will be ended; false when the
      *              database has no column to record it in (migration 270).
@@ -5070,19 +5072,12 @@ class Auth
 
     /**
      * Revoke ALL trusted devices for a user. Called on password change,
-     * account deletion, and when an admin disables a user.
+     * account deletion, turning two-step verification off, and when an admin
+     * disables a user.
      */
     public static function revokeAllTrustedDevices(int $userId): void
     {
-        $stmt = App::db()->prepare(
-            'UPDATE tblTrustedDevices SET revokedAt = NOW() '
-            . 'WHERE userID = ? AND revokedAt IS NULL'
-        );
-        if ($stmt !== false) {
-            $stmt->bind_param('i', $userId);
-            $stmt->execute();
-            $stmt->close();
-        }
+        self::cancelTrustedDevices(App::db(), $userId);
     }
 
     /**

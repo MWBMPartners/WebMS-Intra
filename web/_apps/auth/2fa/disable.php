@@ -91,6 +91,11 @@ if ($currentPassword === '' || password_verify($currentPassword, $pwRow['passwor
     exit();
 }
 
+// 📵 A remembered device skips the code step. One left behind would skip it
+//    again the day two-step verification is switched back on, so they go too.
+//    First, so a failure part way leaves the safe half done.
+Auth::revokeAllTrustedDevices($userId);
+
 // 📋 Disable TOTP
 $stmt = $mysqli->prepare(
     'UPDATE tblUsers SET totpSecret = NULL, totpEnabled = 0 WHERE userID = ?'

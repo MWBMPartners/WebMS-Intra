@@ -3245,6 +3245,37 @@ try {
         $first['outcome'] === 'ok' && $race['outcome'] === 'skipped' && (int) $after['due'] === 1 && $after['refreshLeaseUntil'] === null,
         json_encode([$first, $race, $after]));
 
+    // The same race on the calendar's time zone, on both paths.
+    $swapZone = static function () use ($mysqli): void {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+        $mysqli->query('CREATE TRIGGER trg_p1268_swap BEFORE UPDATE ON tblExternalFeeds FOR EACH ROW '
+            . 'SET NEW.timezone = IF(OLD.refreshLeaseUntil IS NULL AND NEW.refreshLeaseUntil IS NOT NULL, \'Pacific/Auckland\', NEW.timezone)');
+    };
+    fi_reset();
+    $zoneFeed = fi_addFeed('Moving zone', $oldUrl);
+    try {
+        $swapZone();
+        $race = FeedImporter::refresh($mysqli, $zoneFeed, 'schedule', null);
+    } finally {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+    }
+    $after = $state($zoneFeed);
+    fi_ok('O4 a time zone changed during the refresh: nothing is written with the old one, and it is due again',
+        $race['outcome'] === 'skipped' && fi_liveCount($zoneFeed) === 0 && (int) $after['due'] === 1 && $after['refreshLeaseUntil'] === null,
+        json_encode([$race, fi_liveCount($zoneFeed), $after]));
+    fi_reset();
+    $zoneSame = fi_addFeed('Unchanged, moving zone', $oldUrl);
+    $first    = FeedImporter::refresh($mysqli, $zoneSame, 'schedule', null);
+    fi_makeDue($zoneSame);
+    try {
+        $swapZone();
+        $race = FeedImporter::refresh($mysqli, $zoneSame, 'schedule', null);
+    } finally {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+    }
+    fi_ok('O5 and an unchanged file is not recorded as "unchanged" when the zone has moved',
+        $first['outcome'] === 'ok' && $race['outcome'] === 'skipped' && (int) $state($zoneSame)['due'] === 1, json_encode([$first, $race]));
+
     // -------------------------------------------------------------------------
     fi_heading('M. A real Google or Microsoft 365 export');
     // -------------------------------------------------------------------------

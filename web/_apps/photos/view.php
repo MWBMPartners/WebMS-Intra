@@ -45,7 +45,7 @@ if ($photo['albumID'] !== null) {
         $stmt->close();
     }
 }
-if ((string) $photo['status'] !== 'approved' && App::isAdmin() === false && (int) ($_SESSION['user_id'] ?? 0) !== (int) $photo['uploadedByUserID']) {
+if ((string) $photo['status'] !== 'approved' && App::isAdmin() === false && Photos::viewerMayKeepExif($photo) === false) {
     http_response_code(404);
     exit('Photo not visible');
 }
@@ -54,7 +54,7 @@ if (Photos::canView($photo, $album) === false) {
     exit('Not visible to your role');
 }
 
-$isUploader = (int) ($_SESSION['user_id'] ?? 0) === (int) $photo['uploadedByUserID'];
+$isUploader = Photos::viewerMayKeepExif($photo);
 $showExif   = $isUploader === true; // #1264: hidden details are the uploader's alone
 $exif       = $showExif === true ? Photos::readExif($photo) : [];
 

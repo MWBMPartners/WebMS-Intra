@@ -49,24 +49,32 @@ if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) >
     exit();
 }
 
+// 📝 What was typed, kept until the save succeeds, so a refusal brings the box
+//    back filled in instead of making the administrator type it all again. The
+//    chosen FILE cannot be kept: a browser will not let a page fill that in.
+// Kept BEFORE the token check (#1227): the ordinary reason a token fails is a
+// second tab or an old page, and keeping nothing then threw the typing away.
+// Not for a request another website sent (the browser says so), which would
+// otherwise fill the box with words the administrator never typed.
+$fromElsewhere = ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site';
+if ($fromElsewhere === false) {
+    $kept = [];
+    foreach (['siteID', 'siteName', 'siteKey', 'hostPattern', 'faviconPath', 'primaryColor', 'copyrightOrg', 'timezone', 'headerBrand'] as $keptField) {
+        $kept[$keptField] = is_string($_POST[$keptField] ?? null) ? mb_substr($_POST[$keptField], 0, 600) : '';
+    }
+    $kept['isActive'] = isset($_POST['isActive']) ? '1' : '0';
+    $_SESSION['sites_form_kept'] = $kept;
+}
+
 // 🛡️ CSRF
 if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
-    $_SESSION['flash_msg']  = 'Invalid or expired form token. Please try again.';
+    $_SESSION['flash_msg']  = $fromElsewhere === true
+        ? 'Invalid or expired form token. Please try again.'
+        : 'Nothing was saved. What you typed is still in the box; press Save again.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('admin/sites'));
     exit();
 }
-
-// 📝 What was typed, kept until the save succeeds, so a refusal brings the box
-//    back filled in instead of making the administrator type it all again. The
-//    chosen FILE cannot be kept: a browser will not let a page fill that in.
-// AFTER the token check (#1227): a request that fails it writes nothing.
-$kept = [];
-foreach (['siteID', 'siteName', 'siteKey', 'hostPattern', 'faviconPath', 'primaryColor', 'copyrightOrg', 'timezone', 'headerBrand'] as $keptField) {
-    $kept[$keptField] = is_string($_POST[$keptField] ?? null) ? mb_substr($_POST[$keptField], 0, 600) : '';
-}
-$kept['isActive'] = isset($_POST['isActive']) ? '1' : '0';
-$_SESSION['sites_form_kept'] = $kept;
 
 $db = App::db();
 

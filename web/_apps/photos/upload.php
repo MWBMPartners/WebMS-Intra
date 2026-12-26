@@ -131,10 +131,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $taken = is_uploaded_file($f['tmp_name']) === true ? Photos::exifTakenAt($f['tmp_name']) : null;
         $clean = is_uploaded_file($f['tmp_name']) === true ? ImageClean::clean($f['tmp_name'], $mime) : null;
         if ($clean === null || $clean['status'] !== ImageClean::CLEANED || $clean['bytes'] === null) {
+            // A large JPEG never lands here (its details are left out without opening it), so for a
+            // PNG or WebP the useful advice is to send it as a JPEG.
             $results[] = [false, $label . ': not uploaded, because its hidden details (such as where it was taken) could not be removed. '
-                . (function_exists('imagecreatefromstring') === false
-                    ? 'This server cannot process pictures; please tell your administrator.'
-                    : 'It may be too large, animated or damaged. Try sending a smaller copy of it.')];
+                . ($mime === 'image/jpeg'
+                    ? 'The file may be damaged. Try saving it again and sending the new copy.'
+                    : 'It may be too large, animated or damaged. Try saving it as a JPEG and sending that.')];
             continue;
         }
         if (@file_put_contents($dst, $clean['bytes']) !== strlen($clean['bytes'])) {

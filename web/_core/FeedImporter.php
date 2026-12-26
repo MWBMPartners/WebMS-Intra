@@ -465,9 +465,10 @@ final class FeedImporter
         if (self::nothingHasChanged($db, $feed, $contentHash) === true) {
             // 🏁 Not even "unchanged" may be recorded if the address has moved:
             //    that would push the new address's first read hours away (#1268).
+            //    The same for the calendar's time zone.
             $db->begin_transaction();
             $current = self::lockFeed($db, $feedId);
-            if ($current !== null && (string) $current['url'] !== $url) {
+            if ($current !== null && self::settingsMoved($current, $feed, $url) === true) {
                 return self::releaseAsAddressChanged($db, $feedId);
             }
             $db->commit();
@@ -574,7 +575,9 @@ final class FeedImporter
         //    file was downloading. It is the OLD address's file, so writing it
         //    would put the old calendar's events back (and could remove the
         //    new one's). Asked under the lock, which every writer takes first.
-        if ((string) $locked['url'] !== $url) {
+        //    A changed time zone is the same race: the times were worked out
+        //    with the old one.
+        if (self::settingsMoved($locked, $feed, $url) === true) {
             return self::releaseAsAddressChanged($db, $feedId);
         }
 
@@ -819,7 +822,8 @@ final class FeedImporter
             && (string) ($now['holidayCountry'] ?? '') === $country
             && (string) ($now['holidayRegion'] ?? '') === (string) ($feed['holidayRegion'] ?? '')
             && (string) ($now['holidayMapping'] ?? '') === (string) ($feed['holidayMapping'] ?? '')
-            && (string) $now['url'] === (string) $feed['url']);
+            && (string) $now['url'] === (string) $feed['url']
+            && (string) ($locked['timezone'] ?? '') === (string) ($feed['timezone'] ?? ''));
         if ($sameChoice === false) {
             $release = $db->prepare(
                 'UPDATE tblExternalFeeds SET nextFetchAt = UTC_TIMESTAMP(), refreshLeaseUntil = NULL WHERE feedID = ?'
@@ -831,7 +835,7 @@ final class FeedImporter
 
             return self::answer(
                 'skipped',
-                'The place or source was changed while this check was running, so nothing was written. It will run again shortly.'
+                'The place, source or time zone was changed while this check was running, so nothing was written. It will run again shortly.'
             );
         }
 
@@ -1285,7 +1289,19 @@ final class FeedImporter
     // =========================================================================
 
     /**
-     * Give up a refresh whose address was changed while it ran: nothing else is
+     * Has the address or the time zone changed since this refresh read the row?
+     *
+     * @param array<string,mixed> $locked The row as it is now, under the lock.
+     * @param array<string,mixed> $feed   The row this refresh started from.
+     */
+    private static function settingsMoved(array $locked, array $feed, string $url): bool
+    {
+        return (string) $locked['url'] !== $url
+            || (string) ($locked['timezone'] ?? '') !== (string) ($feed['timezone'] ?? '');
+    }
+
+    /**
+     * Give up a refresh whose address or time zone was changed while it ran: nothing else is
      * written, no history row, and the calendar is due again at once so the new
      * address is read shortly. Called inside the refresh's transaction, which it
      * commits (#1268).
@@ -1304,7 +1320,7 @@ final class FeedImporter
 
         return self::answer(
             'skipped',
-            'The calendar\'s address was changed while this check was running, so nothing was written. It will run again shortly.'
+            'The calendar\'s address or time zone was changed while this check was running, so nothing was written. It will run again shortly.'
         );
     }
 
@@ -1345,7 +1361,7 @@ final class FeedImporter
     private static function lockFeed(\mysqli $db, int $feedId): ?array
     {
         $stmt = $db->prepare(
-            'SELECT feedID, siteID, url, isActive, fetchEveryMins FROM tblExternalFeeds WHERE feedID = ? FOR UPDATE'
+            'SELECT feedID, siteID, url, timezone, isActive, fetchEveryMins FROM tblExternalFeeds WHERE feedID = ? FOR UPDATE'
         );
         $stmt->bind_param('i', $feedId);
         $stmt->execute();
