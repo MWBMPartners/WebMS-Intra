@@ -739,7 +739,7 @@ Write the way you would explain something to a capable colleague who does not wo
 system's review has not changed; what changed is the owner's decision that
 work is committed and pushed after an independent Claude check while Codex
 is unavailable, rather than waiting for Codex — see "When to run it" below
-and `.claude/HANDOFF.md`, decision A, 16 September.)*
+and D-005, 16 September.)*
 
 **What gets a review round here.** Any change that could do real harm: code,
 database changes, anything that deletes or overwrites data, touches money,
@@ -976,7 +976,7 @@ The full rule is in `~/.claude/CLAUDE.md`; this short form travels with the repo
 
 - If whatever is doing the work becomes unavailable — out of credit, rate limited, refusing, or down, and a retry has already failed once — hand the work to another suitable system or agent rather than stopping. Not merely because something is slow.
 - **The work must survive the move.** Hand over only with what is being attempted, what is established, which files matter, what was tried and rejected, and how the result will be checked. If that cannot be carried across, do not hand over: say plainly that the work is blocked, and why.
-- That is why the handoff (`.claude/HANDOFF.md` — there is only one) is kept current **as the work happens**: after each step, before anything long-running starts, and the moment something is learned that would change how somebody continues.
+- That is why the handoff (`docs/HANDOFF.md` — there is only one) is kept current **as the work happens**: after each step, before anything long-running starts, and the moment something is learned that would change how somebody continues.
 - Go back to the usual system at the next natural break, and try it first on every new run even if it failed last time. When it comes back, run a full review of everything done while it was away, as one body of work.
 - **A review must never change hands silently.** If the usual reviewer cannot run: say so in the report and the commit message; get what independence exists (a different model, or a fresh agent that did not build it) and name it; and treat the change as not yet fully reviewed until the catch-up review.
 - Record every fallback in the commit message, the handoff and the progress report.
@@ -1231,7 +1231,7 @@ once, and the fix is to stop that rather than to archive more carefully.
 | Document | Its ONE job | Lifecycle |
 |---|---|---|
 | **GitHub issues** | The record of what is and is not done, **and every deferral or open decision** | Authoritative; closed when done |
-| **`.claude/HANDOFF.md`** | Where we are **right now** — pick up where we left off | **OVERWRITTEN, never appended.** Current state only, about one screen. No history |
+| **`docs/HANDOFF.md`** | Where we are **right now** — pick up where we left off | **OVERWRITTEN, never appended.** Current state only, about one screen. No history |
 | **`CHANGELOG.md`** | What shipped | Append-only |
 | **`DEV_NOTES.md`** | Technical lessons worth keeping | Append-only |
 | **`.claude/plans/`** | Point-in-time thinking | Terminal status line, then `.claude/history/plans/` (see its README) |
@@ -1268,7 +1268,7 @@ If a document, issue board or description is found stale, fixing it is part of t
 feature cannot be used (a missing token scope, no project board), say so plainly and raise it to the owner; do not pretend it
 is maintained.
 
-**For this repository, specifically:** the handoff is `.claude/HANDOFF.md` (the only one; `AGENTS.md` and `.OpenAI/CONTEXT.md` point at it); goals, requirements and prerequisites and plan pointers are in `docs/PROJECT.md`; the tracker is GitHub Issues and Milestones on MWBMPartners/WebMS-Intra (a GitHub Project board is not in use and `gh` here lacks the `read:project` scope: raise it to the owner rather than pretend); the API description is `web/_core/api-spec.json` with the Swagger UI at `/api-docs` (public on the live portal today, so that is a stated choice: restricting it to API users is a decision for the owner, tracked on its issue).
+**For this repository, specifically:** the handoff is `docs/HANDOFF.md` (the only one; `AGENTS.md` and `.OpenAI/CONTEXT.md` point at it); goals, requirements and prerequisites and plan pointers are in `docs/PROJECT.md`; the tracker is GitHub Issues and Milestones on MWBMPartners/WebMS-Intra (a GitHub Project board is not in use and `gh` here lacks the `read:project` scope: raise it to the owner rather than pretend); the API description is `web/_core/api-spec.json` with the Swagger UI at `/api-docs` (public on the live portal today, so that is a stated choice: restricting it to API users is a decision for the owner, tracked on its issue).
 
 **The rule that makes it work: anything NOT-DONE gets a GitHub issue in the same action that
 decides it.** A deferral, an open question, a "moved to the next package" — an issue, there and
@@ -1350,7 +1350,7 @@ that it no longer applies. A report the owner reads opens with its verdict and f
 screen, with the evidence below it or in a separate file. A handoff entry says what changed,
 what was learned and what is next, in about 30 lines. When the handoff passes about 1,000
 lines, older entries move into an archive file beside it, marked as history — for
-`.claude/HANDOFF.md` the owner decided on 5 October 2026 that this happens after #514 part 8
+`docs/HANDOFF.md` the owner decided on 5 October 2026 that this happens after #514 part 8
 is committed.
 
 ## Order and bundle the work sensibly
@@ -1509,7 +1509,7 @@ When making changes:
 6. Commit and push to the single working branch after each task; do not
    open extra pull requests *(updated 16 September 2026 to match the
    owner's decision to commit and push finished work right away — see
-   "Codex review" above and `.claude/HANDOFF.md`, decision A. This step
+   "Codex review" above and D-005. This step
    used to read "COMMIT changes (DO NOT PUSH unless the user explicitly
    asks for a PR)".)*
 7. Close the GitHub issue once the work has merged, with the commit or pull request reference

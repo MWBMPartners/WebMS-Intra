@@ -8,7 +8,7 @@
 #   dev-team-plugin/skills/dev-team-orchestrator/references/config-and-toggles.md
 #   dev-team-plugin/skills/dev-team-orchestrator/references/model-routing.md
 # The reasons come from this project's own rules: .claude/CLAUDE.md, the project
-# memory, and .claude/HANDOFF.md. Check both still say what they say before
+# memory, and docs/HANDOFF.md. Check both still say what they say before
 # changing a value here.
 #
 # WHERE THE PLUGIN'S OWN FILES GO
@@ -113,7 +113,7 @@ features:
   # something like "B-123", even when the plugin has nothing to do with it.
   #   - Workaround: rephrase that text, or make the edit in an ordinary editor.
   #     The hook only sees Claude Code's own file tools.
-  #   - .claude/HANDOFF.md is not covered by rule 2, which only protects the
+  #   - docs/HANDOFF.md is not covered by rule 2, which only protects the
   #     top-level locations listed above. It IS covered by rule 1: a full
   #     rewrite of it whose first three lines carry the plugin's marker would be
   #     refused. Our handoff never carries that marker, so in practice this does
@@ -125,7 +125,7 @@ features:
   guard: on
 
   # OFF. When on, the plugin rewrites .dev-team/HANDOFF.md after every task.
-  # This project's handoff document is .claude/HANDOFF.md. It is written by hand
+  # This project's handoff document is docs/HANDOFF.md. It is written by hand
   # as the work happens, because handing work between systems depends on it
   # (see the fallback rule in .claude/CLAUDE.md). A second, automatically
   # rewritten handoff file would drift away from it, and a system picking up

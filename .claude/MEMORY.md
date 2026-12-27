@@ -71,7 +71,7 @@ suspicion — they have gone stale before. Confirm against the code:
 | What does the database look like? | `web/_sql/full_schema.sql` + numbered migrations |
 | What version is this? | `web/_core/version.php` — the single source of truth |
 | What is already built? | `FEATURES.md`, then verify in the code |
-| Where did we get to last time? | `.claude/HANDOFF.md` |
+| Where did we get to last time? | `docs/HANDOFF.md` |
 
 ## Branch and release rules
 
@@ -129,9 +129,9 @@ its own web folder (the table is in `DEV_NOTES.md`).
    two rule files are deliberately left alone until the owner settles the
    wording themselves. Prepare the commit and stop at that boundary.
 2. Update the relevant GitHub issue.
-3. Update `.claude/` (this file, `CLAUDE.md`, `HANDOFF.md`) and the repository
+3. Update `.claude/` (this file and `CLAUDE.md`), `docs/HANDOFF.md` and the repository
    documentation.
-4. Update `.claude/HANDOFF.md` so the session can be picked up again after any
+4. Update `docs/HANDOFF.md` so the session can be picked up again after any
    interruption.
 
 - 17 December 2026 — Linked files (D-253, D-254): built on `feat/settings-delegation`, committed locally, not pushed, no pull request. Admin-only gate; a capability is a follow-up. Not tried against real Microsoft or Google.

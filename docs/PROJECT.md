@@ -1,7 +1,7 @@
 # WebMS-Intra: goals, requirements and prerequisites, plan pointers
 
 *The project's goals and prerequisites, in one place, written so any person or LLM platform can pick the project up from the
-files alone (D-214). The CURRENT state is in `.claude/HANDOFF.md` (one screen, overwritten); the record of what is and is not
+files alone (D-214). The CURRENT state is in `docs/HANDOFF.md` (one screen, overwritten); the record of what is and is not
 done is GitHub Issues and Milestones; decisions are `docs/decisions/`; what shipped is `CHANGELOG.md`. Update this file when a
 goal, a requirement or a plan changes, at the time it changes.*
 
@@ -32,7 +32,7 @@ goal, a requirement or a plan changes, at the time it changes.*
 
 ## Plans
 
-- **Now:** `.claude/HANDOFF.md`, "Next, in this order".
+- **Now:** `docs/HANDOFF.md`, "Next, in this order".
 - **First install:** done in December 2026. What follows from it is in the handoff and on the issues it names.
 - **Rollout to a congregation:** `docs/rollout-plan.md` (two phases; reviewed 2026-05-31, review it before the pilot becomes a rollout).
 - **After the pilot:** the backlog (D-055), the Codex review (D-007), then the merge to `main`.

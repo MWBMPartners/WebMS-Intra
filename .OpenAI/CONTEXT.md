@@ -176,11 +176,11 @@ in `.claude/CLAUDE.md` under the heading named in brackets.
    one of Codex's own global rules in `~/.codex/AGENTS.md`. Full text:
    `.claude/CLAUDE.md` → "When one system runs out".)*
 
-5a. **One source of truth per job, kept current at every stage, usable by any LLM platform (D-214).** One handoff (`.claude/HANDOFF.md`) plus `docs/PROJECT.md` (goals, requirements and prerequisites, plan pointers), kept current as the work happens and written so any model or platform can resume from the files; the repository's issues and milestones are the source of truth for what is done (so work can continue from any device); project documentation (Markdown, in-app help and guides, wiki) is corrected as part of each change; a web application with an API keeps its OpenAPI/Swagger description current and a browsable Swagger UI area for API users (may be restricted to them). Full wording and the repository specifics are in `.claude/CLAUDE.md`, "One source of truth per job"; change both together.
+5a. **One source of truth per job, kept current at every stage, usable by any LLM platform (D-214).** One handoff (`docs/HANDOFF.md`) plus `docs/PROJECT.md` (goals, requirements and prerequisites, plan pointers), kept current as the work happens and written so any model or platform can resume from the files; the repository's issues and milestones are the source of truth for what is done (so work can continue from any device); project documentation (Markdown, in-app help and guides, wiki) is corrected as part of each change; a web application with an API keeps its OpenAPI/Swagger description current and a browsable Swagger UI area for API users (may be restricted to them). Full wording and the repository specifics are in `.claude/CLAUDE.md`, "One source of truth per job"; change both together.
 5. **One job per document, and NOTHING NOT-DONE LIVES ONLY IN PROSE
    (owner, 30 October 2026, #678).** GitHub issues are the record of what is
    and is not done **and of every deferral or open decision**;
-   `.claude/HANDOFF.md` holds where the work is RIGHT NOW and is
+   `docs/HANDOFF.md` holds where the work is RIGHT NOW and is
    **overwritten, never appended** (current state only, about one screen, no
    history); `CHANGELOG.md` is what shipped; `DEV_NOTES.md` is the technical
    lessons; a plan in `.claude/plans/` is point-in-time thinking that gets a
@@ -240,14 +240,14 @@ in `.claude/CLAUDE.md` under the heading named in brackets.
    raised, the normal arrangement returns: each finished piece goes to Codex as
    it lands. Claude-side independent checking never stopped — every package
    still gets a fresh agent that did not build it, before it is committed.
-   The list of commits waiting for that review is kept in `.claude/HANDOFF.md`
+   The list of commits waiting for that review is kept in `docs/HANDOFF.md`
    (it used to be repeated here, and went stale). Two commits live OUTSIDE the
    working branch and must be reviewed by name: `560a4f2` on main (the #504
    squash: codeql-action bump, the
    security-backport guard, Psalm's `actions: read`, a DEV_NOTES paragraph)
    and `1830dd7` on beta (Psalm's `actions: read`).
 
-   **How to tell what has actually been reviewed: read `.claude/
+   **How to tell what has actually been reviewed: read `docs/
    HANDOFF.md`, never the commit message alone.** Which commits Codex has
    reviewed is recorded in the handoff, not inferred from whether a commit
    message happens to mention an outstanding review. A commit that says
@@ -258,7 +258,7 @@ in `.claude/CLAUDE.md` under the heading named in brackets.
    waiting for the Codex catch-up review. Always check the handoff's own
    record before assuming a commit is, or is not, reviewed. *(`.claude/
    CLAUDE.md` → "Working with the owner" and "Standing Instructions";
-   `.claude/HANDOFF.md`, decision A, 16 September.)*
+   D-005, 16 September.)*
 
 7. **Autonomy, with decisions raised up front.** Work through a whole queue
    of tasks without stopping to ask permission at each step. Stop only for a

@@ -52,7 +52,7 @@ reviewed by a different AI system from the one that built it — in practice,
 today, Claude plans and builds, and Codex reviews, or the reverse when
 Codex is the one that built something. After every finished piece of work:
 commit, update the related GitHub issue(s), update both `.claude/` and
-`.OpenAI/`, and update the handoff document (`.claude/HANDOFF.md`).
+`.OpenAI/`, and update the handoff document (`docs/HANDOFF.md`).
 **Commit, but do not push.** The owner reserves pushes, pull requests,
 merges, tags and releases for their own explicit approval, and that rule
 says in so many words that an older repository instruction to push after
@@ -82,7 +82,7 @@ way, review by a different system is still required for every change
 before it counts as reviewed — only the timing relative to the commit
 changes.
 **What this means for reading this repository's history: which commits
-Codex has actually reviewed is recorded in `.claude/HANDOFF.md`, never
+Codex has actually reviewed is recorded in `docs/HANDOFF.md`, never
 inferred from the commit message.** A commit that says nothing about
 review is NOT necessarily reviewed — commit `110e47d`, the owner's own
 precautionary backup from 15 September 2026, says nothing about review
@@ -516,7 +516,7 @@ editing the tree muddies that test.
 push to the single working branch that will later target `alpha`; update each
 related GitHub issue individually; update the Claude memory and `.claude/`;
 update this `.OpenAI/` mirror in the same sitting so the two cannot drift;
-update `.claude/HANDOFF.md`; show the progress table, in the same message
+update `docs/HANDOFF.md`; show the progress table, in the same message
 as your next step.
 
 **The documentation sweep is a standing task**, done after each real body of

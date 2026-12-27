@@ -16,11 +16,9 @@ such an agent, read these three files before doing anything else:
 2. `.OpenAI/MEMORY.md` — the lessons learned on this project so far: real
    bugs found, traps in the codebase, and mistakes already made once and not
    worth repeating.
-3. The top of `.claude/HANDOFF.md` — the current state of the work: what is
-   in progress, what was decided, and what to do next. It is kept current as
-   work happens, not rewritten from nothing each time — older dated entries
-   stay further down the file. Always read the newest entry, at the top,
-   first.
+3. The top of `docs/HANDOFF.md` — the current state of the work: what is
+   in progress and what to do next. It holds the current state only and is
+   overwritten as work happens.
 
 ## How this relates to `.claude/` and the handoff
 
@@ -30,7 +28,7 @@ such an agent, read these three files before doing anything else:
   summary of them, written for a
   reader who does not use Claude Code. Where the two disagree, `.claude/
   CLAUDE.md` is right, and `.OpenAI/CONTEXT.md` should be corrected to match.
-- **`.claude/HANDOFF.md` is the one source of truth for "where things are
+- **`docs/HANDOFF.md` is the one source of truth for "where things are
   right now."** It is assistant-agnostic on purpose — any coding tool,
   Claude or OpenAI-based, can resume cold from it. This folder does not
   duplicate it; read it directly.
