@@ -187,8 +187,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     The portal sets only the cookies it needs to work: a session cookie, which keeps you signed in
     and carries what the portal needs from page to page (such as the token that stops other websites
     sending forms in your name, and your language if you change it); the "trust this device" cookie for
-    two-step sign-in, set only if you tick that box; and a cookie that remembers your answer to the
-    cookie notice, kept for a year. Your browser's own storage (not a cookie) also holds, for this portal:
+    two-step sign-in, set only if you tick that box; the "stay signed in" cookie (<code>portal_ss</code>),
+    set only if you tick "Stay signed in" when you sign in and your organisation allows it, which lets this
+    browser come back without a password for up to the number of days your organisation has chosen since you
+    last used it (never more than 30), together with a short-lived marker (<code>portal_sr</code>, about
+    30 seconds) that stops a browser which refuses cookies from being sent round in a loop; and a cookie
+    that remembers your answer to the cookie notice, kept for a year. Your browser's own storage (not a cookie) also holds, for this portal:
     your light or dark display, colour-blind-safe colours, reading mode, and whether you dismissed the offer
     to install the portal as an app, none of which is sent to the portal; the calendar view you last used,
     which the calendar puts into the page address and so is sent to the portal; a code for the livestream

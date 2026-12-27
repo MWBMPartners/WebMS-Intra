@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "What tblChurchListMatch.acceptedJson holds: the chain an administrator accepted, top first. Members see only this. Built by MWBM\\ChurchList\\Chain::build().",
+  "title": "Accepted church chain",
+  "description": "The bodies from the top of the Seventh-day Adventist Church down to the one the organisation belongs to, as they were when the administrator accepted them.",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "description": "One body in the chain.",
+    "additionalProperties": false,
+    "required": ["code", "unit", "name", "kind"],
+    "properties": {
+      "code": { "type": "string", "description": "The church's own code for the body (six letters or digits)." },
+      "unit": { "type": "integer", "description": "The body's unit number." },
+      "name": { "type": "string", "description": "The body's official name, as published. Never translated." },
+      "kind": { "type": "string", "description": "The body's kind code, for example AG, AD, AUC, ALC." }
+    }
+  }
+}

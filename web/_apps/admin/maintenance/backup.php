@@ -111,6 +111,7 @@ use Portal\Core\EmergencyFilesBackup;
 use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\Maintenance;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 use Portal\Core\TimeLimit;
 
@@ -292,6 +293,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = $posted('action') ?? '';
         $name   = $posted('name');
         $table  = $posted('table');
+
+        // 🔐 D-289: everything on this page that puts data back, throws a copy away or changes how backups
+        //    are made asks for a sign-in within the last five minutes, for everybody: putting a backup back
+        //    (the whole database or one table), deleting a snapshot or a files copy, putting kept rows back
+        //    or throwing them away, and the schedule. Asked before anything is closed, copied or written, so a
+        //    refused press changes nothing. The proof is not spent here: a whole restore ends every session,
+        //    this one's proof included. Left open on purpose: taking a snapshot now and checking one (they
+        //    change nothing that is already there and give nothing out).
+        $needsFreshSignIn = [
+            'restore_table'     => 'Nothing was restored.',
+            'restore_full'      => 'Nothing was restored.',
+            'delete'            => 'Nothing was deleted.',
+            'delete_files_copy' => 'Nothing was deleted.',
+            'put_held_back'     => 'Nothing was put back.',
+            'discard_held'      => 'Nothing was thrown away.',
+            'save_schedule'     => 'Nothing was changed.',
+        ];
+        if (array_key_exists($action, $needsFreshSignIn) === true
+            && SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0)) === false
+        ) {
+            $flash     = SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN . ' ' . $needsFreshSignIn[$action];
+            $flashType = 'danger';
+            $action    = '';
+        }
 
         // 🛡️ THE NAME IS TESTED HERE, ONCE, FOR EVERY ACTION THAT TAKES ONE,
         //    before anything is closed, changed or deleted. See
@@ -1030,7 +1055,8 @@ if (DbBackup::isSnapshotName($inspect) === true) {
         //   tblLinkedAccounts are not on DbBackup::WHOLE_DATABASE_ONLY, so a
         //   restore of either kind puts them back (what an old-form snapshot
         //   leaves alone is that list: the upgrade record, the single-use
-        //   sign-in codes, the settings and the kept rows). The limit, said
+        //   sign-in codes, the settings, the remembered devices and the other
+        //   tables that list names). The limit, said
         //   here rather than in every sentence: a snapshot that holds tblUsers
         //   but NOT one of those three tables (hand-edited, or older than the
         //   table) leaves that table EMPTY, not as it is today - the restore
@@ -1138,6 +1164,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 $csrf = Auth::csrfToken();
 ?>
 
+<?php
+// 🔐 D-289: restoring, importing and downloading a backup need a sign-in within
+//    the last five minutes, and so do deleting a copy, the kept rows and the schedule. This draws the
+//    notice and greys the restore buttons; the handlers (here, backup-import, backup-download) refuse on their own.
+$backupFreshSignIn = SelfServicePassword::recentlyProvedThemselves((int) ($_SESSION['user_id'] ?? 0));
+if ($backupFreshSignIn === false) {
+    $signInAgainWhat = 'restore, import, download or delete a backup, put kept rows back, or change the schedule';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+}
+?>
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
         <h1 class="mb-1"><i class="fa-solid fa-database me-2"></i>Backup management</h1>
@@ -1488,7 +1524,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                        autocomplete="new-password" minlength="<?php echo (int) BackupArchive::MIN_PASSPHRASE; ?>" required>
             </div>
             <div class="col-12">
-                <button type="submit" class="btn btn-primary">
+                <button type="submit" class="btn btn-primary"<?php echo $backupFreshSignIn === true ? '' : ' disabled'; ?>>
                     <i class="fa-solid fa-download me-1"></i>Pack and download
                 </button>
             </div>
@@ -1531,7 +1567,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                 <label class="form-label small mb-1" for="confirmRestoreName">To go ahead, type the snapshot's name: <code><?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?></code></label>
                 <input type="text" class="form-control form-control-sm mb-2" id="confirmRestoreName" name="confirmName" autocomplete="off" required spellcheck="false">
                 <p class="text-muted small">A copy of what is there now is taken first and kept; if that copy cannot be made, nothing is restored.</p>
-                <button type="submit" class="btn btn-danger btn-sm">
+                <button type="submit" class="btn btn-danger btn-sm"<?php echo $backupFreshSignIn === true ? '' : ' disabled'; ?>>
                     <i class="fa-solid fa-rotate-left me-1"></i> Restore ALL tables
                 </button>
             </form>
@@ -1570,7 +1606,7 @@ $scheduleBadge    = $scheduleFrequency === 'off'
                                 <input type="hidden" name="action" value="restore_table">
                                 <input type="hidden" name="name" value="<?php echo htmlspecialchars($inspect, ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="table" value="<?php echo htmlspecialchars((string) $tableName, ENT_QUOTES, 'UTF-8'); ?>">
-                                <button type="submit" class="btn btn-outline-warning btn-sm">Restore</button>
+                                <button type="submit" class="btn btn-outline-warning btn-sm"<?php echo $backupFreshSignIn === true ? '' : ' disabled'; ?>>Restore</button>
                             </form>
                             <?php endif; ?>
                         </div>

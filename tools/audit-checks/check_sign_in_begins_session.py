@@ -145,6 +145,7 @@ KNOWN_GRANTS = [
     ("web/_apps/invites/accept.php", "(file)", "user_id", "begin"),                  # an invitation
     ("web/_apps/auth/2fa/verify.php", "(file)", "user_id", "begin"),                 # the code step
     ("web/_apps/auth/login/index.php", "(file)", "2fa_user_id", "delegated"),        # password page, waiting for a code
+    ("web/_core/RememberedSignIn.php", "RememberedSignIn::startSessionFrom", "user_id", "begin"),  # a remembered browser coming back (D-286)
 ]
 
 # 🔑 Every call to Auth::beginSessionFor(), as (file, function). One each.
@@ -155,6 +156,7 @@ KNOWN_CALL_SITES = [
     ("web/_apps/auth/login/webauthn.php", "(file)"),
     ("web/_apps/invites/accept.php", "(file)"),
     ("web/_apps/auth/2fa/verify.php", "(file)"),
+    ("web/_core/RememberedSignIn.php", "RememberedSignIn::startSessionFrom"),  # D-286: begun for the account the cookie's row names
 ]
 
 # 🔗 The delegated grant: (file, function, the call it must still make, the
@@ -348,6 +350,7 @@ COPIED = [
     "web/_apps/auth/2fa/verify.php",
     "web/_apps/auth/login/index.php",
     "web/_apps/recordings/view.php",
+    "web/_core/RememberedSignIn.php",
 ]
 
 CALL = "Auth::beginSessionFor($newUserId);"

@@ -202,6 +202,9 @@ i18n-member-language|tools/i18n-member-language-selftest.php|-|
 i18n-member-language-http|tools/i18n-member-language-http-selftest.php|selftest_i18nhttp|
 notify-prefs|tools/notify-prefs-selftest.php|selftest_notifyprefs|
 rota-swaps|tools/rota-swaps-selftest.php|selftest_rotaswaps|
+remembered-sign-in|tools/remembered-sign-in-selftest.php|selftest_remembered|
+remembered-sign-in-race|tools/remembered-sign-in-race-selftest.php|selftest_remembered|
+stay-signed-in|tools/stay-signed-in-selftest.php|selftest_stayin|web:stay-signed-in SELFTEST_WEB_PORT=9905
 account-merge|tools/account-merge-selftest.php|selftest_accountmerge|
 pdf-write|tools/pdf-write-selftest.php|-|
 asset-identifier|tools/asset-identifier-selftest.php|-|
@@ -269,6 +272,7 @@ event-visibility|tools/event-visibility-selftest.php|selftest_visibility|
 event-venue-suggest|tools/event-venue-suggest-selftest.php||
 feed-resolver|tools/feed-resolver-selftest.php|selftest_resolver|
 import-notifier|tools/import-notifier-selftest.php|selftest_notifier|
+holiday-sources|tools/holiday-sources-selftest.php|selftest_holidays|
 feed-admin|tools/feed-admin-selftest.php|selftest_feedadmin|web:feed-admin
 calendar-import|tools/calendar-import-selftest.php|selftest_calimport|
 event-address|tools/event-address-selftest.php|selftest_eventaddress|
@@ -307,6 +311,18 @@ visitors-access|tools/visitors-access-selftest.php|selftest_visitors|SELFTEST_WE
 service-plans-access|tools/service-plans-access-selftest.php|selftest_serviceplans|SELFTEST_WEB_PORT=9173
 rota-manage|tools/rota-manage-selftest.php|selftest_rotamanage|SELFTEST_WEB_PORT=9174
 attendance-record|tools/attendance-record-selftest.php|selftest_attendrecord|SELFTEST_WEB_PORT=9175
+attendance-short-codes|tools/attendance-short-codes-selftest.php|selftest_attshort|SELFTEST_WEB_PORT=9185
+attendance-types-page|tools/attendance-types-page-selftest.php|selftest_atttypes|SELFTEST_WEB_PORT=9190
+attendance-classes|tools/attendance-classes-selftest.php|selftest_attclasses|
+attendance-classes-recording|tools/attendance-classes-recording-selftest.php|selftest_attclassrec|SELFTEST_WEB_PORT=9197
+attendance-record-browser|tools/attendance-record-browser-selftest.php|selftest_attrecbrowser|SELFTEST_WEB_PORT=9198
+attendance-list-filter|tools/attendance-list-filter-selftest.php|selftest_attlistfilter|SELFTEST_WEB_PORT=9187
+attendance-report-figures|tools/attendance-report-figures-selftest.php|selftest_attreport|
+attendance-report-page|tools/attendance-report-selftest.php|selftest_attrpage|SELFTEST_WEB_PORT=9693
+attendance-report-pdf|tools/attendance-report-pdf-selftest.php|selftest_attpdf|SELFTEST_WEB_PORT=9151
+attendance-report-formats|tools/attendance-report-formats-selftest.php|selftest_attformats|SELFTEST_WEB_PORT=9186
+denominations|tools/denominations-selftest.php|selftest_denominations|SELFTEST_WEB_PORT=9201
+denominations-offers|tools/denominations-offers-selftest.php|selftest_denoffers|SELFTEST_WEB_PORT=9202
 offboarding-return|tools/offboarding-return-selftest.php|selftest_obreturn|SELFTEST_WEB_PORT=9172
 event-place-map|tools/event-place-map-selftest.php|selftest_eventplace|
 invite-roles|tools/invite-roles-selftest.php|selftest_inviteroles|SELFTEST_WEB_PORT=9164
@@ -353,6 +369,15 @@ assets-deleted-writes|tools/assets-deleted-writes-selftest.php|selftest_assetsde
 money-amount|tools/money-amount-selftest.php|selftest_money|SELFTEST_WEB_PORT=9533
 uploads-and-media|tools/uploads-and-media-selftest.php|selftest_upmedia|
 geocoder|tools/geocoder-selftest.php|selftest_geocoder|SELFTEST_WEB_PORT=9871
+holiday-display|tools/holiday-display-selftest.php|selftest_hdisp|SELFTEST_WEB_PORT=9421
+public-holidays|tools/public-holidays-selftest.php|selftest_hpub|SELFTEST_WEB_PORT=9441
+integrations-os-key|tools/integrations-os-key-selftest.php|selftest_osk|SELFTEST_WEB_PORT=9431
+ukgov-services|tools/ukgov-services-selftest.php|selftest_ukgov|SELFTEST_WEB_PORT=9451
+govuk-documents|tools/govuk-documents-selftest.php|selftest_govukdoc|SELFTEST_WEB_PORT=9452
+nation-button|tools/nation-button-selftest.php|selftest_nationbtn|SELFTEST_WEB_PORT=9453
+liturgical-source|tools/liturgical-source-selftest.php|selftest_litsrc|
+liturgical-calendar|tools/liturgical-calendar-selftest.php|selftest_lit|SELFTEST_WEB_PORT=9454
+church-list|tools/church-list-selftest.php|selftest_chl|SELFTEST_WEB_PORT=9455
 content-translation|tools/content-translation-selftest.php|selftest_cttrans|web:content-translation SELFTEST_WEB_PORT=9671
 erasure-pages|tools/erasure-pages-selftest.php|selftest_erasurepages|web:erasure-pages SELFTEST_WEB_PORT=9071
 activity-description|tools/activity-description-selftest.php|selftest_actdesc|web:activity-description SELFTEST_WEB_PORT=9933
@@ -381,6 +406,8 @@ mail-pages|tools/mail-pages-selftest.php|selftest_mailpages|web:mail-pages SELFT
 mail-queue|tools/mail-queue-selftest.php|selftest_mailqueue|web:mail-queue SELFTEST_WEB_PORT=9585
 mail-queue-pages|tools/mail-queue-pages-selftest.php|selftest_mailqueuepages|web:mail-queue-pages SELFTEST_WEB_PORT=9800 SELFTEST_MAIL_PORT=9801
 maillib|tools/maillib/tests/run.php|-|
+ukgov-library|tools/ukgov/tests/run.php|-|
+churchlist-library|tools/churchlist/tests/run.php|-|
 offsite-settings|tools/offsite-settings-selftest.php|selftest_offsite|web:offsite-settings
 installer|tools/installer-selftest.php|-|web:installer SELFTEST_DB_PORT_2=33307 SELFTEST_WEB_PORT=9750
 db-strict-mode|tools/db-strict-mode-selftest.php|-|web:db-strict SELFTEST_DB_PORT=33308 SELFTEST_DB_NAME=selftest_strict
@@ -388,9 +415,21 @@ feed-importer|tools/feed-importer-selftest.php|selftest_importer|FEED
 backup-restore|tools/backup-restore-selftest.php|BACKUPUSER:class|
 backup-page|tools/backup-page-selftest.php|BACKUPUSER:pages|web:backup-page SELFTEST_WEB_PORT=9480
 top-bar|tools/top-bar-selftest.php|selftest_topbar|SELFTEST_WEB_PORT=9682
+emergency-offline|tools/emergency-offline-selftest.php|-|
+whatsapp-public|tools/whatsapp-public-selftest.php|-|
+mailercloud|tools/mailercloud-selftest.php|selftest_mailercloud|
+chat-alerts-retry|tools/chat-alerts-retry-selftest.php|selftest_chatretry|
 access-pages|tools/access-pages-selftest.php|selftest_accesspages|ALONE web:access-pages SELFTEST_WEB_PORT=9068
 LIST
 )
+
+# 🧩 NOT ROWS ON PURPOSE (23 December 2026): `tools/top-bar-selftest.mjs` and
+#    `tools/page-rule-browser-selftest.mjs` are the browser halves of the
+#    `top-bar` and `page-rule` rows. Each is STARTED BY its PHP test, which gives
+#    it a running portal's address and arguments (the page-rule one takes a base
+#    address and a provider), so a row of their own would refuse for want of
+#    those. The one-liner above finds them by name because those two PHP tests
+#    mention them.
 
 # 🧮 Two tests are not PHP, so they are run on their own lines below rather
 #    than squeezed into the table above.
@@ -409,6 +448,9 @@ brand-colour-browser|node tools/brand-colour-selftest.mjs
 noticeboard-babel-browser|node tools/noticeboard-babel-browser-selftest.mjs
 a11y-audit|node tools/a11y-audit-selftest.mjs
 form-keep-browser|node tools/form-keep-browser-selftest.mjs
+attendance-label-browser|node tools/attendance-label-browser-selftest.mjs
+chartjs-browser|node tools/chartjs-browser-selftest.mjs
+attendance-report-browser|node tools/attendance-report-browser-selftest.mjs
 noticeboard-board-browser|node tools/noticeboard-board-browser-selftest.mjs
 passkey-address-browser|node tools/passkey-address-browser-selftest.mjs
 offline-page-browser|node tools/offline-page-selftest.mjs
@@ -416,7 +458,9 @@ page-headers-browser|node tools/page-headers-wrap-selftest.mjs
 conditional-fields-browser|node tools/conditional-fields-selftest.mjs
 data-list-fits-browser|node tools/data-list-fits-selftest.mjs
 package|bash tools/package/package-selftest.sh
-pilot-draft|bash tools/package/pilot-draft-selftest.sh'
+pilot-draft|bash tools/package/pilot-draft-selftest.sh
+name-release|bash tools/package/name-release-selftest.sh
+display-menu-browser|node tools/display-menu-selftest.mjs'
 
 # 🔎 Every audit check's own self-test (#919), FOUND rather than listed: the
 #    finder reads `tools/audit-checks/*.py` with Python's parser and prints one
@@ -621,11 +665,11 @@ if [ "$NEED_DB" -eq 1 ]; then
                     CREATE USER IF NOT EXISTS '$who'@'%' IDENTIFIED BY 'selftest-user';
                     GRANT ALL PRIVILEGES ON \`$database\`.* TO '$who'@'%';" > /dev/null || exit 2
                 docker exec -i -e MYSQL_PWD='selftest-user' "$MAIN" mysql -u"$who" \
-                    -h 127.0.0.1 --protocol=TCP "$database" < web/_sql/full_schema.sql > /dev/null || exit 2
+                    -h 127.0.0.1 --protocol=TCP --default-character-set=utf8mb4 "$database" < web/_sql/full_schema.sql > /dev/null || exit 2
                 ;;
             *)
                 ask "$MAIN" -e "DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\`" > /dev/null || exit 2
-                ask "$MAIN" "$db" < web/_sql/full_schema.sql > /dev/null || exit 2
+                ask "$MAIN" --default-character-set=utf8mb4 "$db" < web/_sql/full_schema.sql > /dev/null || exit 2
                 ;;
         esac
         built=$((built + 1))

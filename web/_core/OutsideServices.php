@@ -425,7 +425,7 @@ final class OutsideServices
             'companies' => 'jsDelivr, and cdnjs (which is run by Cloudflare): two services that hand out widely used code.',
             'from'      => 'browser',
             'when'      => 'On the portal\'s ordinary pages: your browser fetches the page\'s layout and icons from them, and on some '
-                         . 'pages its maps and charts. The API guide (the page describing how other programs can talk '
+                         . 'pages its maps. The API guide (the page describing how other programs can talk '
                          . 'to the portal) does too, unless this portal is set to use its own copy.',
             'sends'     => 'Your internet address, your browser, and this portal\'s web address. Nothing you type is sent.',
             'why'       => 'So that your browser can use a copy of the code it may already have, which makes pages faster.',
@@ -656,18 +656,43 @@ final class OutsideServices
             'hosts'     => ['admin.googleapis.com', 'oauth2.googleapis.com'],
         ],
         'documentLinks' => [
-            'name'      => 'Links to files in SharePoint, OneDrive or Google Drive',
+            'name'      => 'Links to files in SharePoint, OneDrive or Google Drive, and to GOV.UK pages',
             'setUp'     => 'organisation',
-            'companies' => 'Microsoft (SharePoint, OneDrive), or Google (Google Drive, Docs, Sheets, Slides)',
+            'companies' => 'Microsoft (SharePoint, OneDrive), Google (Google Drive, Docs, Sheets, Slides), or the UK government (its GOV.UK website)',
             'from'      => 'browser',
             'when'      => 'Only when somebody clicks a document in the Documents library that an administrator added as a link '
-                         . 'to a file in one of these services. The portal never contacts these companies itself for a link.',
+                         . 'to a file in one of these services, or to a page on GOV.UK. The portal never contacts these companies itself for a link '
+                         . 'to a file. (For a GOV.UK page it does ask GOV.UK when an administrator adds one or presses "Check for changes": that is '
+                         . 'described under UK government information.)',
             'sends'     => 'Nothing from the portal\'s server. The address of the link is stored in the portal and is opened by '
                          . 'the clicker\'s own browser, which then sends the company that browser\'s usual details (their internet '
                          . 'address, browser and sign-in with that company) and that the link was followed; the portal\'s own '
-                         . 'address is not sent along. Who may open the file is decided by the company, not the portal.',
-            'why'       => 'So the library can point to a file that is kept there instead of holding a copy.',
-            'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com'],
+                         . 'address is not sent along. Who may open the file is decided by the company, not the portal; a GOV.UK page is public and '
+                         . 'anybody can open it.',
+            'why'       => 'So the library can point to a file or an official page that is kept there instead of holding a copy.',
+            'hosts'     => ['.sharepoint.com', '1drv.ms', 'onedrive.live.com', 'drive.google.com', 'docs.google.com', 'www.gov.uk'],
+        ],
+        'churchList' => [
+            'name'      => 'The Adventist church\'s list of its organisations',
+            'setUp'     => 'organisation',
+            'companies' => 'The Seventh-day Adventist Church\'s own service (orgmast.adventist.info).',
+            'from'      => 'server',
+            'when'      => 'Only if an administrator of this organisation has switched it on: about once a month, and when an administrator '
+                         . 'asks for a check.',
+            'sends'     => 'Nothing about you or anybody else. Only the request for the published list, which carries this server\'s internet '
+                         . 'address and the product\'s name.',
+            'why'       => 'To show which conference and union this organisation belongs to, and to offer a change when one is renamed or moved.',
+            'hosts'     => ['orgmast.adventist.info'],
+        ],
+        'liturgicalCalendar' => [
+            'name'      => 'The Catholic liturgical calendar',
+            'setUp'     => 'organisation',
+            'companies' => 'The Liturgical Calendar API, a volunteer-run service (litcal.johnromanodorazio.com).',
+            'from'      => 'server',
+            'when'      => 'Only if an administrator of this organisation has switched it on, or asks to see the days first: at most about once a month for each year, and when an administrator asks for a check.',
+            'sends'     => 'Nothing about you or anybody else. Only the request for the published calendar: the country, the year and, for Canada, the language. It carries this server\'s internet address and the product\'s name.',
+            'why'       => 'To show the days of the Catholic year in the calendar.',
+            'hosts'     => ['litcal.johnromanodorazio.com'],
         ],
         'videoUploads' => [
             'name'      => 'Uploading a video',
@@ -815,6 +840,62 @@ final class OutsideServices
             'why'       => 'To bring that information into the portal, and to compare spending with outside companies '
                          . 'against spending limits.',
             'hosts'     => ['www.ecb.europa.eu'],
+        ],
+        // 🎉 D-288, D-290: public holidays. A separate entry, not more words in
+        //    `lookupsAboutNobody`, because several sentences of that entry are
+        //    pinned whole by the privacy-page test and this has its own switch.
+        'publicHolidays' => [
+            'name'      => 'Public holidays',
+            'setUp'     => 'organisation',
+            'companies' => 'Where this organisation\'s administrator chose to get its public holidays from: the UK '
+                         . 'government\'s bank holidays list (www.gov.uk), a general list of public holidays kept by '
+                         . 'OpenHolidays (openholidaysapi.org) for the countries it covers, or an official calendar or data service at '
+                         . 'an address the administrator typed in.',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator has switched public holidays on for this organisation: about once '
+                         . 'a day to bring in new years and corrections, when an administrator presses Check now, and '
+                         . 'when they ask to see the dates before switching on.',
+            'sends'     => 'Nothing about you or anybody else. Only the request for the published list, which carries '
+                         . 'this server\'s internet address and the product\'s name. For the general list the request '
+                         . 'also names the country and the years wanted.',
+            'why'       => 'To fill the calendar with the days the nation or country has set as public holidays.',
+            'hosts'     => ['www.gov.uk', 'openholidaysapi.org'],
+        ],
+        // 🇬🇧 D-291, D-292: the UK government services (the library in
+        //    `web/_core/ukgov/`). Two entries, because they reach two different
+        //    companies and the second can carry an organisation's postcode.
+        //    None of it sends a member's details. Wording is for what an
+        //    administrator CAN switch on; nothing is contacted until one does.
+        'govUkInformation' => [
+            'name'      => 'UK government information (GOV.UK)',
+            'setUp'     => 'both',
+            'companies' => 'The UK government\'s GOV.UK website, if an administrator has switched one of these on: its published '
+                         . 'list of bank holidays, its search of GOV.UK pages, or the details it holds about one GOV.UK page.',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator has switched the service on and uses it: the bank holidays list about once a day, '
+                         . 'and a search or a page\'s details only when an administrator presses a button.',
+            'sends'     => 'Nothing about you or anybody else. The bank holidays list: only the request for the published file. '
+                         . 'A search: the words an administrator typed in the search box (the box says not to type anybody\'s name). '
+                         . 'A page\'s details: the address of a public GOV.UK page. Each request also carries this server\'s internet '
+                         . 'address and the product\'s name.',
+            'why'       => 'To fill the calendar with bank holidays, and to link a page of official guidance (such as Gift Aid) '
+                         . 'from the documents list.',
+            'hosts'     => ['www.gov.uk'],
+        ],
+        'ordnanceSurvey' => [
+            'name'      => 'Ordnance Survey postcode look-up',
+            'setUp'     => 'both',
+            'companies' => 'Ordnance Survey, the national mapping agency, if an administrator has switched on its place-name service '
+                         . '(free) or its address service (paid) and entered a key for it.',
+            'from'      => 'server',
+            'when'      => 'Only when an administrator presses a button to suggest which nation the organisation is in, or to test the '
+                         . 'connection. Never in the background.',
+            'sends'     => 'The organisation\'s postcode and the key for the service, and nothing else. If the organisation is run from '
+                         . 'somebody\'s home, that is the postcode of that home. Never a member\'s address, a house number or a name. '
+                         . 'The test button sends a public example postcode instead. The request also carries this server\'s internet '
+                         . 'address and the product\'s name.',
+            'why'       => 'To suggest the nation an organisation is in, so that the right public holidays can be offered.',
+            'hosts'     => ['api.os.uk'],
         ],
     ];
 

@@ -1,0 +1,6 @@
+{
+ "type": "https://datatracker.ietf.org/doc/html/rfc9110#name-400-bad-request",
+ "title": "Bad Request",
+ "status": 400,
+ "detail": "Invalid value `GB` for parameter `national_calendar`, valid values are: VA, CA, IT, NL, US"
+}

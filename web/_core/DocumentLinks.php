@@ -64,7 +64,13 @@ final class DocumentLinks
         'onedrive'    => ['name' => 'OneDrive',      'title' => 'File in OneDrive',      'icon' => 'fa-brands fa-microsoft text-primary'],
         'googledrive' => ['name' => 'Google Drive',  'title' => 'File in Google Drive',  'icon' => 'fa-brands fa-google-drive text-success'],
         'googledocs'  => ['name' => 'Google Docs, Sheets or Slides', 'title' => 'Google file', 'icon' => 'fa-brands fa-google-drive text-success'],
+        // 🇬🇧 A public page on the GOV.UK website (D-291, package U3). Unlike the four above it is open to
+        //    everybody, so no "you also need access there" note is true of it.
+        'govuk'       => ['name' => 'GOV.UK website','title' => 'GOV.UK page',           'icon' => 'fa-landmark text-primary'],
     ];
+
+    /** The one GOV.UK host. Matched WHOLE, like every other host here: never by its ending. */
+    public const GOVUK_HOST = 'www.gov.uk';
 
     /** Hosts matched whole, mapped to the service they mean. */
     private const EXACT_HOSTS = [
@@ -72,6 +78,7 @@ final class DocumentLinks
         'onedrive.live.com'   => 'onedrive',
         'drive.google.com'    => 'googledrive',
         'docs.google.com'     => 'googledocs',
+        self::GOVUK_HOST      => 'govuk',
     ];
 
     /** A SharePoint tenant is `<name>.sharepoint.com` (or `<name>-my.sharepoint.com` for OneDrive for work). */
@@ -123,7 +130,7 @@ final class DocumentLinks
         }
         $service = self::serviceForHost($host);
         if ($service === null) {
-            return ['ok' => false, 'why' => 'Only SharePoint, OneDrive and Google Drive links can be added here.'];
+            return ['ok' => false, 'why' => 'Only SharePoint, OneDrive, Google Drive and GOV.UK links can be added here.'];
         }
         $path  = (string) ($parts['path'] ?? '');
         $query = (string) ($parts['query'] ?? '');
@@ -185,6 +192,34 @@ final class DocumentLinks
         return self::SERVICES[$service]['title'] ?? 'Linked file';
     }
 
+    /**
+     * The stored address of a GOV.UK page, built from a path only GovUkPath::isSafe() has passed.
+     * The ONE place a GOV.UK address is written, so the host is never taken from anything typed or fetched.
+     */
+    public static function govUkAddress(string $path): string
+    {
+        return 'https://' . self::GOVUK_HOST . $path;
+    }
+
+    /**
+     * The GOV.UK path inside a stored address, or null when it is not a plain GOV.UK page address
+     * (another service, a query string, or a path the library would not ask for).
+     */
+    public static function govUkPathOf(?string $stored): ?string
+    {
+        $open = self::openAddress($stored);
+        if ($open === null || self::serviceForHost((string) parse_url($open, PHP_URL_HOST)) !== 'govuk') {
+            return null;
+        }
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'ukgov' . DIRECTORY_SEPARATOR . 'autoload.php';
+        $path = (string) parse_url($open, PHP_URL_PATH);
+
+        return str_contains($open, '?') === false && \MWBM\UkServices\GovUkPath::isSafe($path) === true ? $path : null;
+    }
+
     /** One plain sentence shown beside every link, so nobody thinks the portal grants access. */
     public const ACCESS_NOTE = 'Opens in another service. You also need access there; being able to see this link in the portal does not give it.';
+
+    /** The same, for a GOV.UK page, which anybody can open. */
+    public const GOVUK_NOTE = 'Opens the public GOV.UK website, in your own browser. Anybody can read it; it is not kept in this portal.';
 }

@@ -55,7 +55,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED = 45;
+const EXPECTED = 46;
 
 const ADMIN     = 928001; // a global administrator, who presses the buttons
 const ADMIN2    = 928002; // another global administrator
@@ -616,6 +616,7 @@ ok('B03 a bad form token signs nobody out, even with the right phrase', outToken
 
 $adminIn  = attempt($signName(ADMIN), $oldPassword)['jar'];
 $memberIn = attempt($signName(MEMBER2), $oldPassword)['jar'];
+q("INSERT INTO tblTrustedDevices (userID, tokenHash, expiresAt) VALUES (?, ?, '2099-01-01 00:00:00')", 'is', [MEMBER, str_repeat('b', 64)]);
 $beforeVersions = versions();
 $tokOut   = token(req($adminIn, 'GET', OUT_PAGE)['body']);
 $done     = req($adminIn, 'POST', OUT_PAGE, ['csrf_token' => $tokOut, 'confirm' => OUT_WORDS]);
@@ -627,6 +628,8 @@ foreach ($beforeVersions as $id => $v) {
 ok('B04 the right phrase redirects to the sign-in page', $done['status'] === 302 && str_contains($done['location'], '/login') === true, $done['status'] . ' ' . $done['location']);
 ok('B05 every made-up account\'s sign-in number moved, including ones with no password row', $moved === true && count($afterVersions) === 8);
 ok('B06 the administrator\'s own browser and another person\'s browser are both signed out', signedIn($adminIn) === false && signedIn($memberIn) === false);
+ok('B09 and remembered devices are cancelled too, so the two-step code is asked again (#1269)',
+    (int) (one('SELECT COUNT(*) AS n FROM tblTrustedDevices WHERE userID = ? AND revokedAt IS NULL', 'i', [MEMBER])['n'] ?? -1) === 0);
 ok('B07 people simply sign in again afterwards', attempt($signName(MEMBER2), $oldPassword)['jar'] !== '');
 $line = one("SELECT activityDescription AS d FROM tblActivityLogs WHERE activityType = 'SignEveryoneOut' ORDER BY logID DESC LIMIT 1");
 $leak = false;

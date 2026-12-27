@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\Denominations;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -96,6 +97,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf($_POST['csrf_token
     }
 }
 
+// ⛪ What the form starts with. An organisation that has set its day of worship
+//    (Admin, Settings, Denomination) gets that day and plain words; one that has
+//    set nothing gets exactly what it always had (D-294). The template's stored
+//    value stays 'sabbath-service' whatever it is called, so nothing saved changes.
+$worshipDay    = Denominations::worshipDay($mysqli, $siteId);
+$startDay      = $worshipDay === null ? 'Saturday' : Denominations::dayName($worshipDay);
+$titleExample  = $worshipDay === null ? 'e.g. Sabbath Service — 12 July' : 'e.g. ' . $startDay . ' service — 12 July';
+$standardLabel = $worshipDay === null ? 'Standard Sabbath service (9 sections)' : 'Standard service (9 sections)';
+
 $pageTitle   = 'New service plan';
 $pageSection = 'service-plans';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Service Plans' => Site::url('service-plans'), 'New' => ''];
@@ -111,17 +121,17 @@ $csrf = Auth::csrfToken();
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="mb-3">
                 <label class="form-label">Title</label>
-                <input type="text" name="title" class="form-control" required maxlength="255" placeholder="e.g. Sabbath Service — 12 July">
+                <input type="text" name="title" class="form-control" required maxlength="255" placeholder="<?php echo htmlspecialchars($titleExample, ENT_QUOTES, 'UTF-8'); ?>">
             </div>
             <div class="mb-3">
                 <label class="form-label">Service date</label>
-                <input type="date" name="serviceDate" class="form-control" required value="<?php echo date('Y-m-d', strtotime('next Saturday')); ?>">
+                <input type="date" name="serviceDate" class="form-control" required value="<?php echo date('Y-m-d', strtotime('next ' . $startDay)); ?>">
             </div>
             <div class="mb-3">
                 <label class="form-label">Template</label>
                 <select name="template" class="form-select">
                     <option value="blank">Blank — start with no sections</option>
-                    <option value="sabbath-service" selected>Standard Sabbath service (9 sections)</option>
+                    <option value="sabbath-service" selected><?php echo htmlspecialchars($standardLabel, ENT_QUOTES, 'UTF-8'); ?></option>
                     <option value="communion-service">Communion service (7 sections)</option>
                 </select>
                 <div class="form-text">Each template seeds a recommended set of sections; you can edit, reorder, add and remove afterwards.</div>

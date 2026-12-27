@@ -1,0 +1,2 @@
+# Notes: package U4 (words)
+Migration 516 (+ full_schema.sql): route help/uk-services. New help/uk-services.php; changed help index, admin.php list, admin-integrations, admin-settings (untrue OS-key sentence), INSTALL.md (hosts www.gov.uk, api.os.uk), RELEASE-NOTES, CHANGELOG, FEATURES, DEV_NOTES, CLAUDE.md + CONTEXT.md bullet (identical), HANDOFF. help-pages-selftest 104/104; every audit check passed. Not run: migration harness, real services. Codex has not reviewed this.

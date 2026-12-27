@@ -45,6 +45,7 @@ use Portal\Core\ApiResponse;
 use Portal\Core\App;
 use Portal\Core\EventVisibility;
 use Portal\Core\GeoLocation;
+use Portal\Core\HolidayEventFacts;
 use Portal\Core\Site;
 
 ApiAuth::requireRead('events:read');
@@ -90,7 +91,8 @@ $cntStmt->close();
 $totalPages = max(1, (int) ceil($totalItems / $limit));
 
 // 📋 Fetch events
-$events = [];
+$events  = [];
+$feedIds = [];
 //    canSeeFull and externalFeedID are selected beside each row (the values
 //    of canSeeFull bound first: the SELECT list comes before the WHERE), then
 //    used and removed below — neither is part of the reply.
@@ -129,6 +131,7 @@ if ($stmt !== false) {
         //    number comes back as 1 or 0, never true/false.
         $row = EventVisibility::redact($row, (int) $row['canSeeFull'] === 1);
         $row['imported'] = $row['externalFeedID'] !== null;
+        $feedIds[]       = $row['externalFeedID'];
         unset($row['externalFeedID'], $row['canSeeFull']);
         // 📍 #456 Chunk A — canonical `location` object (cross-repo
         // contract §2), additive alongside the legacy locationName field
@@ -147,7 +150,11 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
-ApiResponse::success([
+// 📜 The data licences' credit, when a listed row is a public holiday from a
+//    source that requires one. The key is left out otherwise.
+$credits = HolidayEventFacts::creditForFeeds($db, $siteId, $feedIds);
+
+ApiResponse::success(($credits === [] ? [] : ['credits' => $credits]) + [
     'events' => $events,
     'pagination' => [
         'page'       => $page,

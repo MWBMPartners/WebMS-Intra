@@ -8,11 +8,11 @@
  *
  *   Tier ladder: public < volunteers < staff < admin_only
  *
- * On disk every photo keeps its EXIF (legitimate use: date/time, event location
- * for editor reference). On the wire the bytes are EXIF-stripped via GD
- * re-encode for every viewer who is neither the uploader nor an admin. Full
- * EXIF download is gated behind `/photos/serve-raw` which checks uploader-OR-
- * admin before sending.
+ * Since #1264 an upload is stored as a copy with its hidden details (where it
+ * was taken, the phone) already removed. Photos stored before that keep them
+ * on disk. Only the UPLOADER is sent a stored file as it is; everyone else,
+ * administrators included, is sent a cleaned copy or nothing (D-301). A photo
+ * whose uploader has been erased has no uploader.
  *
  * @package   Portal\Core
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/236
@@ -234,14 +234,14 @@ class Photos
     }
 
     /**
-     * Should the served bytes carry EXIF? Only when viewer is the
-     * uploader OR an admin. Everyone else gets a stripped copy.
+     * May this viewer be sent the stored file itself, hidden details and all?
+     * ONLY the person who uploaded it (#1264). A stored photo may still carry
+     * where it was taken (everything uploaded before #1264 does), and that is
+     * the uploader's to see; an administrator is another person, and is sent a
+     * cleaned copy like anybody else.
      */
     public static function viewerMayKeepExif(array $photo): bool
     {
-        if (App::isAdmin() === true) {
-            return true;
-        }
         if (Auth::check() === false) {
             return false;
         }
@@ -250,40 +250,52 @@ class Photos
     }
 
     /**
-     * Stream a photo with the correct Content-Type, optionally stripping
-     * EXIF. Uses GD when stripping — that re-encodes JPEG/PNG/WebP which
-     * is a slight quality loss but is the only reliable in-stdlib way.
+     * Where a photo's file is. `filePath` is `queue/<name>` or
+     * `album-<n>/<name>`; anything else is read as a bare name, so no stored
+     * value can reach outside the photo folder. (Until #1264 the folder part
+     * was thrown away, so no photo could be found to be shown.)
+     */
+    public static function storedPath(array $photo): string
+    {
+        $rel  = str_replace('\\', '/', (string) ($photo['filePath'] ?? ''));
+        $name = basename($rel);
+        if (preg_match('#^(queue|album-\d+)/#', $rel, $m) === 1) {
+            $name = $m[1] . DIRECTORY_SEPARATOR . $name;
+        }
+        return self::uploadDir() . DIRECTORY_SEPARATOR . $name;
+    }
+
+    /**
+     * Stream a photo. With `$stripExif` the bytes sent are a copy made by
+     * `ImageClean` (no hidden details, right way up, at most 2000 pixels);
+     * the stored file is never rewritten. Where no clean copy can be made (no
+     * GD, too large, damaged, animated) NOTHING is sent and false is answered:
+     * a missing picture, never somebody's location (#1264).
      */
     public static function stream(array $photo, bool $stripExif): bool
     {
-        $path = self::uploadDir() . DIRECTORY_SEPARATOR . basename((string) $photo['filePath']);
+        $path = self::storedPath($photo);
         if (is_file($path) === false || is_readable($path) === false) {
             return false;
         }
-        $mime = (string) ($photo['mimeType'] ?? 'application/octet-stream');
-
-        if ($stripExif === false || self::isImageMime($mime) === false || function_exists('gd_info') === false) {
-            header('Content-Type: ' . $mime);
-            header('Content-Length: ' . filesize($path));
-            header('Cache-Control: private, max-age=3600');
-            header('X-Content-Type-Options: nosniff');
-            readfile($path);
-            return true;
-        }
-
-        // Re-encode through GD — drops all metadata.
-        $img = self::loadGd($path, $mime);
-        if ($img === null) {
-            header('Content-Type: ' . $mime);
-            header('X-Content-Type-Options: nosniff');
-            readfile($path);
-            return true;
+        $mime  = (string) ($photo['mimeType'] ?? 'application/octet-stream');
+        $bytes = null;
+        if ($stripExif === true) {
+            $clean = ImageClean::clean($path, $mime);
+            if ($clean['status'] !== ImageClean::CLEANED || $clean['bytes'] === null) {
+                return false;
+            }
+            $bytes = $clean['bytes'];
         }
         header('Content-Type: ' . $mime);
+        header('Content-Length: ' . ($bytes === null ? filesize($path) : strlen($bytes)));
         header('Cache-Control: private, max-age=3600');
         header('X-Content-Type-Options: nosniff');
-        self::outputGd($img, $mime);
-        // No imagedestroy(): it has done nothing since PHP 8.0 (the picture is freed with its variable), and PHP 8.5 reports it as deprecated.
+        if ($bytes === null) {
+            readfile($path);
+        } else {
+            echo $bytes;
+        }
         return true;
     }
 
@@ -295,7 +307,7 @@ class Photos
         if (function_exists('exif_read_data') === false) {
             return [];
         }
-        $path = self::uploadDir() . DIRECTORY_SEPARATOR . basename((string) $photo['filePath']);
+        $path = self::storedPath($photo);
         if (is_file($path) === false) {
             return [];
         }
@@ -328,45 +340,18 @@ class Photos
     }
 
     /**
-     * Move a queued file from queue/ into album-N/ on approval.
-     * Returns the new relative filename.
+     * Move a photo's file into album-N/ on approval. Returns the new relative
+     * filename, or null when the file could not be moved: the caller must then
+     * record nothing, or the row would point where no file is.
      */
-    public static function moveToAlbum(string $relPath, int $albumId): string
+    public static function moveToAlbum(string $relPath, int $albumId): ?string
     {
         $base = basename($relPath);
-        $src  = self::queueDir() . DIRECTORY_SEPARATOR . $base;
+        $src  = self::storedPath(['filePath' => $relPath]); // queue/ or the album it is already in
         $dst  = self::albumDir($albumId) . DIRECTORY_SEPARATOR . $base;
-        if (is_file($src) === true) {
-            @rename($src, $dst);
+        if (is_file($src) === false || ($src !== $dst && @rename($src, $dst) === false)) {
+            return null;
         }
         return 'album-' . $albumId . DIRECTORY_SEPARATOR . $base;
-    }
-
-    private static function isImageMime(string $mime): bool
-    {
-        return in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true);
-    }
-
-    private static function loadGd(string $path, string $mime): mixed
-    {
-        return match ($mime) {
-            'image/jpeg' => @imagecreatefromjpeg($path),
-            'image/png'  => @imagecreatefrompng($path),
-            'image/webp' => function_exists('imagecreatefromwebp') === true ? @imagecreatefromwebp($path) : null,
-            default      => null,
-        } ?: null;
-    }
-
-    private static function outputGd(mixed $img, string $mime): void
-    {
-        switch ($mime) {
-            case 'image/jpeg': imagejpeg($img, null, 90); break;
-            case 'image/png':  imagepng($img);            break;
-            case 'image/webp':
-                if (function_exists('imagewebp') === true) {
-                    imagewebp($img);
-                }
-                break;
-        }
     }
 }

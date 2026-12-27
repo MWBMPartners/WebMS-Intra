@@ -1,0 +1,62 @@
+[
+ {
+  "countryName": "Afghanistan",
+  "addrType": null,
+  "addrTypeEnum": null,
+  "id": "AF"
+ },
+ {
+  "countryName": "Canada",
+  "addrType": "ZafCO",
+  "addrTypeEnum": 3,
+  "id": "CA"
+ },
+ {
+  "countryName": "Germany",
+  "addrType": "ZbfCI",
+  "addrTypeEnum": 1,
+  "id": "DE"
+ },
+ {
+  "countryName": "Guernsey",
+  "addrType": "ZafCO",
+  "addrTypeEnum": 3,
+  "id": "GG"
+ },
+ {
+  "countryName": "Ireland",
+  "addrType": null,
+  "addrTypeEnum": null,
+  "id": "IE"
+ },
+ {
+  "countryName": "Isle of Man",
+  "addrType": null,
+  "addrTypeEnum": null,
+  "id": "IM"
+ },
+ {
+  "countryName": "Jersey",
+  "addrType": "ZafCO",
+  "addrTypeEnum": 3,
+  "id": "JE"
+ },
+ {
+  "countryName": "South Africa",
+  "addrType": "ZafCI",
+  "addrTypeEnum": 2,
+  "id": "ZA"
+ },
+ {
+  "countryName": "United Kingdom",
+  "addrType": null,
+  "addrTypeEnum": null,
+  "id": "GB"
+ },
+ {
+  "countryName": "United States",
+  "addrType": "ZafST",
+  "addrTypeEnum": 0,
+  "id": "US"
+ }
+]

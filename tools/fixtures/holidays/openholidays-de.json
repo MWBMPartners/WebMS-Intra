@@ -1,0 +1,95 @@
+[
+ {
+  "id": "a1",
+  "startDate": "2026-01-01",
+  "endDate": "2026-01-01",
+  "type": "Public",
+  "name": [
+   {
+    "language": "DE",
+    "text": "Neujahr"
+   },
+   {
+    "language": "EN",
+    "text": "New Year"
+   }
+  ],
+  "nationwide": true,
+  "subdivisions": []
+ },
+ {
+  "id": "a2",
+  "startDate": "2026-01-06",
+  "endDate": "2026-01-06",
+  "type": "Public",
+  "name": [
+   {
+    "language": "EN",
+    "text": "Epiphany"
+   }
+  ],
+  "nationwide": false,
+  "subdivisions": [
+   {
+    "code": "DE-BY",
+    "shortName": "BY"
+   }
+  ]
+ },
+ {
+  "id": "a3",
+  "startDate": "2026-05-14",
+  "endDate": "2026-05-14",
+  "type": "Public",
+  "name": [
+   {
+    "language": "EN",
+    "text": "Ascension Day"
+   }
+  ],
+  "nationwide": true,
+  "subdivisions": []
+ },
+ {
+  "id": "a4",
+  "startDate": "2026-07-01",
+  "endDate": "2026-08-15",
+  "type": "School",
+  "name": [
+   {
+    "language": "EN",
+    "text": "Summer break"
+   }
+  ],
+  "nationwide": true,
+  "subdivisions": []
+ },
+ {
+  "id": "a5",
+  "startDate": "2027-01-01",
+  "endDate": "2027-01-01",
+  "type": "Public",
+  "name": [
+   {
+    "language": "EN",
+    "text": "New Year"
+   }
+  ],
+  "nationwide": true,
+  "subdivisions": []
+ },
+ {
+  "id": "a6",
+  "startDate": "2028-12-25",
+  "endDate": "2028-12-26",
+  "type": "Public",
+  "name": [
+   {
+    "language": "EN",
+    "text": "Christmas"
+   }
+  ],
+  "nationwide": true,
+  "subdivisions": []
+ }
+]

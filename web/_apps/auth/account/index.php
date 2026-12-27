@@ -169,6 +169,13 @@ $addPasswordWhy  = \Portal\Core\SelfServicePassword::whyNotAllowed(
 $canAddPassword  = $addPasswordWhy === ''
     || $addPasswordWhy === \Portal\Core\SelfServicePassword::MSG_NEEDS_PROOF;
 
+// 🔐 D-289: the sensitive changes on this page (a passkey, a linked sign-in
+//    account, two-factor, the e-mail address) ask EVERYBODY for a sign-in within
+//    the last five minutes. This only decides what to DRAW: every handler asks
+//    again and refuses on its own.
+$freshSignIn = \Portal\Core\SelfServicePassword::recentlyProvedThemselves($userId);
+$disabledUnlessFresh = $freshSignIn === true ? '' : ' disabled aria-disabled="true"';
+
 // 📋 Check if local account exists
 $hasLocalAccount = false;
 $laCheck = $mysqli->prepare('SELECT 1 FROM tblLocalAccounts WHERE userID = ? LIMIT 1');
@@ -236,6 +243,9 @@ if (isset($_GET['wa_deleted']) === true && $_GET['wa_deleted'] === '1') {
 if (isset($_GET['wa_registered']) === true && $_GET['wa_registered'] === '1') {
     $successMsg = 'Passkey registered successfully.';
 }
+if (isset($_GET['signed_out_others']) === true && $_GET['signed_out_others'] === '1') {
+    $successMsg = 'You are signed out of every other browser and device, and no browser stays signed in for you any more. This one is still signed in.';
+}
 if (isset($_GET['notify_saved']) === true && $_GET['notify_saved'] === '1') {
     $successMsg = 'Your notification preferences have been saved.';
 }
@@ -272,6 +282,9 @@ if (isset($_GET['error']) === true) {
         'unlink_fail'  => 'Unable to unlink that account. You must keep at least one login method.',
         'unlink_csrf'  => 'Invalid session token. Please try again.',
         'wa_delete'    => 'Unable to remove that passkey.',
+        'signout_others' => 'Nothing was changed: you could not be signed out of your other browsers just now. Please try again.',
+        // D-289: a sensitive change was refused for want of a sign-in in the last five minutes.
+        'needs_sign_in' => 'Nothing was changed. ' . \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN,
         'wa_csrf'      => 'Invalid session token. Please try again.',
         'totp_nopw'    => 'Your account has no password set, so 2FA cannot be disabled this way. Contact an administrator.',
         // "Make new backup codes" (#613); auth/2fa/setup.php sends each of these.
@@ -333,6 +346,13 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <i class="fa-solid fa-circle-exclamation me-1" aria-hidden="true"></i>
         <?php echo htmlspecialchars($signInProblem, ENT_QUOTES, 'UTF-8'); ?>
     </div>
+<?php endif; ?>
+
+<?php if ($freshSignIn === false): ?>
+    <?php
+    $signInAgainWhat = 'change your e-mail address, passkeys, linked sign-in accounts or two-factor settings';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'sign-in-again-notice.php';
+    ?>
 <?php endif; ?>
 
 <!-- ❌ Error message -->
@@ -401,6 +421,9 @@ ob_start();
                         <input type="email" class="form-control" id="emailAddress" name="emailAddress"
                                value="<?php echo htmlspecialchars($user['emailAddress'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                required>
+                        <?php if ($freshSignIn === false): ?>
+                            <div class="form-text">Changing your e-mail address needs a sign-in within the last five minutes (see the notice at the top of the page). Your name, phone and language can be saved as normal.</div>
+                        <?php endif; ?>
                     </div>
 
                     <div class="mb-3">
@@ -754,7 +777,7 @@ ob_start();
                             <input type="text" class="form-control" id="totp_new_codes_code" name="code"
                                    maxlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required>
                         </div>
-                        <button type="submit" class="btn btn-outline-primary w-100">
+                        <button type="submit" class="btn btn-outline-primary w-100"<?php echo $disabledUnlessFresh; ?>>
                             <i class="fa-solid fa-key me-1" aria-hidden="true"></i> Make New Backup Codes
                         </button>
                     </form>
@@ -854,7 +877,7 @@ ob_start();
                         Two-factor authentication adds a second step at sign-in — a 6-digit code from an
                         authenticator app — so a leaked password alone isn't enough to sign in as you.
                     </p>
-                    <a href="<?php echo htmlspecialchars(Site::url('auth/2fa/setup'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary">
+                    <a href="<?php echo htmlspecialchars(Site::url('auth/2fa/setup'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary<?php echo $freshSignIn === true ? '' : ' disabled'; ?>"<?php echo $freshSignIn === true ? '' : ' aria-disabled="true" tabindex="-1"'; ?>>
                         <i class="fa-solid fa-plus me-1"></i> Set Up Two-Factor Authentication
                     </a>
                 <?php endif; ?>
@@ -981,7 +1004,7 @@ ob_start();
                                               data-confirm-destructive="true">
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                             <input type="hidden" name="linkID" value="<?php echo (int) $la['linkID']; ?>">
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger"<?php echo $disabledUnlessFresh; ?>>
                                                 <i class="fa-solid fa-unlink me-1"></i> Unlink
                                             </button>
                                         </form>
@@ -1001,12 +1024,12 @@ ob_start();
                     $linkedProviders = array_column($linkedAccounts, 'provider');
                     ?>
                     <?php if (Auth::isGoogleConfigured() === true && in_array('google', $linkedProviders, true) === false): ?>
-                        <a href="<?php echo htmlspecialchars(Site::url('login/google'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-danger me-1">
+                        <a href="<?php echo htmlspecialchars(Site::url('login/google'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-danger me-1<?php echo $freshSignIn === true ? '' : ' disabled'; ?>"<?php echo $freshSignIn === true ? '' : ' aria-disabled="true" tabindex="-1"'; ?>>
                             <i class="fa-brands fa-google me-1"></i> Link Google
                         </a>
                     <?php endif; ?>
                     <?php if (Auth::isMS365Configured() === true && in_array('ms365', $linkedProviders, true) === false): ?>
-                        <a href="<?php echo htmlspecialchars(Site::url('login/ms365'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary me-1">
+                        <a href="<?php echo htmlspecialchars(Site::url('login/ms365'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-outline-primary me-1<?php echo $freshSignIn === true ? '' : ' disabled'; ?>"<?php echo $freshSignIn === true ? '' : ' aria-disabled="true" tabindex="-1"'; ?>>
                             <i class="fa-brands fa-microsoft me-1"></i> Link Microsoft 365
                         </a>
                     <?php endif; ?>
@@ -1049,7 +1072,7 @@ ob_start();
                                               data-confirm-destructive="true">
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                                             <input type="hidden" name="credID" value="<?php echo (int) $cred['credID']; ?>">
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger"<?php echo $disabledUnlessFresh; ?>>
                                                 <i class="fa-solid fa-trash me-1"></i> Remove
                                             </button>
                                         </form>
@@ -1063,7 +1086,7 @@ ob_start();
                 <?php endif; ?>
 
                 <!-- ➕ Register new passkey button -->
-                <button type="button" class="btn btn-sm btn-outline-primary" id="btnRegisterPasskey">
+                <button type="button" class="btn btn-sm btn-outline-primary" id="btnRegisterPasskey"<?php echo $disabledUnlessFresh; ?>>
                     <i class="fa-solid fa-plus me-1"></i> Register New Passkey
                 </button>
                 <noscript>
@@ -1094,6 +1117,60 @@ ob_start();
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <?php
+    // 🔌 "Browsers that stay signed in" (D-286, plan 3.16). The small version: a list
+    //    (label, how, first and last used) and ONE button that signs this account out
+    //    of every other browser. It also ends open sessions, which a per-browser
+    //    "remove" could not, so there is no per-browser button. Drawn whatever the
+    //    period is now: browsers ticked earlier must still be seen and ended. A
+    //    database not yet upgraded gives an empty list (browsersOf() answers []).
+    $rememberedBrowsers = \Portal\Core\RememberedSignIn::browsersOf($mysqli, $userId);
+    ?>
+    <div class="col-12 col-lg-6">
+        <div class="card portal-card" id="acc-remembered-card">
+            <div class="card-header">
+                <h2 class="h5 card-title mb-0" id="acc-stay-signed-in">
+                    <i class="fa-solid fa-plug-circle-xmark me-1"></i> Browsers that stay signed in
+                </h2>
+            </div>
+            <div class="card-body">
+                <?php if ($rememberedBrowsers === []): ?>
+                    <p class="text-muted small">No browser is set to stay signed in for you.</p>
+                <?php else: ?>
+                    <div class="portal-data-list mb-3">
+                        <?php foreach ($rememberedBrowsers as $remembered): ?>
+                            <div class="portal-data-row">
+                                <div class="col">
+                                    <strong><?php echo htmlspecialchars($remembered['label'] !== '' ? $remembered['label'] : 'A browser', ENT_QUOTES, 'UTF-8'); ?></strong>
+                                    <?php if ($remembered['thisBrowser'] === true): ?>
+                                        <span class="badge bg-secondary ms-1">This browser</span>
+                                    <?php endif; ?>
+                                    <div class="small text-muted">
+                                        Signed in with <?php echo htmlspecialchars($remembered['via'], ENT_QUOTES, 'UTF-8'); ?>
+                                        &bull; first <?php echo \Portal\Core\I18n::formatMomentDate($remembered['createdAtUtc']); ?>
+                                        &bull; last used <?php echo \Portal\Core\I18n::formatMomentDateTime($remembered['lastUsedAtUtc']); ?>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+                <p class="small text-muted">
+                    Lost a phone or left yourself signed in somewhere? This signs you out of every other browser
+                    and device, ends every remembered browser and cancels your trusted devices for two-factor. This
+                    browser stays signed in.
+                </p>
+                <form method="post" action="<?php echo htmlspecialchars(Site::url('account/sign-out-others'), ENT_QUOTES, 'UTF-8'); ?>"
+                      data-confirm="Sign out of every other browser and device?">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <i class="fa-solid fa-right-from-bracket me-1"></i> Sign out everywhere else
+                    </button>
+                </form>
             </div>
         </div>
     </div>

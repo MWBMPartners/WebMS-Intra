@@ -257,6 +257,32 @@ foreach (array_keys(YearPlanner::PAPERS) as $paper) {
     }
 }
 
+// 📜 The data licence's credit line under the footer (#1272): the rows give it
+// room, so the busiest year still keeps its days 30 and 31 on the sheet. Every
+// paper, with the longest credit there is.
+require_once dirname(__DIR__) . '/web/_core/HolidaySources.php';
+$withCredit = $words + ['credit' => \Portal\Core\HolidaySources::GENERAL_CREDIT_SHORT];
+foreach (array_keys(YearPlanner::PAPERS) as $paper) {
+    foreach ([1, 2] as $sheets) {
+        foreach (['landscape', 'portrait'] as $way) {
+            $options = YearPlanner::options(['year' => '2027', 'paper' => $paper, 'sheets' => (string) $sheets, 'way' => $way], 2027)['options'];
+            $html    = YearPlanner::html($options, $busy, $cats, $themes, $withCredit);
+            $dompdf  = new \Dompdf\Dompdf();
+            $dompdf->loadHtml('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' . $html . '</body></html>');
+            $dompdf->setPaper($paper, $way);
+            $dompdf->render();
+            $m = measure((string) $dompdf->output());
+            $n++;
+            ok(
+                sprintf('A%02d with a credit line, %s %s, %d sheet%s: the same pages, nothing past the margins', $n, $paper, $way, $sheets, $sheets === 1 ? '' : 's'),
+                str_contains($html, 'yp-credit') === true && $m['pages'] === $sheets && $m['rightGapMm'] >= 7.5 && $m['bottomGapMm'] >= 7.5,
+                sprintf('%d pages, right gap %.1fmm, bottom gap %.1fmm (the margin is 8mm)', $m['pages'], $m['rightGapMm'], $m['bottomGapMm'])
+            );
+            unset($dompdf);
+        }
+    }
+}
+
 // A very full day, named in capitals and wide letters (#1219). The room for a
 // line used to be counted in characters alone, so names like these came out
 // wider than their column and pushed the last months off the right of the

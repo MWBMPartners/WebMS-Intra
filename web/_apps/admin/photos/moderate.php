@@ -61,10 +61,27 @@ if ($photo === null) {
 if ($action === 'approve') {
     $albumOrNull = $albumId > 0 ? $albumId : null;
 
-    // Move file out of queue/ if an album was chosen.
+    // Move file out of queue/ if an album was chosen. The album number is
+    // posted, so it must be one of THIS organisation's.
     $newRel = (string) $photo['filePath'];
     if ($albumOrNull !== null) {
-        $newRel = Photos::moveToAlbum((string) $photo['filePath'], $albumOrNull);
+        $ownAlbum = false;
+        $aStmt = $db->prepare('SELECT 1 FROM tblPhotoAlbum WHERE albumID = ? AND siteID = ? LIMIT 1');
+        if ($aStmt !== false) {
+            $aStmt->bind_param('ii', $albumOrNull, $siteId);
+            $aStmt->execute();
+            $ownAlbum = $aStmt->get_result()->fetch_row() !== null;
+            $aStmt->close();
+        }
+        $newRel = $ownAlbum === true ? Photos::moveToAlbum((string) $photo['filePath'], $albumOrNull) : null;
+        if ($newRel === null) {
+            $_SESSION['flash_msg']  = $ownAlbum === true
+                ? 'The photo\'s file could not be moved into that album, so it was not approved. Nothing was changed.'
+                : 'That album was not found. Nothing was changed.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('admin/photos/queue'));
+            exit();
+        }
     }
 
     $u = $db->prepare(

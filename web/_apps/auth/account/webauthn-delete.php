@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -30,6 +31,14 @@ if (Auth::verifyCsrf($_POST['csrf_token'] ?? '') === false) {
 }
 
 $userId = (int) ($_SESSION['user_id'] ?? 0);
+
+// 🔐 D-289: removing a passkey asks EVERYBODY for a sign-in within the last five
+//    minutes. The page hides the button without one; this is the gate.
+if (SelfServicePassword::recentlyProvedThemselves($userId) === false) {
+    header('Location: ' . Site::url('account') . '?error=needs_sign_in');
+    exit();
+}
+
 $credID = (int) ($_POST['credID'] ?? 0);
 
 if ($credID === 0) {

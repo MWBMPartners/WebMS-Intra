@@ -41,7 +41,7 @@ if ($catId > 0) {
 }
 
 $sql = 'SELECT d.documentID, d.title, d.description, d.filename, d.fileSize, '
-     . 'd.mimeType, d.createdAt, d.uploadedByID, d.kind, d.linkUrl, d.linkService, '
+     . 'd.mimeType, d.createdAt, d.uploadedByID, d.kind, d.linkUrl, d.linkService, d.sourceChangedAtUtc, d.sourceCheckedAtUtc, d.sourceState, '
      . 'c.categoryName, u.fullName AS uploaderName, l.provider AS linkProvider, l.webUrl AS linkWebUrl '
      . 'FROM tblDocuments d '
      . 'LEFT JOIN tblDocumentLinks l ON l.documentID = d.documentID '

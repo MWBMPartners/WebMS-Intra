@@ -107,7 +107,24 @@ async function hostFromRealPage() {
         .replace(/<\?php\s+\$supportEmail[\s\S]*?\?>/g, '"mailto:office@example.test"')
         .replace(/<\?php echo \$isAdmin === true \? 'true' : 'false'; \?>/g, 'true')
         .replace(/<\?php echo Router::urlForScript\('([^']+)'\); \?>/g, '/$1')
-        .replace(/<\?(?:php|=)[\s\S]*?\?>/g, '');
+        // The board's own values: an empty board, no words, no colours, no PDF.
+        .replace(/<\?php echo \$boardId; \?>/g, '0')
+        .replace(/<\?php echo \$boardQuery; \?>/g, '')
+        .replace(/<\?php echo json_encode\(\$boardCategories,[^?]*\?>/g, '[]')
+        .replace(/<\?php echo json_encode\(\$boardWords,[^?]*\?>/g, '{}')
+        .replace(/<\?php echo json_encode\(\['colours' => \$boardColours\][\s\S]*?\?>/g, '{"colours":{}}')
+        .replace(/<\?php echo json_encode\(\$boardSubtitle,[^?]*\?>/g, '""')
+        .replace(/<\?php echo json_encode\(\$uploadLimits,[^?]*\?>/g, '{}')
+        .replace(/<\?php echo \$pdfOffered === true \? 'true' : 'false'; \?>/g, 'false')
+        // Anything left that PRINTS a value has no stand-in here. Dropping it
+        // would leave broken or different script, so say which one it is.
+        .replace(/<\?(?:php|=)[\s\S]*?\?>/g, (block) => {
+            const code = block.replace(/\/\*[\s\S]*?\*\//g, '');
+            if (code.startsWith('<?=') === true || /\becho\b/.test(code) === true) {
+                throw new Error(`the host script in web/_apps/noticeboard/index.php prints a value this test has no stand-in for: ${block}`);
+            }
+            return '';
+        });
 }
 
 function hostPageHtml(host) {

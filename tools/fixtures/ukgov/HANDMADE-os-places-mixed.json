@@ -1,0 +1,31 @@
+{
+ "header": {
+  "totalresults": 2
+ },
+ "results": [
+  {
+   "DPA": {
+    "UPRN": "100023336956",
+    "ADDRESS": "1, EXAMPLE ROAD, TOWN, XX1 1XX",
+    "BUILDING_NUMBER": "10",
+    "THOROUGHFARE_NAME": "DOWNING STREET",
+    "POST_TOWN": "LONDON",
+    "POSTCODE": "SW1A 2AA",
+    "COUNTRY_CODE": "E",
+    "COUNTRY_CODE_DESCRIPTION": "This record is within England"
+   }
+  },
+  {
+   "DPA": {
+    "UPRN": "100023336956",
+    "ADDRESS": "2, EXAMPLE ROAD, TOWN, XX1 1XX",
+    "BUILDING_NUMBER": "10",
+    "THOROUGHFARE_NAME": "DOWNING STREET",
+    "POST_TOWN": "LONDON",
+    "POSTCODE": "SW1A 2AA",
+    "COUNTRY_CODE": "W",
+    "COUNTRY_CODE_DESCRIPTION": "This record is within England"
+   }
+  }
+ ]
+}

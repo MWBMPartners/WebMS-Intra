@@ -1,0 +1,35 @@
+{
+ "total": 4,
+ "start": 0,
+ "results": [
+  {
+   "title": "Donating to charity: Gift Aid",
+   "link": "/donating-to-charity/gift-aid",
+   "description": "How Gift Aid works.",
+   "public_timestamp": "2025-06-03T10:15:00.000+01:00",
+   "format": "guide",
+   "document_type": "answer"
+  },
+  {
+   "title": "DBS checks: guidance for employers",
+   "link": "/government/collections/dbs-check-requests-guidance-for-employers",
+   "description": "Guidance for organisations.",
+   "public_timestamp": "2024-11-20T09:00:00.000+00:00",
+   "format": "document_collection",
+   "document_type": "document_collection"
+  },
+  {
+   "title": "<script>alert('x')</script> Hostile title",
+   "link": "https://evil.example/phish",
+   "description": "A link leaving GOV.UK must be refused.",
+   "public_timestamp": "2025-01-01T00:00:00.000+00:00"
+  },
+  {
+   "title": "Hostile path",
+   "link": "/guidance/../../etc?x=1",
+   "description": "x",
+   "public_timestamp": "2025-01-01T00:00:00.000+00:00"
+  }
+ ],
+ "suggested_queries": []
+}

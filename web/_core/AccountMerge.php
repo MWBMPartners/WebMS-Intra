@@ -235,7 +235,8 @@ final class AccountMerge
             'tblAssetMaintenance.createdByID', 'tblAssetMaintenance.performedByUserID',
             'tblAssetResources.uploadedByID', 'tblAssetScanLog.actorUserID', 'tblAssetStocktakeItems.scannedByID',
             'tblAssetStocktakes.closedByID', 'tblAssetStocktakes.startedByID', 'tblAssetValueHistory.recordedByID',
-            'tblAssets.createdByID', 'tblAttendanceSessions.updatedByID', 'tblAuditTrail.userID',
+            'tblAssets.createdByID', 'tblAttendanceReportFormatVersions.updatedByID', 'tblAttendanceReportFormats.updatedByID',
+            'tblAttendanceSessions.updatedByID', 'tblAuditTrail.userID',
             'tblBankImports.importedByID', 'tblBankTxns.matchedByID', 'tblCapabilityMap.decidedByID',
             'tblCapabilityUserGrant.grantedByID', 'tblNoticeboardManagers.grantedByID',
             'tblNoticeboards.createdByID', 'tblNoticeboards.updatedByID',
@@ -293,7 +294,7 @@ final class AccountMerge
         //    PIN are its own and stay; the duplicate's go with it.
         self::SIGN_IN_DROPPED => [
             'tblAssetKioskPins.userID', 'tblLocalAccounts.userID', 'tblPasswordResets.userID',
-            'tblTotpBackupCodes.userID', 'tblTrustedDevices.userID',
+            'tblTotpBackupCodes.userID', 'tblTrustedDevices.userID', 'tblRememberedSignIn.userID',
             // A secret calendar link is the duplicate's own: never handed to the account that stays
             // (it would let whoever holds it read the kept account's duties) and the kept account
             // keeps its own link, if any (#1263 M19).

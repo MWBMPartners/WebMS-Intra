@@ -437,7 +437,8 @@ foreach (['another organisation\'s coordinator' => $outsider, 'a plain member of
 }
 $http('POST', '/visitors/save', ['csrf_token' => $freshToken(), 'updateStatus' => '1', 'visitorID' => (string) $visitorId, 'status' => 'converted', 'assignedToID' => (string) $coord['id']]);
 check('D a status change with the coordinator kept is saved', (string) $db->query("SELECT status FROM tblVisitor WHERE visitorID = {$visitorId}")->fetch_row()[0], 'converted');
-$said = $db->query("SELECT COALESCE(GROUP_CONCAT(activityDescription SEPARATOR ' | '), '') FROM tblActivityLogs WHERE userID = {$admin['id']} AND activityType LIKE 'Visitor%'")->fetch_row()[0];
+// Rows joined here, not GROUP_CONCAT: MySQL cuts that at 1024 bytes, so "without the name" would pass on the part not read.
+$said = implode(' | ', array_column($db->query("SELECT activityDescription FROM tblActivityLogs WHERE userID = {$admin['id']} AND activityType LIKE 'Visitor%' ORDER BY logID")->fetch_all(), 0));
 check('D the status change is in the activity log, by number', str_contains((string) $said, 'Visitor #' . $visitorId . ' updated (status: converted)'), true);
 check('D ...without the visitor\'s name', str_contains((string) $said, $visitorName), false);
 

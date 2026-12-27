@@ -283,6 +283,12 @@
             list.appendChild(item);
         });
         box.appendChild(list);
+        // 📜 Licence credits for any public holidays in the list, as text.
+        (Array.isArray(feed.credits) ? feed.credits : []).forEach(function (credit) {
+            if (text(credit) !== '') {
+                box.appendChild(el('p', 'door__credit', text(credit)));
+            }
+        });
     }
 
     function drawPosters(posters) {
@@ -395,6 +401,10 @@
             clock.appendChild(cell);
         });
         box.appendChild(clock);
+        // 📜 The holiday source's licence credit, only when the event shown is one.
+        if (text(best.ev.credit) !== '') {
+            box.appendChild(el('p', 'door__credit', text(best.ev.credit)));
+        }
 
         function tick() {
             var left = Math.floor((best.start - Date.now()) / 1000);
@@ -642,6 +652,7 @@
             '.door__kicker{color:var(--webms-door-accent);font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;}' +
             '.door__when,.door__where{color:var(--webms-door-muted);font-size:.9rem;}' +
             '.door__about{font-size:.95rem;white-space:pre-line;}' +
+            '.door__credit{color:var(--webms-door-muted);font-size:.8rem;overflow-wrap:anywhere;}' +
             '.door__link a{color:var(--webms-door-accent);}' +
             '.door__picture{display:block;max-width:100%;height:auto;border-radius:.4rem;margin-bottom:.5rem;}' +
             '.door__empty{color:var(--webms-door-muted);}' +

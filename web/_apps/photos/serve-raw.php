@@ -1,7 +1,7 @@
 <?php
 // Path: public_html/photos/serve-raw.php
 /**
- * Photos — raw file with EXIF intact. Uploader or admin only.
+ * Photos — the stored file as it is. The uploader only (#1264).
  *
  * @package   Portal\Photos
  * @link      https://github.com/MWBMPartners/webMS-Intra/issues/236
@@ -35,7 +35,7 @@ if ($photo === null) {
 }
 
 $uid = (int) ($_SESSION['user_id'] ?? 0);
-if (App::isAdmin() === false && $uid !== (int) $photo['uploadedByUserID']) {
+if ($uid <= 0 || $uid !== (int) $photo['uploadedByUserID']) {
     http_response_code(403);
     exit();
 }

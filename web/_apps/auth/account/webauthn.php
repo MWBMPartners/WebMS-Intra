@@ -23,6 +23,7 @@ declare(strict_types=1);
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\PasskeyAddress;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\WebAuthn;
 
 Auth::ensureSession();
@@ -68,6 +69,18 @@ if (str_contains($contentType, 'application/json') === true) {
 // 🛡️ CSRF check
 if (Auth::verifyCsrf($csrf) === false) {
     echo json_encode(['success' => false, 'error' => 'Invalid session token.']);
+    exit();
+}
+
+// 🔐 D-289: adding a passkey asks EVERYBODY for a sign-in within the last five
+//    minutes (not spent here: adding one is two requests). The refusal carries
+//    the replacement form token like every other answer (#770, #1134).
+if (SelfServicePassword::recentlyProvedThemselves($userId) === false) {
+    echo json_encode([
+        'success'   => false,
+        'error'     => SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN,
+        'csrfToken' => Auth::csrfToken(),
+    ]);
     exit();
 }
 

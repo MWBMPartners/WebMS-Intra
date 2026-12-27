@@ -951,7 +951,7 @@ class Newsletter
                     // The rule from EventVisibility::where() above (bulk-members
                     // mode) is appended to this statement as `$visibility['sql']`.
                     $stmt = $db->prepare(
-                        'SELECT e.eventID, e.eventName, e.startDateTime, e.timezone FROM tblEvents e '
+                        'SELECT e.eventID, e.eventName, e.startDateTime, e.timezone, e.externalFeedID FROM tblEvents e '
                         . 'WHERE e.siteID = ? AND e.isDeleted = 0 '
                         . 'AND `e`.`startDateTime` BETWEEN ' . $nowOnClock['sql'] . ' AND DATE_ADD(' . $nowOnClock['sql'] . ', INTERVAL ? DAY) '
                         . ($upTo === null ? '' : 'AND `e`.`startDateTime` <= CAST(? AS DATETIME) ')
@@ -987,7 +987,12 @@ class Newsletter
                     $html .= '<li><strong>' . $esc((string) $it['eventName']) . '</strong> — '
                         . $esc(I18n::formatClockDateTime($when, 'D j M, H:i')) . '</li>';
                 }
-                return $html . '</ul>';
+                // 📜 The data licences' credit for any public holiday listed,
+                //    with inline styles because this is an e-mail.
+                return $html . '</ul>' . HolidayEventFacts::creditHtml(
+                    HolidayEventFacts::creditForFeeds($db, $siteId, array_column($items, 'externalFeedID')),
+                    'style="font-family:Arial,sans-serif;color:#6c757d;font-size:12px;margin:4px 0 0;"'
+                );
 
             case 'prayers':
                 $items = [];

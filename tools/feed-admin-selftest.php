@@ -337,7 +337,7 @@ foreach (['App.php', 'Site.php', 'ErrorMonitor.php', 'Logger.php', 'SafeFetch.ph
     // `I18n::formatClockDateTime()` for its words (#784).
     // `PublicWebsite.php` since #493 P1: `FeedAdmin::whoCanSee()` asks it which
     // website tick counts for copied-in events (D-080, D-081).
-    'EventVisibility.php', 'PublicWebsite.php', 'FeedResolver.php', 'FeedImporter.php', 'ExternalAudience.php', 'I18n.php', 'FeedAdmin.php'] as $classFile) {
+    'EventVisibility.php', 'PublicWebsite.php', 'FeedResolver.php', 'HolidaySources.php', 'HolidayCalendar.php', 'FeedImporter.php', 'ExternalAudience.php', 'I18n.php', 'FeedAdmin.php'] as $classFile) {
     require_once $coreDir . $classFile;
 }
 

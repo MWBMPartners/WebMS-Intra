@@ -114,15 +114,20 @@ if ($format !== '' && $problems === []) {
 
     $organisation = trim((string) (Site::current()['siteName'] ?? ''));
     $timeFormat   = App::settings('display.timeFormat');
+    $plannerEvents = YearPlanner::events($mysqli, $siteId, $userId, $today, $options);
     $planner = YearPlanner::html(
         $options,
-        YearPlanner::events($mysqli, $siteId, $userId, $today, $options),
+        $plannerEvents,
         $categories,
         $themes,
         [
             'organisation' => $organisation !== '' ? $organisation : Site::productName(),
             'printed'      => I18n::formatClockDateTime($now, 'j F Y'),
             'timeFormat'   => is_string($timeFormat) === true && $timeFormat !== '' ? $timeFormat : 'H:i',
+            // 📜 The data licences' credit, in its short printed form.
+            'credit'       => implode(' ', \Portal\Core\HolidayEventFacts::creditForFeeds(
+                $mysqli, $siteId, array_column($plannerEvents, 'externalFeedID'), true
+            )),
         ]
     );
 }

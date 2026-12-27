@@ -341,7 +341,23 @@ appended with its real date and a note that it was added later.
 | [D-283](283-suggestion-video-files-allowed.md) | 2026-12-21 | D-283 · Members may send a video file with a suggested notice | in force |
 | [D-284](284-video-location-map-link.md) | 2026-12-22 | D-284 · A manager may open a video's filming place on a map | in force |
 | [D-285](285-notice-media-follows-audience-and-share-link.md) | 2026-12-22 | D-285 · A notice's picture or video follows who the board is shown to, plus an optional share link | in force |
+| [D-286](286-stay-signed-in-for-a-rolling-30-days.md) | 2026-12-22 | D-286 · A member may stay signed in for a rolling 30 days, if an administrator allows it | in force |
+| [D-287](287-pilot-update-1-6-0-and-its-tag-name.md) | 2026-12-22 | D-287 · The next pilot update is 1.6.0 and carries stay-signed-in | in force |
+| [D-288](288-public-holidays-from-official-sources.md) | 2026-12-22 | D-288 · Public holidays are imported from official sources, topped up every year | in force |
+| [D-289](289-stay-signed-in-details.md) | 2026-12-22 | D-289 · Stay signed in: no group-role sign-ins, and sensitive pages ask everybody to sign in again | in force |
+| [D-290](290-public-holidays-choices.md) | 2026-12-22 | D-290 · Public holidays: the fall-back list, data services, and the Ordnance Survey key | in force |
+| [D-291](291-uk-government-services-connection-area.md) | 2026-12-22 | D-291 · A reusable UK government services connection area, with ready-made connections | in force |
+| [D-292](292-uk-services-costs-and-public-bodies.md) | 2026-12-22 | D-292 · UK services: the free Ordnance Survey service first, and no public-body services yet | in force |
+| [D-293](293-adventist-organisation-master-list.md) | 2026-12-22 | D-293 · Seventh-day Adventist organisations: connect to the church's official organisation master list | in force |
+| [D-294](294-denominations-under-church-type-and-one-update.md) | 2026-12-22 | D-294 · A denomination choice under the Church type; planned fully first; one 1.6.0 update | in force |
+| [D-295](295-sabbath-school-classes-in-attendance.md) | 2026-12-22 | D-295 · Sabbath School classes in Attendance: both ways of recording, optional who-split, editable names | in force |
+| [D-296](296-attendance-service-type-short-codes.md) | 2026-12-22 | D-296 · Attendance: a class shows its parent's short code, and every service type may have a short code | in force |
+| [D-297](297-attendance-reports-graphs-pdf-and-nested-types.md) | 2026-12-22 | D-297 · Attendance reports: interactive graphs, PDF reports with graphs, and nested service types | in force |
+| [D-298](298-adventist-organisation-list-built-now-switched-off.md) | 2026-12-26 | D-298 · Adventist organisation list: build it now, switched off by default | in force |
+| [D-299](299-catholic-calendar-for-the-five-national-calendars.md) | 2026-12-26 | D-299 · Catholic liturgical calendar: the five national calendars the service has | in force |
+| [D-300](300-next-build-is-named-1-6-0-alpha-4.md) | 2026-12-26 | D-300 · The next build is named 1.6.0-alpha.4 | in force |
+| [D-301](301-only-the-uploader-is-sent-a-stored-photo.md) | 2026-12-26 | D-301 · Photos: only the person who uploaded one is sent the stored file | in force |
 
-*285 decisions. This index is checked against the folder by
+*301 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

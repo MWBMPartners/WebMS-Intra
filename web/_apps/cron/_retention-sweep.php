@@ -100,6 +100,7 @@ use Portal\Core\NoticeboardCounts;
 use Portal\Core\ConsentRetention;
 use Portal\Core\Pdf;
 use Portal\Core\RegistrationRetention;
+use Portal\Core\RememberedSignIn;
 use Portal\Core\SettingLimit;
 use Portal\Core\TranscriptRetention;
 use Portal\Core\WebhookRetention;
@@ -1702,6 +1703,21 @@ function run_noticeboard_counts_sweep(bool $reallyDelete): int
     }
 }
 
+function run_remembered_sign_in_sweep(bool $reallyDelete): int
+{
+    // 🔐 D-286: a browser kept signed in that has not been used for 30 days (the most any organisation may
+    //    allow) is deleted, whatever period the installation chose, so the catalogue's period is true. -1 =
+    //    it could not run and deleted nothing.
+    try {
+        return RememberedSignIn::sweep(App::db(), $reallyDelete);
+    } catch (\Throwable $e) {
+        error_log('[WebMS-Intra] retention sweep: remembered sign-ins could not be cleared ('
+            . get_class($e) . ').');
+
+        return -1;
+    }
+}
+
 function run_geocode_cache_sweep(bool $reallyDelete): int
 {
     try {
@@ -1851,6 +1867,7 @@ function run_retention_sweep(): array
     $transcriptsDeleted    = run_transcript_sweep();
     $geocodeCacheDeleted   = run_geocode_cache_sweep(true);
     $noticeCountsDeleted   = run_noticeboard_counts_sweep(true);
+    $rememberedDeleted     = run_remembered_sign_in_sweep(true);
     $partFiles             = run_part_file_sweep();
 
     return [
@@ -1897,6 +1914,9 @@ function run_retention_sweep(): array
         // 📊 Noticeboard daily view totals older than 13 months (#1257, B3). Really deleted, so counted in
         //    totalDeleted; -1 means it could not run and counts as 0 there.
         'noticeCountsDeleted'  => $noticeCountsDeleted,
+        // 🔐 Browsers kept signed in and not used for 30 days (D-286). Really deleted, so counted in totalDeleted;
+        //    -1 means it could not run and counts as 0 there.
+        'rememberedSignInsDeleted' => $rememberedDeleted,
         // 🧹 Part-written PDFs a killed process left behind (#721). FILES, not
         //    rows, so NOT added to totalDeleted — that figure is what somebody
         //    reads to work out what happened to the database, and mixing files
@@ -1907,6 +1927,6 @@ function run_retention_sweep(): array
         'partFilesLeft'        => $partFiles['left'],
         'totalDeleted'         => $activityDeleted + $errorsDeleted + $registrationsDeleted
                                 + $transcriptsDeleted + max(0, $geocodeCacheDeleted) + max(0, $consentRecordsDeleted)
-                                + max(0, $noticeCountsDeleted),
+                                + max(0, $noticeCountsDeleted) + max(0, $rememberedDeleted),
     ];
 }

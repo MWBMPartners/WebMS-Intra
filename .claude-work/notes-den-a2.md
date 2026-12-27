@@ -1,0 +1,5 @@
+# Packages A-2 and A-3 notes, 22 December 2026
+Built: Manage Types offer (add-classes in manage/save.php via Denominations::applyOffer; Denominations::offersAttendanceClasses/groupTemplate added), service-plans/new.php (worship day -> day and words; no day = old page exactly), small-groups/manage.php template link (?template=1, create only). Data: `groupTemplate` for sda and catholic. Migration 512 (help route) + full_schema. help/denomination + index link. tools/denominations-offers-selftest.php (36, port 9202, wired run-all + portal-selftests.yml); 7 plants red then restored.
+Decision: D-294 "nothing changes with no choice" wins over "Sabbath default is a fault": with no worship day the planner page is untouched; neutral wording only once a day is set.
+Not done: connection offers, A-4 Catholic calendar, five-engine harness (MariaDB 10.11 only). check_release_notes.py fails on an earlier commit (2cabf8b), not these.
+Trap: a DB loaded before a new migration reads as "upgrade waiting" (503): reload full_schema.

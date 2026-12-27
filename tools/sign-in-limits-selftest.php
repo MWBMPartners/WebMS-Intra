@@ -2642,6 +2642,9 @@ $limPass = bin2hex(random_bytes(12));
 q("DROP USER IF EXISTS '" . $limUser . "'@'%'");
 q("CREATE USER '" . $limUser . "'@'%' IDENTIFIED BY '" . $limPass . "'");
 q('GRANT SELECT (`userID`, `isActive`), UPDATE (`isActive`) ON `' . $dbNow . "`.`tblUsers` TO '" . $limUser . "'@'%'");
+// Raising the number first forgets remembered devices (#1269): that table is
+// allowed, so the refusal under test is the one on the number itself.
+q('GRANT SELECT, UPDATE ON `' . $dbNow . "`.`tblTrustedDevices` TO '" . $limUser . "'@'%'");
 $state['limUser'] = $limUser;
 // This file already runs with MYSQLI_REPORT_STRICT | MYSQLI_REPORT_ERROR, as
 // DbServer::connect() sets it for the portal, so a refused statement THROWS.

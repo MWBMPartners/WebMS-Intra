@@ -362,4 +362,8 @@ $event['location'] = GeoLocation::toLocationObject(
     ['line1' => 'addressLine1']
 );
 
-ApiResponse::success(['event' => $event]);
+// 📜 A public holiday from a source whose licence asks for a credit (the same
+//    `credits` key as the list). Left out otherwise.
+$credits = \Portal\Core\HolidayEventFacts::creditsForEvent($db, (int) $event['eventID'], $siteId);
+
+ApiResponse::success(($credits === [] ? [] : ['credits' => $credits]) + ['event' => $event]);

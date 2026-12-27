@@ -3,6 +3,126 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.6.0 and the build name (26 December 2026; D-287, D-300)
+
+- `version.php` says 1.6.0.
+- The pre-release count in `package.yml` carries on across version numbers: a number with no build of a kind yet follows the newest earlier one, so the next is `v1.6.0-alpha.4`, not `.1`.
+
+### Adventist church list and Catholic liturgical calendar (26 December 2026; D-298, D-299)
+
+- **Church list** (migration 517): `Portal\Core\ChurchList` over the stand-alone library `web/_core/churchlist/`; Admin, Integrations, Church list; Our place in the church; off by default.
+- **Liturgical calendar** (migration 518): `LiturgicalSource` (stored answers, request limits) and `LiturgicalCalendar`; `FeedImporter` reads stored answers, never a calendar file.
+- Tests use a stand-in and saved answers. Neither live service was asked by the portal's code. Checked by a separate Opus agent, whose six findings are fixed (the fixes themselves were not checked again). Codex has not reviewed this.
+
+### Product fixes (26 December 2026)
+
+- **Install script over an older database.** `web/_sql/full_schema.sql` updated `tblAttendanceServiceTypes.ageGroup` without first adding it, so the installer's "carry on" choice stopped with error 1054 on a database made before migration 509. (Databases older than about 21 September 2026 can still stop on other columns: #1277.) The script now adds 509's columns, index and link when they are missing (the same guarded statements as the migration).
+- **`/attendance?type=` with an unknown type** answered 500 on MySQL (error 1055): the empty-result condition was `1 = 0` in a grouped query. It is now `s.sessionID = 0`.
+### Organisations save and an install-guide sentence (26 December 2026; #1227 item 1)
+
+- `admin/sites/save.php` keeps the typed values even when the form token is refused (a second tab or an old page), and says nothing was saved; not for a request the browser marks as coming from another website.
+- `docs/INSTALL.md`: logos are in the portal's own backup, not in a hosting panel's database export.
+- Not independently checked. Codex has not reviewed this.
+
+### Photos keep no hidden location data (26 December 2026; #1264)
+
+- Upload stores only the copy `ImageClean` makes; one it cannot make is refused. `takenAt` is read first.
+- `ImageClean` shrinks to 2000 pixels and turns upright where it can open the picture. A JPEG it cannot open (no GD, over 16 million pixels, or too big for the server's memory) now has its details left out without decoding (`stripJpeg()`, an allow-list), keeping orientation and colour profile: at 128 MB, 16, 24 and 48 megapixel phone photos are accepted. This applies to noticeboard pictures too.
+- Fixed: with the uploader erased, a signed-out visitor was treated as the uploader (hidden details shown; waiting and rejected photos served). Approval checks the album's organisation and records nothing if the file cannot be moved. Only the uploader gets the stored file (D-301).
+- Already-stored files are not rewritten. Only the uploader gets the stored file (display, download, metadata panel); everyone else, administrators included, gets a cleaned copy or nothing.
+- Fixed: `Photos` dropped the `queue/` or `album-N/` folder from the stored path, so no uploaded photo could be served.
+- Not independently checked. Codex has not reviewed this.
+
+### A refresh overlapping an address or time-zone change writes nothing (26 December 2026; #1268)
+
+- `FeedImporter` re-reads the address under the calendar's lock, on the ordinary path and the "file unchanged" shortcut, and leaves the calendar due at once. A time zone changed meanwhile is treated the same way.
+- Not independently checked. Codex has not reviewed this.
+
+### Remembered two-step devices no longer outlive a password set by an administrator, "sign everybody out" or a restore (26 December 2026; #1269)
+
+- Every path that ends sessions (`Auth::endOtherSessionsOf()`, `endEverySession()`, `endEverySessionAfterRestore()`) now cancels remembered devices too, and `tblTrustedDevices` can only be restored with the whole database. Turning two-step verification off cancels them too. The disaster-recovery help now says four tables, not three, are left alone by an older backup.
+- Not independently checked. Codex has not reviewed this.
+
+### Public door self-test repaired (26 December 2026; #1276)
+
+- `tools/public-door-selftest.php` crashed half way since 21 December: a later block emptied the list of refusals. Planted faults and two expected orders are re-aimed at the current code (notices are soonest first and link to their own page). `posters.json`'s schema now allows an `http://` notice page address where the portal's own stored address is http, as it already did for `media.url`.
+
+### Credit lines the holiday data licences require (25 December 2026; #1272)
+
+- OpenHolidays' data is under the Open Database License and the UK bank holidays under the Open Government Licence v3.0. Holidays now carry the credit in their description; pages that list them by name show it once (calendar views, Dashboard, newsletter, year planner print/PDF, an event page with no description); the events API has an optional `credits` list. The Public holidays page names the licence instead of "not confirmed yet".
+- Also shown where only title and date are: the public door (`events.json` `credits` and per-event `credit`, framed page, script, countdown), the public event page, `.ics` download and personal feed, and `events/api/detail`.
+- Not independently checked. Codex has not reviewed this.
+
+### Gate 0: the real GOV.UK and Ordnance Survey answers (25 December 2026; #1272)
+
+- A real GOV.UK content answer nests 15 deep and was refused at 12; a real moved page has `"title": null`, so "moved" could never be reported; Ordnance Survey's country letter `J` means "no country", not Jersey. All three fixed, with real answers saved under `tools/fixtures/`.
+- The sentence shown when no nation comes back now says Ordnance Survey did not give one (not that it does not know the postcode).
+- Still not seen: an Ordnance Survey success answer, a GOV.UK "gone" page, any live call from an installation. Codex has not reviewed this.
+
+### Suggest my nation, the GOV.UK check limit and the check rounds' fixes (22 December 2026; D-288, D-290, D-291, D-292)
+
+- **Public holidays, Suggest my nation:** a button beside the UK government's list that suggests a nation from the organisation's postcode (`UkGovServices::nationForPostcode()`); a BT postcode is answered from its letters, the free Ordnance Survey service is asked first and the paid one only when it finds nothing; nothing is chosen or saved and the postcode is never kept.
+- **Documents, GOV.UK pages:** "Check for changes" is limited to 200 a day for each organisation, counted in one locked step before GOV.UK is asked.
+- **Check round 1 and 2 fixes:** Public holidays obey the Bank Holidays switch; "Try it" is refused while a service is off; the Ordnance Survey daily count is locked; a failed read of an organisation's own key never falls back to the installation's; the holidays form shows the saved choice; Enter presses "Show me the dates".
+- **Docs sweep:** RELEASE-NOTES.md "Unreleased" rewritten as one grouped plain-English update; DEV_NOTES.md corrects the old "key used by nothing" sentence; the account-merge bullet in `.claude/CLAUDE.md` and `.OpenAI/CONTEXT.md` no longer has the stay-signed-in bullet inside it.
+- **Regression run on MariaDB 10.11 / PHP 8.3:** `.claude-work/regression-run-2026-12-22.md`. Codex has not reviewed this.
+
+### UK government services: the help guide and the words (22 December 2026; D-291, D-292; package U4)
+
+- **New guide `help/uk-services`** (migration 516, protected route, in `full_schema.sql` too): what the three families do, that everything is off until chosen, the Ordnance Survey key and the paid look-up with its 20-a-day limit, how an installation withholds a service, the GOV.UK page in Documents, what is sent to whom, and that none of it has been tried against the real services. Listed in the Help index and the longer admin guide; linked from Connecting Other Services.
+- **Sentences corrected:** the Ordnance Survey key is no longer "used by nothing" (RELEASE-NOTES, FEATURES, the Settings help, `docs/INSTALL.md`). `docs/INSTALL.md` names the two hosts the server must reach, `www.gov.uk` and `api.os.uk`.
+- DEV_NOTES.md has the technical record. Codex has not reviewed this.
+
+### Public holidays: tests over HTTP, wiring, words (22 December 2026; D-288, D-290; package P5)
+
+- **`tools/public-holidays-selftest.php`** drives the real administrator pages, the real importer and the real job page on a fresh database (who may press what, nothing pre-chosen, "Show me the dates" writes nothing, switch on, members only then everyone, an official source beating the general list, change of place, Check now with a renamed and a withdrawn date, bad answers that remove nothing, an answer holding one year, the scheduled job with its key, another organisation kept apart, hand-made events untouched, the ordinary edit form refused for a holiday calendar, the Ordnance Survey key box never filled in, the key and postcode found in no other table, the words claim only what was tested, emptied columns as after an old restore). Six planted faults are proved red and put back byte for byte.
+- **`tools/holiday-source-stub.php`** is a plain-http stand-in for the lists. The page server reaches it through the two existing test-only hooks (`HolidaySources::$selfTestUrls`, `SafeFetch::$testResolverOverride`), which the harness now sets from a `prepend` file its router includes (PHP's own `auto_prepend_file` is NOT applied when a server is started with a router script, measured on PHP 8.3). It logs which identifying headers arrived (none did).
+- **Not driven, said in the test:** the real GOV.UK and OpenHolidays answers; the certificate check and the https-only rule (the stand-in is http); the 20-second slow answer; an Ordnance Survey look-up (there is none to drive); two administrators racing (driven in `holiday-sources-selftest.php`, B7).
+- **Wiring:** `tools/run-all-selftests.sh` and `.github/workflows/calendar-selftests.yml` (port 9441, database `selftest_hpub`). The stand-in is a helper, not a test. Not yet a live gate (#754).
+- **Words:** the Outside calendars guide (no new section, so check W50 holds), the Calendar help and the Settings help describe the Public holidays page and the Ordnance Survey key ("nothing uses it yet"); `docs/INSTALL.md` names the hosts a server must reach (`www.gov.uk`, `openholidaysapi.org`, an administrator's own address); the release-note line for the holidays page moved out of the file's comment block, where it would never have been published.
+- **`tools/outside-services-selftest.php`:** V06e expected the cookie sentence from before "stay signed in"; the privacy page now (correctly) names `portal_ss` and `portal_sr`, so the test's sentence was updated to the page's. T01-T12 are a test-machine fault: they need a database user WITH a password (the worker is given the password as an environment variable, and an empty one is lost); they fail the same way on `94f8eeb` (before stay-signed-in) and pass with a password. Measured: 941 passed with a password, only V06e failing before the fix.
+- Codex has not reviewed this.
+
+### Denomination: places that listen, tests and words (22 December 2026; D-294, D-295; packages A-2, A-3)
+
+- **Attendance, Manage Types** shows, for a church that chose Seventh-day Adventist, a box listing the Sabbath School classes already there and those that would be added, with one button (`add-classes` in `manage/save.php`). It goes through `Denominations::applyOffer()` and so `AttendanceClasses::addDefaults()`, adds only what is missing and never renames, moves or switches on. With no choice, or another choice, nothing is shown and a posted request is refused.
+- **Service plans, New** starts on the organisation's own day of worship with the words "Standard service" once a day is set. **With no day set the page is exactly what it was** (next Saturday, "Standard Sabbath service"); saved plans and the template's stored value are untouched. The planner's note that the page was Adventist for everybody is true: it is deliberately left that way for an organisation that has chosen nothing (nothing may change for it), and the neutral wording is reached only by setting a day.
+- **Small groups, New group** shows the denomination's template as a link (`?template=1`); pressing it fills the type and description boxes and saves nothing. Not shown when editing, for a non-church, or for "Another church".
+- **Help:** new page `help/denomination` (migration 512, route only), linked from the Help Centre.
+- **Tests:** `tools/denominations-offers-selftest.php` (36 checks, real HTTP; six planted faults caught). Not run: the five-engine migration harness (MariaDB 10.11 only). The planner's "connection" offers and the Catholic calendar (A-4) are not built.
+
+### Attendance classes: tests and words (22 December 2026; D-295, D-296; package B-6)
+
+- **A real-browser test of the record form's script** (`tools/attendance-record-browser-selftest.php` + `.mjs`): the PHP half builds a made-up organisation, signs an administrator in and saves the HTML the real record page sends; the browser half drives that saved page. Proves: choosing a type with classes shows its boxes and hides the starter rows, a class counted by who shows three boxes, the total adds the chosen type's boxes only, typed values survive a change of type and back, one starter row reads "Total", and "Other" makes Notes required. Four planted faults went red and were put back. Wired in `run-all-selftests.sh` and `portal-selftests.yml`.
+- **Help:** `help/attendance` now also covers Manage Types (tree, short codes, age group, who split, how it is recorded), recording by class, Copy from last, the counted-twice warning, the list filter, and the API fields.
+- **Not run:** the browser half serves the saved page without the portal's own menu scripts, so it judges this form only; the five-engine migration harness.
+
+### Attendance reports: charts, PDF, report formats, service-type tree (22 December 2026; D-296, D-297; packages R-1 to R-6)
+
+- **Figures and storage (R-1, `fdac920`):** `AttendanceReport` works out the headcounts for any dates, grouped by month, week or service type, broken down by type, class or age group, with a second period to compare; a session is counted once however many classes it holds, and a parent's total includes everything below it. `AttendanceReportFormats` keeps the ready-made and own report formats (migration 510).
+- **Chart.js 4.6.3 is the portal's own copy (R-2, `47dc94f`):** no outside website is asked for it.
+- **The page, the spreadsheet of totals and the chart script (R-3, `acb9848`, `dd5709a`):** `attendance/report`, `attendance/report/csv`, `assets/js/attendance-report.js`.
+- **The PDF report (R-4, `f78e2c3`):** `AttendanceCharts` draws the charts as shapes the PDF tool can print; `AttendanceReportPdf` builds the document; `attendance/report/pdf`. No PDF tool means a page to print instead.
+- **The report format designer (R-5, `52ed02f`):** `attendance/report/formats` (administrators only).
+- **Words (R-6):** the permission "See the attendance totals" now says it opens the charts, the PDF report and the spreadsheet of totals; new help page `help/attendance`, with links from the Calendar and Reports guides and the Help Centre list.
+- **Found, not changed:** the page's PDF button always makes the Monthly summary for last month (the format's own dates win over the page's), and nothing on the page chooses another format; the formats page has no "Try it". Not run: the five-engine migration harness, a real browser on the finished page together with a real database, PHP 8.5. Codex has not reviewed this.
+
+### Stay signed in: fixes after the independent check (22 December 2026; D-286, D-289)
+
+- **A kept sign-in now restores in a real browser once the portal's service worker is installed (check finding 1).** Real Chrome sends `Sec-Fetch-Dest: empty` with `Sec-Fetch-Mode: navigate` for a page opened through the worker, and the restore only accepted `document`, so on a live site it never ran after the first page. Both now count; fetch and XHR modes, frames, images and scripts are still refused. Tested in a real browser with the real `sw.js` installed (`tools/stay-signed-in-browser-driver.mjs`, section M03-M06) and in K19-K26.
+- **Several tabs reopened together no longer raise the "signed out everywhere" alarm (finding 2).** The 60-second allowance is now judged on the locked row, inside the same statement that locks it. New `tools/remembered-sign-in-race-selftest.php` (eight separate processes held on the member's lock; red on the old code).
+- **Linking a new Microsoft or Google sign-in asks for a sign-in within five minutes (finding 3, D-289)**, in both callbacks, before anything is written; an identity already linked to the member still passes (it is how they prove themselves). Opening `/login/microsoft` or `/login/google` directly in that state is turned away before the trip to the provider. Tests N11-N14 of `tools/two-step-selftest.php`.
+- **The other backup actions ask too (finding 4):** deleting a snapshot or a files copy, putting kept rows back or throwing them away, the schedule, and the off-site destination settings. The import page says the sign-in lasts five minutes and points big files to the incoming folder (finding 6). Tests G09-G14 of `tools/stay-signed-in-selftest.php`.
+- **Words made true (findings 7, 8 and the admin limit):** Member limits help (a group-role member can tick the box but is not kept signed in), My account help ("Sign out everywhere else" ends this browser's kept sign-in too), and Admin people help (an administrator's kept browser can still set another person's e-mail address or password). Not changed: the nits in findings 9 to 12. Codex has not reviewed this.
+
+### Stay signed in: tests, one-place guard, help and privacy page (22 December 2026; D-286, D-289; package P4)
+
+- **`tools/stay-signed-in-selftest.php`** drives the finished pages over real HTTP with a real database (203 checks): the tick drawn only while the period is above 0 and held to the installation's figure; a restore at a deep address with a new session and cookie; rolling dates; two-factor asked at the ticking sign-in and not later; every line of the copied-cookie table (60-second allowance, replay alarm, a lost answer, eight simultaneous requests); every way it ends (password change, "sign out everywhere else", account switched off and on, sign-in number moved, must-choose-a-new-password, membership ended, sign-out ends only that browser); the sensitive pages refusing a restored AND an ordinary ten-minute-old session, each beside a twin that is let through straight after a real sign-in; other people on the same browser; a closed portal, a missing table, a browser that keeps no session cookie; bad cookies and requests that must never restore; the data copy; and one real headless Chrome run (it sends `Sec-Fetch-Dest: document` and the restore works). Eleven faults are planted in a scratch copy, each proved applied and each required to turn a named check red.
+- **A real fault the test found and this fixes (`Auth::noteSignedOutBecauseCookieReplayed()`):** after the replay alarm the "For safety you were signed out everywhere" words were left in the shared flash message, which the sign-in page never prints, so the person it was for was never told. It now uses the sign-in page's own once-only notice (`auth.signed_out_replayed`).
+- **`check_remembered_sign_in_one_place.py`** (hard gate, with `--self-test`): only `RememberedSignIn` writes the table or names the cookie, the start-of-request call is made once and after the session starts, the one issue call is in `Auth`, and the class never records a sign-in proof.
+- The privacy page names `portal_ss` and `portal_sr`; the help pages "Signing in", "My account", "Passwords and two-step sign-in" and "Settings" explain the tick box, the days, the shared-computer warning, the admin setting and signing in again for important changes.
+- Not run: a real Microsoft, Google or passkey sign-in, 30 real days, two organisations (strictest-of-two is covered in `remembered-sign-in-selftest.php`), the row lock under two processes, MySQL, PHP 8.5, the `Dom\HTMLDocument` checks (PHP 8.3 here). Codex has not reviewed this.
+
 ### Notice pictures and videos follow the board's audience (22 December 2026, #1257; D-285)
 
 - **A notice's picture or video is only served to people the board is shown to** (`NoticeboardMedia::mayServe()`, `b79ebd3`); holding the long file address is no longer enough. Managers also see drafts and recently removed notices; a removed notice older than 30 days answers 404 to everybody.

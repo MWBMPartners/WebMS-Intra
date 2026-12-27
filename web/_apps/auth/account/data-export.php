@@ -330,6 +330,11 @@ $payload = [
         'trustedDevices' => $fetchUserRows(
             'SELECT deviceID, label, createdIP, lastSeenAt, expiresAt, revokedAt, createdAt FROM tblTrustedDevices WHERE userID = ?'
         ),
+        // 🔐 D-286 — browsers you chose to keep signed in: the label, how you signed in and when it was first and last
+        //    used. NEVER the selector, the secret or its scrambled copies (a sign-in secret is not put in a file).
+        'staySignedInBrowsers' => $fetchUserRows(
+            'SELECT `rememberedID`, `via`, `browserLabel`, `createdAtUtc`, `lastUsedAtUtc` FROM `tblRememberedSignIn` WHERE `userID` = ?'
+        ),
         // 🔀 #1064 — requests to merge your accounts: which side each account
         //    was, when it agreed, and (on a merged duplicate) the address it held
         //    when it was merged. Export↔erasure parity with

@@ -1182,8 +1182,9 @@ final class Capabilities
             // ⚠️ SAID AS IT IS (#529 round 1): the first version said "Totals only: none of it names
             //    a person", and the spreadsheet carries each session's NOTES — free text somebody typed
             //    when recording, which can name anybody. That was administrators-only until D-106.
-            'opens' => 'The attendance reports page (headcounts by month, by service type and by headcount '
-                . 'group); each recorded session\'s headcount on the attendance page, this month\'s total '
+            'opens' => 'The attendance reports page (headcounts by month, week or service type, by headcount '
+                . 'group, with charts you can switch between and compare periods), the PDF report with its charts, '
+                . 'and the spreadsheet of totals; each recorded session\'s headcount on the attendance page, this month\'s total '
                 . 'there, and correcting or deleting any session already recorded (D-109, D-114; the member who '
                 . 'recorded a session may also delete that one); and the attendance spreadsheet '
                 . 'download, which also carries the notes typed when each session was recorded; and, through '

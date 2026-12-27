@@ -349,7 +349,12 @@ ALLOWED_KINDS: dict[str, tuple[tuple[str, ...], str]] = {
     ".woff2": ((WEB + "/",), "fonts a browser fetches"),
     ".html": ((WEB + "/assets/images/brandkit/",), "the brand kit's two demonstration pages"),
     ".md": ((WEB + "/assets/images/brandkit/",), "the brand kit's read-me"),
-    ".txt": ((WEB + "/assets/noticeboard/fonts/",), "the licences of the noticeboard's fonts, which must travel with them"),
+    ".txt": (
+        (WEB + "/assets/noticeboard/fonts/", WEB + "/assets/vendor/chartjs/chartjs-LICENSE.txt",
+         WEB + "/assets/vendor/chartjs/chartjs-README.txt"),
+        "the licences of the noticeboard's fonts, and Chart.js's licence and read-me (the MIT licence requires "
+        "the notice to travel with the library); those two exact files only",
+    ),
     ".xsd": ((WEB + "/sitemap.xsd",), "the schema that describes the sitemap"),
 }
 

@@ -25,6 +25,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\InstallationSettings;
+use Portal\Core\OsKey;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -66,6 +67,12 @@ if ($statsStmt !== false) {
     $cacheLastUsed = $row['lastUsed'] ?? null;
 }
 
+
+// 🗝️ The Ordnance Survey key (D-290): WHAT each level holds, never the key itself.
+//    An organisation's own administrator manages its own key; the installation's
+//    is for a global administrator. See OsKey for why no box is ever filled in.
+$osStatus      = OsKey::status($db, Site::id());
+$osIsRootAdmin = App::isRootAdmin() === true;
 
 $csrf = htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8');
 
@@ -153,6 +160,72 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </button>
             <small class="text-muted d-block mt-1">Looks up a fixed test address with the providers themselves (never a kept answer) and says which one answered.</small>
         </form>
+    </div>
+</div>
+
+<div class="card mb-4" id="os-key">
+    <div class="card-header"><strong>Ordnance Survey key</strong></div>
+    <div class="card-body">
+        <p class="text-secondary small">
+            Ordnance Survey (the national mapping agency) gives out keys for its services. The portal keeps a
+            key here, sealed and never shown again, for the two Ordnance Survey services on the
+            <a href="<?php echo htmlspecialchars(Site::url('admin/integrations/uk-services'), ENT_QUOTES, 'UTF-8'); ?>">UK government services</a>
+            page, which find which nation a postcode is in. <strong>Nothing is sent to Ordnance Survey unless an
+            administrator has switched one of those services on there</strong>, and then only the postcode, and
+            only when somebody presses a button for it (the test button uses a fixed example postcode). Storing a
+            key is optional. This page does not check the key with Ordnance Survey, so it cannot say that a
+            stored key works.
+        </p>
+        <?php
+        // 🧾 One sentence for what is in force here, from OsKey::status() alone.
+        $osWords = [
+            OsKey::WHOSE_OWN          => 'This organisation&rsquo;s own key is stored. It is used only by the Ordnance Survey services, and only when one is switched on for this organisation.',
+            OsKey::WHOSE_INSTALLATION => 'This organisation has no key of its own; the installation&rsquo;s key is stored. It is used only by the Ordnance Survey services, and only when one is switched on for this organisation.',
+            OsKey::WHOSE_NONE         => 'No key is set, here or for the installation.',
+            OsKey::WHOSE_PROBLEM      => 'This organisation&rsquo;s own key is stored but cannot be read (the portal&rsquo;s secret-key file may have been replaced). It is not replaced by the installation&rsquo;s key. Save it again, or remove it.',
+        ];
+        ?>
+        <p class="mb-3" data-os-key-state="<?php echo htmlspecialchars($osStatus['whose'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo $osWords[$osStatus['whose']]; ?></p>
+
+        <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/geocoding/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3 mb-3">
+            <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+            <input type="hidden" name="osLevel" value="own">
+            <div class="col-md-8">
+                <label class="form-label" for="osKeyOwn">This organisation&rsquo;s own key
+                    <?php echo $osStatus['own'] === OsKey::STORED ? '<span class="badge bg-success">a key is stored</span>' : ($osStatus['own'] === OsKey::UNREADABLE ? '<span class="badge bg-warning text-dark">stored, cannot be read</span>' : '<span class="badge bg-secondary">not set</span>'); ?></label>
+                <input type="password" id="osKeyOwn" name="osKey" class="form-control" autocomplete="off" maxlength="<?php echo (int) OsKey::MAX_LENGTH; ?>"
+                       placeholder="<?php echo $osStatus['own'] === OsKey::NOT_SET ? 'Optional' : 'Leave blank to keep the stored key'; ?>">
+                <small class="text-muted">Never shown again once saved. Leaving the box blank changes nothing.</small>
+            </div>
+            <div class="col-12">
+                <button class="btn btn-primary" type="submit" name="osAction" value="save">Save this organisation&rsquo;s key</button>
+                <?php if ($osStatus['own'] !== OsKey::NOT_SET): ?>
+                    <button class="btn btn-outline-danger" type="submit" name="osAction" value="remove">Remove this organisation&rsquo;s key</button>
+                <?php endif; ?>
+            </div>
+        </form>
+
+        <?php if ($osIsRootAdmin === true): ?>
+            <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/integrations/geocoding/save'), ENT_QUOTES, 'UTF-8'); ?>" class="row g-3 pt-3 border-top">
+                <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                <input type="hidden" name="osLevel" value="installation">
+                <div class="col-md-8">
+                    <label class="form-label" for="osKeyInstall">The installation&rsquo;s key, for every organisation without its own
+                        <?php echo $osStatus['installation'] === OsKey::STORED ? '<span class="badge bg-success">a key is stored</span>' : ($osStatus['installation'] === OsKey::UNREADABLE ? '<span class="badge bg-warning text-dark">stored, cannot be read</span>' : '<span class="badge bg-secondary">not set</span>'); ?></label>
+                    <input type="password" id="osKeyInstall" name="osKey" class="form-control" autocomplete="off" maxlength="<?php echo (int) OsKey::MAX_LENGTH; ?>"
+                           placeholder="<?php echo $osStatus['installation'] === OsKey::NOT_SET ? 'Optional' : 'Leave blank to keep the stored key'; ?>">
+                    <small class="text-muted">Ordnance Survey may charge whoever holds a key for what it is used for. Its paid look-up service uses an organisation&rsquo;s own key only, unless you choose to share this one on the UK government services page.</small>
+                </div>
+                <div class="col-12">
+                    <button class="btn btn-primary" type="submit" name="osAction" value="save">Save the installation&rsquo;s key</button>
+                    <?php if ($osStatus['installation'] !== OsKey::NOT_SET): ?>
+                        <button class="btn btn-outline-danger" type="submit" name="osAction" value="remove">Remove the installation&rsquo;s key</button>
+                    <?php endif; ?>
+                </div>
+            </form>
+        <?php else: ?>
+            <p class="small text-muted mb-0">The installation&rsquo;s key is set by a global administrator.</p>
+        <?php endif; ?>
     </div>
 </div>
 

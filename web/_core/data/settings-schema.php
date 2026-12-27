@@ -130,6 +130,7 @@ $keys = [
     'auth.totpIssuer'               => $txt(100),
     'auth.turnstile.secretKey'      => $sec,
     'auth.turnstile.siteKey'        => $sec,
+    'auth.staySignedIn.days'           => $int(0, 30, 'days'),
     'auth.twoFactor.trustedDeviceDays' => $int(1, 365, 'days'),
     'auth.twoStep.requireAdmins'    => $oz,
     // Judged by PasskeyAddress::check(), the one test of this value, in the
@@ -552,7 +553,28 @@ $keys = [
     'translation.openai.model'     => $txt(120),
     'translation.provider'         => $enum(['anthropic' => 'Anthropic (Claude)', 'openai' => 'OpenAI', 'google' => 'Google', 'deepl' => 'DeepL', 'libre' => 'LibreTranslate']),
 
+
+    // ── UK government services (D-291) ──
+    'ukgov.bankHolidays.enabled'  => $oz,
+    'ukgov.bankHolidays.withheld' => $oz,
+    'ukgov.govUkSearch.enabled'  => $oz,
+    'ukgov.govUkSearch.withheld' => $oz,
+    'ukgov.govUkContent.enabled'  => $oz,
+    'ukgov.govUkContent.withheld' => $oz,
+    'ukgov.osNames.enabled'  => $oz,
+    'ukgov.osNames.withheld' => $oz,
+    'ukgov.osPlaces.enabled'  => $oz,
+    'ukgov.osPlaces.withheld' => $oz,
+    'ukgov.osPlaces.shareWithOrganisations' => $oz,
     'user_reminders.enabled' => $oz,
+
+    // ── The Adventist church organisation list (D-298) ──
+    'churchlist.adventist.enabled'  => $oz,
+    'churchlist.adventist.withheld' => $oz,
+    'our-place.enabled'              => $oz,
+
+    // ── The Catholic liturgical calendar (D-299) ──
+    'litcal.catholic.withheld'      => $oz,
 
     // ── Venues ──
     'venues.calendar_default_venue' => $int(0, 2147483647),

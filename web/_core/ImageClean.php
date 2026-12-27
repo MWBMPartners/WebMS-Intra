@@ -18,8 +18,14 @@
  *    scaled down, never up;
  *  - GIF, video, and an animated WebP: left exactly as sent (re-drawing would lose
  *    the animation, and a video is not a picture to GD). The answer says why;
- *  - no GD, a type GD cannot read, a picture too big to open safely or one that
- *    will not decode: left as sent, WITH the reason, so nobody believes it was cleaned.
+ *  - a JPEG that cannot be opened here (no GD, too many pixels, or too big for
+ *    this server's memory — most phones' largest settings on a small host): its
+ *    hidden details are left out WITHOUT decoding it (`stripJpeg()`). It is not
+ *    made smaller, and it keeps its "which way up" mark and colour profile. It
+ *    counts as cleaned. Refusing it instead turned ordinary phone photos away;
+ *  - anything else that cannot be processed (a PNG or WebP too big, a type GD
+ *    cannot read, a damaged file): left as sent, WITH the reason, so nobody
+ *    believes it was cleaned.
  *
  * It never throws: a failed clean is "left as sent" with the reason.
  *
@@ -53,7 +59,7 @@ final class ImageClean
     public const BYTES_PER_PIXEL = 5;
 
     /** The share of this process's `memory_limit` one picture may be estimated to need. */
-    public const MEMORY_SHARE = 0.5;
+    public const MEMORY_SHARE = 0.75;
 
     public const CLEANED   = 'cleaned';
     public const UNTOUCHED = 'untouched';
@@ -65,7 +71,7 @@ final class ImageClean
     public static function neededBytes(int $w, int $h, int $orientation): int
     {
         $copies = in_array($orientation, [3, 5, 6, 7, 8], true) === true ? 2 : 1;
-        return $w * $h * self::BYTES_PER_PIXEL * $copies;
+        return $w * $h * self::BYTES_PER_PIXEL + ($copies - 1) * min($w * $h, self::MAX_EDGE * self::MAX_EDGE) * self::BYTES_PER_PIXEL;
     }
 
     /** Is there room for `$needed` bytes within the share of `memory_limit` a picture may take? (No limit set: yes.) */
@@ -116,12 +122,18 @@ final class ImageClean
         if (in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) === false) {
             return $left('This kind of picture is stored as it was sent.');
         }
-        if (function_exists('imagecreatefromstring') === false) {
-            return $left('This server has no picture library (GD), so the picture was stored as sent: its hidden details were not removed.');
-        }
         $bytes = @file_get_contents($path);
         if ($bytes === false || $bytes === '') {
             return $left('The picture could not be read, so it was stored as sent.');
+        }
+        // A JPEG that cannot be opened here (too big for this server, or no GD) still has its hidden details
+        // left out, without decoding it; it is then not made smaller. Anything else is left as sent.
+        $orStrip = static function (string $why) use ($left, $mime, $bytes): array {
+            $plain = $mime === 'image/jpeg' ? self::stripJpeg($bytes) : null;
+            return $plain === null ? $left($why) : ['status' => self::CLEANED, 'bytes' => $plain, 'resized' => false, 'reason' => ''];
+        };
+        if (function_exists('imagecreatefromstring') === false) {
+            return $orStrip('This server has no picture library (GD), so the picture was stored as sent: its hidden details were not removed.');
         }
         if ($mime === 'image/webp' && (str_contains(substr($bytes, 0, 4096), 'ANIM') === true)) {
             return $left('An animated picture is stored as it was sent, to keep its animation.');
@@ -132,7 +144,7 @@ final class ImageClean
         }
         [$w, $h] = [(int) $size[0], (int) $size[1]];
         if ($w <= 0 || $h <= 0 || $w * $h > self::MAX_PIXELS) {
-            return $left('The picture is too large to process on this server, so it was stored as sent: its hidden details were not removed.');
+            return $orStrip('The picture is too large to process on this server, so it was stored as sent: its hidden details were not removed.');
         }
         // 🔄 A JPEG's "which way up" mark is read BEFORE the picture is opened, because turning needs a second copy.
         $turn = 1;
@@ -141,7 +153,7 @@ final class ImageClean
             $turn = is_array($exif) === true ? (int) ($exif['Orientation'] ?? 1) : 1;
         }
         if (self::memoryAllows(self::neededBytes($w, $h, $turn)) === false) {
-            return $left('The picture is too large for this server\'s memory to process, so it was stored as sent: its hidden details were not removed.');
+            return $orStrip('The picture is too large for this server\'s memory to process, so it was stored as sent: its hidden details were not removed.');
         }
         if ($mime === 'image/webp' && function_exists('imagewebp') === false) {
             return $left('This server cannot write WebP pictures, so it was stored as sent: its hidden details were not removed.');
@@ -152,13 +164,6 @@ final class ImageClean
             return $left('The picture could not be decoded, so it was stored as sent: its hidden details were not removed.');
         }
 
-        // 🔄 Apply the "which way up" mark now, because it is about to be removed.
-        if ($mime === 'image/jpeg' && function_exists('exif_read_data') === true) {
-            $img  = self::orient($img, $turn);
-            $w    = imagesx($img);
-            $h    = imagesy($img);
-        }
-
         $resized = false;
         if (max($w, $h) > self::MAX_EDGE) {
             $scale = self::MAX_EDGE / max($w, $h);
@@ -166,10 +171,14 @@ final class ImageClean
             $nh    = max(1, (int) round($h * $scale));
             $small = imagescale($img, $nw, $nh);
             if ($small === false) {
-                return $left('The picture could not be shrunk, so it was stored as sent: its hidden details were not removed.');
+                return $orStrip('The picture could not be shrunk, so it was stored as sent: its hidden details were not removed.');
             }
             $img     = $small;
             $resized = true;
+        }
+        // Turned AFTER shrinking, so the second copy is of the small picture.
+        if ($mime === 'image/jpeg') {
+            $img = self::orient($img, $turn);
         }
 
         if ($mime !== 'image/jpeg') {
@@ -243,5 +252,77 @@ final class ImageClean
             case 8: $img = imagerotate($img, 90, 0) ?: $img; break;
         }
         return $img;
+    }
+
+    /** Which way up (1-8) from the JPEG's own EXIF block, read without the exif extension; 1 when absent or unreadable. */
+    private static function jpegOrientation(string $app1): int
+    {
+        if (str_starts_with($app1, "Exif\0\0") === false || strlen($app1) < 20) { return 1; }
+        $t  = substr($app1, 6);
+        $le = str_starts_with($t, "II*\0");
+        if ($le === false && str_starts_with($t, "MM\0*") === false) { return 1; }
+        $u16 = static fn (int $o): int => $o >= 0 && $o + 2 <= strlen($t) ? (int) unpack($le ? 'v' : 'n', $t, $o)[1] : 0;
+        $u32 = static fn (int $o): int => $o >= 0 && $o + 4 <= strlen($t) ? (int) unpack($le ? 'V' : 'N', $t, $o)[1] : 0;
+        $ifd = $u32(4);
+        for ($i = 0, $n = min($u16($ifd), 200); $i < $n; $i++) {
+            $e = $ifd + 2 + $i * 12;
+            if ($u16($e) === 0x0112) { $v = $u16($e + 8); return $v >= 1 && $v <= 8 ? $v : 1; }
+        }
+        return 1;
+    }
+
+    /**
+     * The same JPEG picture with every hidden detail left out, WITHOUT decoding it. Null when the file is not
+     * exactly what a JPEG should be (then the caller refuses it). An allow-list: what is not named is dropped.
+     */
+    private static function stripJpeg(string $in): ?string
+    {
+        $len = strlen($in);
+        if ($len < 4 || substr($in, 0, 2) !== "\xFF\xD8") { return null; }
+        $head = ''; $body = ''; $turn = 1; $sof = false; $sos = false; $p = 2;
+        while ($p < $len) {
+            if ($in[$p] !== "\xFF") { return null; }
+            while ($p < $len && $in[$p] === "\xFF") { $p++; }
+            if ($p >= $len) { return null; }
+            $m = ord($in[$p++]);
+            if ($m === 0xD9) {                                   // end of picture: nothing after it is kept (motion
+                if ($sof === false || $sos === false) { return null; }    // photos and depth maps are glued on there)
+                $exif = $turn === 1 ? '' : "\xFF\xE1" . pack('n', 34) . "Exif\0\0MM\0*" . pack('N', 8)
+                    . pack('nnnNnnN', 1, 0x0112, 3, 1, $turn, 0, 0);
+                return "\xFF\xD8" . $head . $exif . $body . "\xFF\xD9";
+            }
+            if ($m === 0x00 || $m === 0x01 || ($m >= 0xD0 && $m <= 0xD8) || $p + 2 > $len) { return null; }
+            $n = (int) unpack('n', $in, $p)[1];
+            if ($n < 2 || $p + $n > $len) { return null; }
+            $data = substr($in, $p + 2, $n - 2);
+            $p   += $n;
+            $seg  = "\xFF" . chr($m) . pack('n', $n) . $data;
+            if ($m === 0xE0 && str_starts_with($data, "JFIF\0") === true && strlen($data) >= 14) {
+                $head = "\xFF\xE0" . pack('n', 16) . substr($data, 0, 12) . "\0\0";              // without its thumbnail
+            } elseif ($m === 0xE1) {
+                if ($turn === 1) { $turn = self::jpegOrientation($data); }
+            } elseif (($m === 0xE2 && str_starts_with($data, "ICC_PROFILE\0") === true)
+                || ($m === 0xEE && str_starts_with($data, 'Adobe') === true)
+                || in_array($m, [0xDB, 0xC4, 0xCC, 0xDC, 0xDD], true) === true) {
+                $body .= $seg;                                                                    // colours and tables
+            } elseif ($m >= 0xC0 && $m <= 0xCF && $m !== 0xC8) {
+                if ($sof === true) { return null; }
+                $sof = true; $body .= $seg;
+            } elseif ($m === 0xDA) {
+                if ($sof === false) { return null; }
+                $sos = true; $from = $p;
+                while (true) {                                                                    // the picture data itself
+                    $f = strpos($in, "\xFF", $p);
+                    if ($f === false || $f + 1 >= $len) { return null; }
+                    $b = ord($in[$f + 1]);
+                    if ($b === 0x00 || ($b >= 0xD0 && $b <= 0xD7)) { $p = $f + 2; continue; }
+                    $p = $f; break;
+                }
+                $body .= $seg . substr($in, $from, $p - $from);
+            } elseif (($m >= 0xE0 && $m <= 0xEF) || $m === 0xFE) {
+                continue;                                                                         // everything else: dropped
+            } else { return null; }
+        }
+        return null;
     }
 }

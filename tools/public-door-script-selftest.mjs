@@ -108,7 +108,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 /** How many checks a full run makes; a different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 68; // #882 adds N05, N06, X08b and X08c; 39 in the first build; round 1 of P4b's check added E07-E09 and X14-X25; #493 P4c added F01-F05 and FX1-FX5
+const EXPECTED_CHECKS = 74; // #1272 adds E10, N07 and X26-X29; #882 adds N05, N06, X08b and X08c; 39 in the first build; round 1 of P4b's check added E07-E09 and X14-X25; #493 P4c added F01-F05 and FX1-FX5
 
 /* Any Chromium-family browser (see tools/csrf-carriers-selftest.mjs for why). */
 const BROWSERS = [
@@ -200,11 +200,14 @@ const EVIL_KICKER = '<u onmouseover="window.__pwned=7">Weekly</u>';
 const EVIL_POSTER_PLACE = '<script>window.__pwned=8</script>Hall';
 const EVIL_TIME = '<b>10:30</b>';
 const EVIL_NEXT = '<em>New York sooner</em>';
+// 📜 Licence credits (#1272): the list's, the countdown event's own, and the framed page's.
+const EVIL_CREDIT = '<b onclick="window.__pwned=14">List credit</b>';
+const EVIL_NEXT_CREDIT = '<i>Next credit</i>';
 /** Every hostile value that must appear, character for character, in each copy's text. */
 const MUST_APPEAR = {
-    events: [EVIL_TITLE, EVIL_ABOUT, EVIL_PLACE_NAME, EVIL_ADDRESS, `(${EVIL_ZONE_PLACE} time)`],
+    events: [EVIL_TITLE, EVIL_ABOUT, EVIL_PLACE_NAME, EVIL_ADDRESS, `(${EVIL_ZONE_PLACE} time)`, EVIL_CREDIT],
     posters: [EVIL_POSTER, EVIL_KICKER, EVIL_POSTER_PLACE, EVIL_TIME],
-    next: [EVIL_NEXT],
+    next: [EVIL_NEXT, EVIL_NEXT_CREDIT],
 };
 
 /** How far ahead the "next" event is: 2 days, 3 hours, 25 minutes and 30 seconds. */
@@ -223,7 +226,7 @@ function feeds() {
     });
     const events = (zone, list) => ({ format: 'webms-public-events', version: 1, organisation: org(zone), generatedAt: new Date().toISOString(), events: list });
     return {
-        EVENTSAAAAAAAAAAAAAAAAAAA: events('Europe/London', [
+        EVENTSAAAAAAAAAAAAAAAAAAA: withCredits(events('Europe/London', [
             {
                 id: 'evil', title: EVIL_TITLE, startsAt: '2030-06-01T10:30:00-04:00', endsAt: '2030-06-01T12:00:00-04:00',
                 startsOnClock: '2030-06-01T10:30:00', endsOnClock: '2030-06-01T12:00:00',
@@ -246,7 +249,7 @@ function feeds() {
                 startsOnClock: '2031-03-30T01:30:00', endsOnClock: '2031-03-30T03:00:00', listedUntil: '2031-03-30T03:00:00+01:00', allDay: false, timezone: 'Europe/London',
                 detailsLimited: false, description: null, location: null,
             },
-        ]),
+        ]), [EVIL_CREDIT]),
         POSTERSBBBBBBBBBBBBBBBBBB: {
             format: 'webms-public-posters', version: 1, organisation: org('Europe/London'), generatedAt: new Date().toISOString(),
             posters: [
@@ -266,12 +269,13 @@ function feeds() {
         //    holds a value no wrong formula gives.
         NEXTCCCCCCCCCCCCCCCCCCCCC: events('Europe/London', [
             ev('Auckland later', now + 5 * 86400000, now + 5 * 86400000 + 3600000, 'Pacific/Auckland'),
-            ev(EVIL_NEXT, now + NEXT_IN_MS, now + NEXT_IN_MS + 3600000, 'America/New_York'),
+            ev(EVIL_NEXT, now + NEXT_IN_MS, now + NEXT_IN_MS + 3600000, 'America/New_York', { credit: EVIL_NEXT_CREDIT }),
         ]),
-        NOWDDDDDDDDDDDDDDDDDDDDDD: events('Europe/London', [
+        // The shown event is NOT a holiday, a later one is: the countdown prints no credit.
+        NOWDDDDDDDDDDDDDDDDDDDDDD: withCredits(events('Europe/London', [
             ev('Under way', now - 3600000, now + 3600000, 'Europe/London'),
-            ev('Tomorrow', now + 86400000, null, 'Europe/London'),
-        ]),
+            ev('Tomorrow', now + 86400000, null, 'Europe/London', { credit: 'Later credit' }),
+        ]), ['Later credit']),
         EMPTYEEEEEEEEEEEEEEEEEEEE: events('Europe/London', []),
         // #882 (D-129) and round 1 of its check: a morning service with NO end
         // time that began two hours ago, still on the door's LIST (its
@@ -300,6 +304,11 @@ function feeds() {
             ev('In three hours', now + 3 * 3600000, now + 4 * 3600000, 'Europe/London'),
         ]),
     };
+}
+
+/** A feed with licence credit lines, as the door sends one that lists a holiday. */
+function withCredits(feed, credits) {
+    return { ...feed, credits };
 }
 
 /** Midnight at the start of the day `ms` falls on, on `zone`'s clock (a 23- or 25-hour day needs a second step). */
@@ -367,9 +376,10 @@ const FRAME_NAME = 'FRAMEPAGEAAAAAAAAAAAAAAAA';
 const FRAME_TITLE = '<img src=x onerror="window.__pwned=11">Framed & "quoted"';
 const FRAME_ABOUT = '<script>window.__pwned=12</script>about';
 const FRAME_POSTER = '<svg onload="window.__pwned=13"></svg>poster';
-const FRAME_MUST_APPEAR = [FRAME_TITLE, FRAME_ABOUT, FRAME_POSTER];
+const FRAME_CREDIT = '<u>Framed credit</u>';
+const FRAME_MUST_APPEAR = [FRAME_TITLE, FRAME_ABOUT, FRAME_POSTER, FRAME_CREDIT];
 const FRAME_FIXTURE = {
-    events: { organisation: { name: 'Made-up organisation </title><i>', timezone: 'Europe/London' }, events: [{
+    events: { organisation: { name: 'Made-up organisation </title><i>', timezone: 'Europe/London' }, credits: [FRAME_CREDIT], events: [{
         id: 'framed', title: FRAME_TITLE, startsAt: '2030-06-01T10:30:00+01:00', endsAt: null, startsOnClock: '2030-06-01T10:30:00',
         endsOnClock: null, allDay: false, timezone: 'Europe/London', detailsLimited: false, description: FRAME_ABOUT,
         location: { name: 'Hall', address: null, url: 'https://venue.example.invalid/' },
@@ -518,6 +528,7 @@ const READ = `
             style: h.getAttribute('style'), lightChildren: h.childNodes.length, shadow: !!r,
             titles: box ? Array.prototype.map.call(box.querySelectorAll('.door__title'), function (t) { return t.textContent; }) : [],
             whens: box ? Array.prototype.map.call(box.querySelectorAll('.door__when'), function (t) { return t.textContent; }) : [],
+            credits: box ? Array.prototype.map.call(box.querySelectorAll('.door__credit'), function (t) { return t.textContent; }) : [],
             text: box ? box.textContent : null, links: links, pics: pics, tags: Object.keys(tags).sort(),
             empty: box ? box.children.length === 0 : null });
     }
@@ -755,6 +766,7 @@ async function main() {
             const clocks = await browser.evaluate(`return Array.prototype.map.call(document.querySelectorAll('[data-webms-door]'), function (h) {
                 var c = h.shadowRoot.querySelector('.door__clock'); return c ? (c.hidden ? 'hidden' : c.getAttribute('role')) : null; });`);
             f.next = nx.map((one) => ({ titles: one.titles, text: one.text }));
+            f.nextCredits = nx.map((one) => one.credits);
             f.missing.next = MUST_APPEAR.next.filter((one) => (nx[0]?.text ?? '').includes(one) === false);
             f.nextTick = { first: t1, second: t2 };
             f.nextClocks = clocks;
@@ -807,6 +819,9 @@ async function main() {
         check('E09 EVERY hostile value appears character for character in the text drawn — every field the script draws (title, description, place, address, zone label; poster title, kicker, place, time; the countdown\'s title)',
             base.missing, { events: [], posters: [], next: [] });
 
+        check('E10 the holiday licence credit the feed sends is printed once under the list, as those very characters; the posters copy has none',
+            [base.events?.credits, base.posters?.credits], [[EVIL_CREDIT], []]);
+
         console.log('P. Posters, and a second copy on the same page');
         check('P01 the posters copy drew into the place its data-target named; the events copy just before its own script tag', [base.posters?.parent, base.events?.parent], ['spot', 'body']);
         check('P02 the poster title with markup is text, and its javascript: link is dropped; the https: one is kept',
@@ -831,6 +846,9 @@ async function main() {
         check('N06 (#882, round 2 of its check) an all-day event TODAY is "Happening now" until the end of its day, ahead of an ordinary event in three hours — endOf()\'s all-day branch, which no fixture reached before',
             [base.allDayReady, base.allDay.map((n) => n.titles), base.allDay[0]?.text?.startsWith('Happening now')],
             [true, [['All day today']], true]);
+
+        check('N07 the countdown prints a licence credit only when the event it SHOWS is a holiday: the New York one carries its own; the event under way carries none, though a later one in its feed does',
+            base.nextCredits, [[EVIL_NEXT_CREDIT], []]);
 
         console.log('O. The door off, and an empty feed');
         check('O01 a door that refuses its feed draws NOTHING; an empty feed says "No upcoming events."', [base.offReady, base.off], [true, [{ empty: true, text: '' }, { empty: false, text: 'No upcoming events.' }]]);
@@ -924,6 +942,16 @@ async function main() {
             'parts.minutes.textContent = two(Math.floor(left / 60));', (r) => r.nextTick.first[2] !== '25');
         await plant('X25 the SECONDS box frozen: N02 notices', 'parts.seconds.textContent = two(left % 60);', 'parts.seconds.textContent = two(0);',
             (r) => r.nextTick.first[3] === r.nextTick.second[3]);
+        await plant('X26 the list\'s licence credit not drawn: E10 notices', "(Array.isArray(feed.credits) ? feed.credits : []).forEach(", "[].forEach(",
+            (r) => r.events?.credits?.length === 0);
+        await plant('X27 the countdown\'s licence credit not drawn: N07 notices', "if (text(best.ev.credit) !== '') {", 'if (false) {',
+            (r) => r.nextCredits?.[0]?.length === 0);
+        await plant('X28 the countdown printing the whole feed\'s credits whatever it shows: N07 notices', "if (text(best.ev.credit) !== '') {",
+            "(feed.credits || []).forEach(function (c) { box.appendChild(el('p', 'door__credit', text(c))); });\n        if (text(best.ev.credit) !== '') {",
+            (r) => (r.nextCredits?.[1]?.length ?? 0) > 0);
+        await plant('X29 innerHTML on the list\'s credit alone: E09 notices', "box.appendChild(el('p', 'door__credit', text(credit)));",
+            "(function () { var n = document.createElement('p'); n.className = 'door__credit'; n.innerHTML = text(credit); box.appendChild(n); })();",
+            (r) => r.missing.events.includes(EVIL_CREDIT));
         // The control: an edit that changes nothing a visitor can see must stay GREEN,
         // or "red" above would mean only "the file changed".
         served = realScript.replace('// 🛟 Too old a browser', '// 🛟 Too old a browser (a harmless edit)');

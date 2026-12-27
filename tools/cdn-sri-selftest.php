@@ -187,6 +187,26 @@ foreach (array_keys($names) as $base) {
 echo 'Asset.php: ' . count($names) . " library/libraries paired.\n";
 
 // =============================================================================
+// 1b. The portal's own committed Chart.js: its stored fingerprint against the
+//     real file (no download). An edited copy, or a version number changed
+//     without the file, fails here.
+// =============================================================================
+
+$chartConstants = (new ReflectionClass(Portal\Core\Asset::class))->getConstants();
+$chartFile = $root . '/web/public_html/assets/vendor/chartjs/chart-' . ($chartConstants['CHARTJS_VERSION'] ?? 'missing') . '.umd.min.js';
+if (is_file($chartFile) === false) {
+    $bad++;
+    echo "FAIL — Asset::CHARTJS_VERSION names a file that is not committed: {$chartFile}\n";
+} elseif (hash('sha256', (string) file_get_contents($chartFile)) !== 'aa7281a46b2bee72d57d87f710ff7d4e085b6c44681b0eb79556dd2513c96ea8'
+    || 'sha384-' . ($chartConstants['CHARTJS_LOCAL_SHA384'] ?? '') !== fingerprint((string) file_get_contents($chartFile))) {
+    $bad++;
+    echo "FAIL — the committed Chart.js copy does not match its recorded checksum or the tag's fingerprint. If you updated it on purpose, change the SHA-256 in this test and CHARTJS_LOCAL_SHA384 in Asset.php together.\n";
+} else {
+    $matched++;
+    echo "PASS — the committed Chart.js copy matches its recorded checksum and the tag's fingerprint\n";
+}
+
+// =============================================================================
 // 2. Literal tags with integrity= anywhere under web/
 // =============================================================================
 

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "What tblLiturgicalAnswer.entriesJson holds: the days kept from one whole answer of the Liturgical Calendar API for one country, language and year. Written by Portal\\Core\\LiturgicalSource::parse().",
+  "title": "Stored liturgical days",
+  "description": "Only the days of rank 3 and above and the holy days of obligation. No readings, colours or messages.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "description": "One day of the calendar.",
+    "additionalProperties": false,
+    "required": ["key", "date", "name", "grade", "holy"],
+    "properties": {
+      "key": { "type": "string", "description": "The service's own key for the celebration, unique within one year's answer." },
+      "date": { "type": "string", "description": "The day, YYYY-MM-DD. A day, not a moment: it is never turned into a time." },
+      "name": { "type": "string", "description": "The celebration's name in the calendar's language, without the national marker." },
+      "grade": { "type": "integer", "minimum": 0, "maximum": 7, "description": "The service's rank. 5 to 7 are main days; 3 and 4 are memorials and feasts." },
+      "holy": { "type": "boolean", "description": "True where the calendar marks a holy day of obligation." }
+    }
+  }
+}

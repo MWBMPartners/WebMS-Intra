@@ -202,18 +202,20 @@ must-know shortcuts.</p>
               //    restore would replace the waiting list and the portal would merely say
               //    so - which was true until 31 October 2026 and is what #697 fixed.
               //
-              //    ⚠️ THREE TABLES, NOT FOUR, and the #697 package briefly said four
-              //    here. `tblRestoreHeldRows` IS on the list a one-table restore refuses,
-              //    but a backup with no "covers the whole database" flag was taken before
-              //    that flag existed (27 October 2026) and the holding table did not exist
-              //    until 31 October 2026 - so such a backup cannot contain it, and there is
-              //    nothing to leave alone. Measured by restoring one. This is the sentence
-              //    a customer reads before deciding whether to accept a loss, so a true
-              //    sentence was replaced with a false one in the worst possible place. ?>
+              //    ⚠️ FOUR TABLES: the upgrade record, the backup codes, the settings
+              //    and, since #1269, the remembered devices (that table is old
+              //    enough to be inside such a backup). `tblRestoreHeldRows` is
+              //    on the one-table list too, but it did not exist until
+              //    31 October 2026, after backups started saying they cover the
+              //    whole database, so there is nothing of it to leave alone.
+              //    Removal of the remembered-device rows measured by restoring
+              //    one. This is the sentence a customer reads before deciding
+              //    whether to accept a loss. ?>
         <li><strong>An older backup leaves rows behind</strong> &mdash; a backup taken before
             27&nbsp;October&nbsp;2026 does not say it covers the whole database, so putting it back
-            leaves three tables alone and the database&rsquo;s own rules then remove rows from two of
-            them: <strong>every setting an organisation has chosen for itself</strong> &mdash; its
+            leaves four tables alone and the database&rsquo;s own rules then remove rows from three of
+            them. The remembered two-step devices simply go (those people are asked for a code again).
+            The other two losses are <strong>every setting an organisation has chosen for itself</strong> &mdash; its
             address and support e-mail, and any limit it has set &mdash; and
             <strong>people&rsquo;s two-factor backup codes</strong>, including the record of which
             ones have already been used. The portal <strong>keeps those rows</strong> and the

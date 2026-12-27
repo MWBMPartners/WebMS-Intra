@@ -30,6 +30,12 @@
       "type": "array",
       "maxItems": 50,
       "items": { "$ref": "#/$defs/event" }
+    },
+    "credits": {
+      "description": "Licence credit lines, present only when an event listed is a public holiday from a source whose licence asks for a credit. Show them, as text, wherever you show those events.",
+      "type": "array",
+      "maxItems": 50,
+      "items": { "type": "string", "description": "One credit line, with the addresses written out." }
     }
   },
   "$defs": {
@@ -59,6 +65,10 @@
       "additionalProperties": false,
       "required": ["id", "title", "startsAt", "endsAt", "startsOnClock", "endsOnClock", "listedUntil", "allDay", "timezone", "detailsLimited", "description", "location"],
       "properties": {
+        "credit": {
+          "description": "Present only when this event is a public holiday from a source whose licence asks for a credit: the line to show, as text, when you show this event on its own (for example in a countdown).",
+          "type": "string"
+        },
         "id": {
           "description": "The event's short name in the portal's own addresses (its slug), which stays the same while the event exists. It is not the event's database number as a field, but a slug the portal made for itself can END in that number (to keep two slugs apart), so do not treat it as hiding one.",
           "type": "string",

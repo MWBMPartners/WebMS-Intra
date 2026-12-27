@@ -252,6 +252,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     //    this code was being typed must still end this session. This is the
     //    only grant that keeps it; every other sign-in takes the number as it
     //    is now. See Auth::codeStepCompletesSignInOf().
+    // 🔐 The wish to stay signed in (D-286), carried from the first step. Taken out here, only a real
+    //    `true` counts, and the route is one of the four known words.
+    $stayWish = ($_SESSION['stay_after_code'] ?? false) === true;
+    $stayVia  = is_string($_SESSION['stay_via'] ?? null) === true ? $_SESSION['stay_via'] : '';
+    unset($_SESSION['stay_after_code'], $_SESSION['stay_via']);
+
     Auth::codeStepCompletesSignInOf($pendingUserId);
     Auth::beginSessionFor($pendingUserId);
     $_SESSION['user_id']    = $pendingUserId;
@@ -275,6 +281,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             Logger::activity('TotpDeviceTrustRefused', 'Not marked trusted: this sign-in is no longer current (the password was reset, changed or set by an administrator, or the database was restored, after it began)', $pendingUserId);
         }
+    }
+
+    // 🔐 Stay signed in (D-286): only now the code is accepted, and only while this sign-in is still
+    //    current (a password changed meanwhile must not leave a live row). `true`: a code passed.
+    //    Never throws and never undoes the sign-in.
+    if ($stayWish === true && Auth::signInStillCurrentFor($pendingUserId) === true) {
+        Auth::staySignedInIfAsked($mysqli, $pendingUserId, $stayVia, true, true);
     }
 
     Logger::activity('TotpVerified', '2FA verification successful' . ($useBackup === true ? ' (backup code)' : ''), $pendingUserId);

@@ -104,6 +104,7 @@ return [
     'auth.terms_notice'             => ':site_name is for our members and the people who help run things, so please sign in only with your own account. To keep everyone\'s information safe, the portal keeps a record of sign-ins and of what is done here.',
     'auth.password_reset_success'   => 'Your password has been updated. Please sign in.',
     // #922: shown once on the sign-in page after a session is ended because its sign-in is no longer current.
+    'auth.signed_out_replayed'      => 'For safety you were signed out everywhere. Sign in again, and change your password if this was not you.',
     'auth.signed_out_not_current'   => 'You were signed out because your sign-in is no longer current: since you signed in, your password was reset, changed or set by an administrator, or the portal\'s database was restored from a backup. Please sign in again. After a restore, an account\'s password, passkeys and Microsoft or Google links are as they were when that backup was taken.',
     'auth.invalid_session_token'    => 'Invalid session token. Please try again.',
     'auth.captcha_failed'           => 'Captcha verification failed.',
@@ -685,5 +686,48 @@ return [
     'noticeboard.w.time_c' => 'Time',
     'noticeboard.w.category_c' => 'Category',
     'noticeboard.w.paste_canva_code' => '…or paste a Canva embed code  —  in Canva: Share → More → ‹›Embed → Copy',
+
+    // =========================================================================
+    // 🔐 Stay signed in (D-286, D-289). Used by the sign-in page, the account page and the refusal on sensitive pages.
+    //    Welsh is added with the pages; a string with no Welsh stays English.
+    // =========================================================================
+    'auth.stay_signed_in'                 => 'Stay signed in on this browser',
+    'auth.stay_signed_in_days'            => 'Stay signed in on this browser for :days days',
+    'auth.stay_signed_in_warning'         => 'Only on a device that is yours. Do not tick this on a shared computer.',
+    'auth.stay_signed_in_not_allowed'     => 'Your organisation does not allow staying signed in, so this browser will ask again.',
+    'auth.stay_signed_in_group_roles'     => 'Your roles come from your Microsoft or Google group and are only read when you sign in, so this browser will ask again.',
+    'auth.stay_signed_in_failed'          => 'Staying signed in could not be set up just now, so this browser will ask again. You are signed in as usual.',
+    'auth.stay_signed_in_alarm'           => 'For safety you were signed out everywhere. Sign in again, and change your password if this was not you.',
+    'auth.stay_signed_in_card_title'      => 'Browsers that stay signed in',
+    'auth.stay_signed_in_card_intro'      => 'These browsers were told to keep you signed in. Each visit starts the days again.',
+    'auth.stay_signed_in_none'            => 'No browser is set to stay signed in.',
+    'auth.stay_signed_in_first_used'      => 'First used',
+    'auth.stay_signed_in_last_used'       => 'Last used',
+    'auth.stay_signed_in_this_browser'    => 'This browser',
+    'auth.stay_signed_in_sign_out_others' => 'Sign out everywhere else',
+    'auth.stay_signed_in_signed_out_others' => 'You were signed out of every other browser.',
+    'auth.fresh_sign_in_needed'           => 'For this change, please sign out and sign in again.',
+    'auth.fresh_sign_in_needed_restored'  => 'You were kept signed in on this browser. For this change, please sign out and sign in again.',
+
+    // ⛪ Our place in the church (D-298).
+    'ourplace.title'                         => 'Our place in the church',
+    'ourplace.intro_belongs'                 => 'This is where our organisation belongs, from the world church down.',
+    'ourplace.intro_self'                    => 'Our organisation is part of the church\'s structure, from the world church down.',
+    'ourplace.thatisus'                            => 'That is us',
+    'ourplace.setup'                         => 'Nothing is shown to members yet. An administrator has to choose where this organisation belongs first.',
+    'ourplace.setup_link'                    => 'Set it up',
+    'ourplace.source'                        => 'From the Seventh-day Adventist Church\'s published list. We last checked it on :date.',
+    'ourplace.stale'                         => 'This may be out of date.',
+    'ourplace.kind.AG'                       => 'world church',
+    'ourplace.kind.AD'                       => 'division',
+    'ourplace.kind.ADB'                      => 'division office',
+    'ourplace.kind.AUC'                      => 'union conference',
+    'ourplace.kind.AUM'                      => 'union mission',
+    'ourplace.kind.AUOCC'                    => 'union of churches',
+    'ourplace.kind.AUOCM'                    => 'union of churches',
+    'ourplace.kind.ALC'                      => 'conference',
+    'ourplace.kind.ALM'                      => 'mission or field',
+    'ourplace.kind.ALR'                      => 'local region',
+    'ourplace.kind.ALF'                      => 'field station',
 
 ];

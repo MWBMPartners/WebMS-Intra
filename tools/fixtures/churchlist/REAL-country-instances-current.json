@@ -1,0 +1,65 @@
+{
+ "totalCount": 5,
+ "items": [
+  {
+   "countryId": "AF",
+   "periodIndexStart": 0,
+   "periodIndexEnd": 999999,
+   "countryName": "Afghanistan ",
+   "countryFullName": null,
+   "continentCode": "As",
+   "currencyCode": "AFN",
+   "latitude": 33.93911,
+   "longitude": 67.709953,
+   "id": 3
+  },
+  {
+   "countryId": "DE",
+   "periodIndexStart": 0,
+   "periodIndexEnd": 999999,
+   "countryName": "Germany ",
+   "countryFullName": null,
+   "continentCode": "Eur",
+   "currencyCode": "EUR",
+   "latitude": 51.165691,
+   "longitude": 10.451526,
+   "id": 51
+  },
+  {
+   "countryId": "IE",
+   "periodIndexStart": 0,
+   "periodIndexEnd": 999999,
+   "countryName": "Ireland ",
+   "countryFullName": null,
+   "continentCode": "Eur",
+   "currencyCode": "EUR",
+   "latitude": 53.41291,
+   "longitude": -8.24389,
+   "id": 89
+  },
+  {
+   "countryId": "GB",
+   "periodIndexStart": 200901,
+   "periodIndexEnd": 999999,
+   "countryName": "United Kingdom of Great Britain and Northern Irela",
+   "countryFullName": null,
+   "continentCode": "Eur",
+   "currencyCode": "GBP",
+   "latitude": 55.378051,
+   "longitude": -3.435973,
+   "id": 246
+  },
+  {
+   "countryId": "US",
+   "periodIndexStart": 0,
+   "periodIndexEnd": 999999,
+   "countryName": "United States of America",
+   "countryFullName": null,
+   "continentCode": "NA",
+   "currencyCode": "USD",
+   "latitude": 37.09024,
+   "longitude": -95.712891,
+   "id": 269
+  }
+ ]
+}

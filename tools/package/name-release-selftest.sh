@@ -194,7 +194,7 @@ same "a release candidate counts on its own" "$(name rc "$NOTES")" "new v1.4.1-r
 
 number 1.5.0
 RAISED="$(save raised)"
-same "a raised number starts again at .1, after the last of the old number" "$(name alpha "$RAISED")" "new v1.5.0-alpha.1 v1.4.1-alpha.10"
+same "a raised number carries the count on from the last of the old number" "$(name alpha "$RAISED")" "new v1.5.0-alpha.11 v1.4.1-alpha.10"
 
 same "main: new, after the last live release" "$(name main "$RAISED")" "new v1.5.0 v0.12.0"
 git tag v1.5.0 "$RAISED"

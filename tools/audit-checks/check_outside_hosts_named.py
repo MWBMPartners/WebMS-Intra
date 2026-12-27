@@ -180,6 +180,11 @@ NOT_ABOUT_ANYBODY: dict[str, tuple[str, str]] = {
     "dashboard.hcaptcha.com": (LINK, "Where an administrator gets robot-check keys (admin page)."),
     "learn.microsoft.com": (LINK, "Set-up guidance on an admin page."),
     "www.php.net": (LINK, "A help link on a server-information page."),
+    # 📜 The credit lines the holiday data's licences require (#1272): printed
+    #    on pages and in the newsletter; followed only if a person clicks.
+    "www.openholidaysapi.org": (LINK, "The source named in the OpenHolidays credit line."),
+    "opendatacommons.org": (LINK, "The Open Database License's text, linked from the OpenHolidays credit line."),
+    "www.nationalarchives.gov.uk": (LINK, "The Open Government Licence's text, linked from the bank-holiday credit line."),
     # --- names inside a file format ----------------------------------------------
     "www.w3.org": (NAME_ONLY, "XML and SVG namespace names."),
     "adaptivecards.io": (NAME_ONLY, "The Adaptive Card format's schema name inside a Teams chat message; it is a label in the message, never contacted."),
@@ -227,6 +232,10 @@ WHOLE_FILES: dict[str, str] = {
         "fonts-selfhost.css supplies the faces.",
     "public_html/assets/vendor/react/react-dom-18.3.1.production.min.js":
         "A copied library; its addresses are its own error-message links and namespace names.",
+    "public_html/assets/vendor/chartjs/chart-4.6.3.umd.min.js":
+        "A copied library; its addresses are its own header comment links (chartjs.org, github.com).",
+    "public_html/assets/vendor/chartjs/chartjs-LICENSE.txt": "A library's licence text.",
+    "public_html/assets/vendor/chartjs/chartjs-README.txt": "Where the copied library came from.",
     "public_html/assets/vendor/swagger-ui/swagger-ui-bundle-5.17.14.js":
         "A copied library; its addresses are examples and links. Its validator is switched off "
         "(validatorUrl: null in api-docs/index.php).",
@@ -428,7 +437,7 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/Zoom.php': 1,
     },
     'cdn.jsdelivr.net': {
-        '_core/Asset.php': 8,
+        '_core/Asset.php': 7,
         '_core/OutsideServices.php': 1,
         '_core/partials/location-map-assets.php': 2,
         '_core/templates/header.php': 2,
@@ -574,6 +583,17 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/OutsideServices.php': 1,
         'public_html/assets/js/event-hub-upload.js': 1,
     },
+    'openholidaysapi.org': {
+        '_core/HolidaySources.php': 1,
+        '_core/OutsideServices.php': 1,
+    },
+    # ⛪ D-298: the Adventist church's organisation list. One address, in the library.
+    'orgmast.adventist.info': {
+        '_core/OutsideServices.php': 1,
+        '_core/churchlist/src/OrgList.php': 1,
+    },
+    # ✝️ D-299: the Liturgical Calendar API. One address, in the source class.
+    'litcal.johnromanodorazio.com': {'_core/OutsideServices.php': 1, '_core/LiturgicalSource.php': 1},
     'what3words.com': {
         '_apps/admin/integrations/what3words/index.php': 1,
         '_core/GeoLocation.php': 1,
@@ -612,6 +632,31 @@ PER_FILE: dict[str, dict[str, int]] = {
         '_core/LinkedFiles.php': 3,
         '_core/MailerGoogle.php': 1,
         '_core/OutsideServices.php': 2,
+    },
+    # 🇬🇧 U1 (D-291): the UK government services library asks www.gov.uk in three
+    #    places and Ordnance Survey's api.os.uk in two. HolidaySources keeps its
+    #    own address until it is moved over to the library (a later package).
+    'www.openholidaysapi.org': {
+        '_core/HolidaySources.php': 1,
+    },
+    'opendatacommons.org': {
+        '_core/HolidaySources.php': 1,
+    },
+    'www.nationalarchives.gov.uk': {
+        '_core/HolidaySources.php': 1,
+    },
+    'www.gov.uk': {
+        '_core/DocumentLinks.php': 1,
+        '_core/HolidaySources.php': 1,
+        '_core/OutsideServices.php': 3,
+        '_core/ukgov/src/BankHolidays.php': 1,
+        '_core/ukgov/src/GovUkContent.php': 1,
+        '_core/ukgov/src/GovUkSearch.php': 1,
+    },
+    'api.os.uk': {
+        '_core/OutsideServices.php': 1,
+        '_core/ukgov/src/OsNames.php': 1,
+        '_core/ukgov/src/OsPlaces.php': 1,
     },
     'www.gravatar.com': {
         '_core/OutsideServices.php': 2,

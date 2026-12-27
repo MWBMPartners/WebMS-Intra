@@ -273,6 +273,9 @@ foreach ([
     'TimeLimit.php',
     // #1045: the range an event may be stored on, asked by the importer.
     'EventDateRange.php',
+    // 🎉 The importer's holiday path asks these (D-288), even for an ordinary calendar.
+    'HolidaySources.php',
+    'HolidayCalendar.php',
     'FeedImporter.php',
 ] as $classFile) {
     require_once $coreDir . $classFile;
@@ -1873,7 +1876,7 @@ function fi_runJob(string $token = 'p6-selftest-token', bool $standInForPass = f
         . "declare(strict_types=1);\n"
         . '$c = ' . var_export($config, true) . ";\n"
         . "foreach (['WindowsTimeZones.php','IcsReader.php','App.php','Settings.php','Site.php','ErrorMonitor.php',"
-        . "'Logger.php','SafeFetch.php','EventVisibility.php','FeedResolver.php','PublicWebsite.php','TimeLimit.php','EventDateRange.php','FeedImporter.php',"
+        . "'Logger.php','SafeFetch.php','EventVisibility.php','FeedResolver.php','PublicWebsite.php','TimeLimit.php','EventDateRange.php','HolidaySources.php','HolidayCalendar.php','FeedImporter.php',"
         // The pass that tells administrators (#514 part 9), and every class it
         // can reach. With no mail route and no push set up, as here, it asks
         // only "can anything be sent?" and stops; the rest are loaded so that
@@ -3195,6 +3198,83 @@ try {
     fi_ok('N4 the event ending on the last allowed day keeps that end exactly',
         count($edgeRow) === 1 && $edgeRow[0]['endDateTime'] === $wantedYear . '-12-31 23:00:00',
         json_encode($edgeRow === [] ? null : $edgeRow[0]['endDateTime']));
+
+    // -------------------------------------------------------------------------
+    fi_heading('O. The address is changed while a refresh is running (#1268)');
+    // -------------------------------------------------------------------------
+    // The claim is the first write after the refresh has read the address, so a
+    // trigger on it is an administrator saving a new address mid-download, with
+    // no timing involved.
+    fi_reset();
+    $oldUrl  = fi_url('/f/tzid-london.ics');
+    $newUrl  = fi_url('/f/far-end.ics');
+    $swapUrl = static function () use ($mysqli, $newUrl): void {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+        $mysqli->query('CREATE TRIGGER trg_p1268_swap BEFORE UPDATE ON tblExternalFeeds FOR EACH ROW '
+            . 'SET NEW.url = IF(OLD.refreshLeaseUntil IS NULL AND NEW.refreshLeaseUntil IS NOT NULL, \'' . $newUrl . '\', NEW.url)');
+    };
+    $state = static fn (int $id): ?array => fi_one('SELECT url, refreshLeaseUntil, lastContentHash, '
+        . 'nextFetchAt <= UTC_TIMESTAMP() AS due FROM tblExternalFeeds WHERE feedID = ?', 'i', [$id]);
+    $raceFeed = fi_addFeed('Moving address', $oldUrl);
+    try {
+        $swapUrl();
+        $race = FeedImporter::refresh($mysqli, $raceFeed, 'schedule', null);
+    } finally {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+    }
+    $after = $state($raceFeed);
+    fi_ok('O1 the old address\'s file is not written: no events, no history row, answer "skipped"',
+        $race['outcome'] === 'skipped' && fi_liveCount($raceFeed) === 0 && fi_lastRun($raceFeed) === null && $after['url'] === $newUrl,
+        json_encode([$race, fi_liveCount($raceFeed), $after]));
+    fi_ok('O2 and the calendar is due again at once, unlocked, so the new address is read shortly',
+        (int) $after['due'] === 1 && $after['refreshLeaseUntil'] === null && $after['lastContentHash'] === null, json_encode($after));
+
+    // The same race on the "file has not changed" shortcut.
+    fi_reset();
+    $sameFeed = fi_addFeed('Unchanged, moving', $oldUrl);
+    $first    = FeedImporter::refresh($mysqli, $sameFeed, 'schedule', null);
+    fi_makeDue($sameFeed);
+    try {
+        $swapUrl();
+        $race = FeedImporter::refresh($mysqli, $sameFeed, 'schedule', null);
+    } finally {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+    }
+    $after = $state($sameFeed);
+    fi_ok('O3 an unchanged old file is not recorded as "unchanged" either, and the new address stays due',
+        $first['outcome'] === 'ok' && $race['outcome'] === 'skipped' && (int) $after['due'] === 1 && $after['refreshLeaseUntil'] === null,
+        json_encode([$first, $race, $after]));
+
+    // The same race on the calendar's time zone, on both paths.
+    $swapZone = static function () use ($mysqli): void {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+        $mysqli->query('CREATE TRIGGER trg_p1268_swap BEFORE UPDATE ON tblExternalFeeds FOR EACH ROW '
+            . 'SET NEW.timezone = IF(OLD.refreshLeaseUntil IS NULL AND NEW.refreshLeaseUntil IS NOT NULL, \'Pacific/Auckland\', NEW.timezone)');
+    };
+    fi_reset();
+    $zoneFeed = fi_addFeed('Moving zone', $oldUrl);
+    try {
+        $swapZone();
+        $race = FeedImporter::refresh($mysqli, $zoneFeed, 'schedule', null);
+    } finally {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+    }
+    $after = $state($zoneFeed);
+    fi_ok('O4 a time zone changed during the refresh: nothing is written with the old one, and it is due again',
+        $race['outcome'] === 'skipped' && fi_liveCount($zoneFeed) === 0 && (int) $after['due'] === 1 && $after['refreshLeaseUntil'] === null,
+        json_encode([$race, fi_liveCount($zoneFeed), $after]));
+    fi_reset();
+    $zoneSame = fi_addFeed('Unchanged, moving zone', $oldUrl);
+    $first    = FeedImporter::refresh($mysqli, $zoneSame, 'schedule', null);
+    fi_makeDue($zoneSame);
+    try {
+        $swapZone();
+        $race = FeedImporter::refresh($mysqli, $zoneSame, 'schedule', null);
+    } finally {
+        $mysqli->query('DROP TRIGGER IF EXISTS trg_p1268_swap');
+    }
+    fi_ok('O5 and an unchanged file is not recorded as "unchanged" when the zone has moved',
+        $first['outcome'] === 'ok' && $race['outcome'] === 'skipped' && (int) $state($zoneSame)['due'] === 1, json_encode([$first, $race]));
 
     // -------------------------------------------------------------------------
     fi_heading('M. A real Google or Microsoft 365 export');

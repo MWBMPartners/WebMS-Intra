@@ -28,8 +28,8 @@
 #   alpha               v<number>-alpha.N      pre-release       alpha
 #
 # <number> is the one in web/_core/version.php at the commit. It is raised
-# when a release is prepared and never on alpha or beta (D-024), so the three
-# pre-release branches count N upwards under the same number.
+# when an update is prepared (D-248, D-287), not by a push to alpha or beta.
+# The three pre-release branches count N upwards, and on across numbers (D-300).
 #
 # The zip is called webms-intra-<tag without its v>.zip, with .sha256 beside
 # it. A build that is given no release name is called
@@ -68,7 +68,9 @@
 #       says the version number was not raised.
 #   release-candidate, beta, alpha: v<number>-<rc|beta|alpha>.N, N being one
 #     more than the highest tag of that kind already has for that number
-#     (after .1 and .3 comes .4: a gap is never filled).
+#     (after .1 and .3 comes .4: a gap is never filled). A number with no tag
+#     of that kind yet carries on from the newest earlier one (D-300): after
+#     v1.5.0-alpha.3 comes v1.6.0-alpha.4, never .1 again.
 #     - A tag of that kind and number already on this very commit is this
 #       commit's release, and no new number is taken, so running a run again
 #       never makes a second release out of the same commit.
@@ -339,6 +341,15 @@ jobs:
                     fi
                   fi
                 done <<< "$tags"
+                # The count carries on across version numbers (D-300; build numbers
+                # only go up): a number with no tag of this kind yet follows the
+                # newest earlier release of the kind.
+                if (( highest == 0 )); then
+                  one="$(release_before "$kind" "$NUMBER" 0)"
+                  if [[ -n "$one" ]]; then
+                    highest="${one##*.}"
+                  fi
+                fi
                 if [[ -n "$here" ]]; then
                   count="$here"
                   TAG="v${NUMBER}-${kind}.${count}"
@@ -795,6 +806,15 @@ jobs:
                     fi
                   fi
                 done <<< "$tags"
+                # The count carries on across version numbers (D-300; build numbers
+                # only go up): a number with no tag of this kind yet follows the
+                # newest earlier release of the kind.
+                if (( highest == 0 )); then
+                  one="$(release_before "$kind" "$NUMBER" 0)"
+                  if [[ -n "$one" ]]; then
+                    highest="${one##*.}"
+                  fi
+                fi
                 if [[ -n "$here" ]]; then
                   count="$here"
                   TAG="v${NUMBER}-${kind}.${count}"

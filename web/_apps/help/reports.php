@@ -139,6 +139,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         builder or of the named attendance figures. Those counts appear on an event's attendance page,
         on the attendance reports page, and in a spreadsheet administrators can download from
         <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('attendance'), ENT_QUOTES, 'UTF-8'); ?>">/attendance</a>.
+        The attendance reports page has its own charts and PDF report: see the
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/attendance'), ENT_QUOTES, 'UTF-8'); ?>">Attendance reports guide</a>.
     </p>
     <p class="small text-muted mb-0">
         They are counted by the day the check-in arrived, while attendance figures are counted by the

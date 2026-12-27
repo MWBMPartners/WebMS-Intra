@@ -1,0 +1,13 @@
+{
+ "base_path": "/bank-holidays",
+ "title": null,
+ "document_type": "redirect",
+ "schema_name": "redirect",
+ "redirects": [
+  {
+   "path": "/bank-holidays",
+   "type": "exact",
+   "destination": "/new-place"
+  }
+ ]
+}

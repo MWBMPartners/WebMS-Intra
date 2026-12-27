@@ -38,6 +38,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\OsKey;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -53,6 +54,56 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || Auth::verifyCsrf($_POST['csrf_token
 }
 
 $redirect = Site::url('admin/integrations/geocoding');
+
+// 🗝️ THE ORDNANCE SURVEY KEY (D-290) is handled first and on its own, because its
+//    gate differs from the rest of this page: an organisation's own key is for
+//    that organisation's administrator (already admitted above), the installation's
+//    key is for a global administrator. Nothing here ever prints, logs or
+//    returns the key; the activity record carries words and numbers only.
+if (isset($_POST['osLevel']) === true) {
+    $osLevel  = (string) $_POST['osLevel'];
+    $osAction = (string) ($_POST['osAction'] ?? '');
+    $osTyped  = trim((string) ($_POST['osKey'] ?? ''));
+    $osNote   = static function (string $text, string $type) use ($redirect): never {
+        $_SESSION['flash_msg']  = $text;
+        $_SESSION['flash_type'] = $type;
+        header('Location: ' . $redirect . '#os-key', true, 302);
+        exit();
+    };
+    if ($osLevel !== 'own' && $osLevel !== 'installation') {
+        $osNote('That request was not understood. Nothing was changed.', 'danger');
+    }
+    if ($osAction !== 'save' && $osAction !== 'remove') {
+        $osNote('That request was not understood. Nothing was changed.', 'danger');
+    }
+    if ($osLevel === 'installation' && App::isRootAdmin() === false) {
+        Logger::activity('OsKeyRefused', 'Refused: the installation key may only be changed by a global administrator');
+        $osNote('The installation\'s key applies to every organisation, so only a global administrator can change it.', 'danger');
+    }
+    $osSite  = $osLevel === 'own' ? Site::id() : null;
+    $osWhose = $osLevel === 'own' ? 'organisation ' . Site::id() : 'the installation';
+    $osDb    = App::db();
+    if ($osAction === 'remove') {
+        if (OsKey::remove($osDb, $osSite) === true) {
+            Logger::activity('OsKeyRemoved', 'Ordnance Survey key removed for ' . $osWhose);
+            $osNote('The key was removed.', 'success');
+        }
+        $osNote('The key could not be removed. Please try again.', 'danger');
+    }
+    if ($osTyped === '') {
+        $osNote('Nothing was typed, so the stored key was left as it is.', 'info');
+    }
+    $osRefusal = OsKey::whyRefused($osTyped);
+    if ($osRefusal !== null) {
+        $osNote($osRefusal, 'danger');
+    }
+    $osResult = OsKey::store($osDb, $osSite, $osTyped);
+    if ($osResult !== 'saved') {
+        $osNote('The key could not be stored safely, so nothing was saved. Please check that the portal\'s secret-key file is in place.', 'danger');
+    }
+    Logger::activity('OsKeySaved', 'Ordnance Survey key stored for ' . $osWhose);
+    $osNote('The key was saved. It is never shown again.', 'success');
+}
 
 // 🚧 Portal-wide settings are for a global administrator only — see "WHO MAY
 //    SAVE HERE" in the file header. The refusal gives the reason rather than a

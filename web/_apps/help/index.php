@@ -111,6 +111,7 @@ $helpGroups = [
         ['approvals', 'Approvals', 'fa-check-double', 'warning', 'For approvers: reviewing claims, making decisions, and leaving comments.', ['approvals', 'expenses']],
         ['treasury', 'Treasury', 'fa-money-bill-wave', 'info', 'For treasury staff: recording reimbursements, payment references, and generating PDFs.', ['expenses']],
         ['reports', 'Reports', 'fa-chart-bar', 'info', 'The ready-made dashboards, and building your own report.', ['reports']],
+        ['attendance', 'Attendance', 'fa-chart-column', 'info', 'Types and classes, recording, finding records, charts and comparisons, the spreadsheet of totals and the PDF report.', ['attendance']],
     ],
     'Answers and support' => [
         ['faq', 'FAQ', 'fa-comments', 'secondary', 'Frequently asked questions covering login issues, expenses, permissions, and more.', []],
@@ -119,11 +120,14 @@ $helpGroups = [
     'For administrators' => [
         ['admin-first-steps', 'Admin First Steps', 'fa-screwdriver-wrench', 'danger', 'For a brand-new portal: the order to set things up in.', []],
         ['admin-people-and-roles', 'People, Roles and Access', 'fa-users-gear', 'danger', 'Adding people, inviting them, choosing roles and who can open what, merging duplicates, and leavers.', []],
+        ['denomination', 'Choosing Your Denomination', 'fa-church', 'danger', 'Telling the portal what kind of church you are, what it can then offer to set up, and where the choice is used.', []],
         ['admin-settings', 'How Settings Works', 'fa-sliders', 'danger', 'Finding and changing settings, locked items, handing a page to somebody else, and Advanced.', []],
         ['admin-apps', 'Apps and Organisations', 'fa-cubes', 'danger', 'Switching parts of the portal on and off, and running more than one organisation.', []],
         ['admin-branding', 'Branding and Logos', 'fa-palette', 'danger', 'Your name, colour and logos, including dark-mode and moving logos.', []],
         ['admin-sign-in', 'Sign-in and Who Gets In', 'fa-right-to-bracket', 'danger', 'Password rules, two-step sign-in, Microsoft 365 and Google, roles from groups, directory sync.', []],
         ['admin-integrations', 'Connecting Other Services', 'fa-plug', 'danger', 'E-mail, Microsoft Teams, Zoom, chat alerts and links to SharePoint and Google Drive files.', []],
+        ['church-list', 'Adventist Church List', 'fa-sitemap', 'danger', 'Showing where your church sits in the Adventist organisation: setting it up, what is sent and withholding it.', []],
+        ['uk-services', 'UK Government Services', 'fa-landmark', 'danger', 'Bank holidays, GOV.UK pages and Ordnance Survey postcode look-ups: what each does, what it costs and what it sends.', []],
         ['admin-api-and-alerts', 'API, Webhooks and Notifications', 'fa-code', 'danger', 'API keys and documentation, webhooks, phone notifications and text messages.', []],
         ['admin-safety', 'Keeping the Portal Safe', 'fa-life-ring', 'danger', 'Backups, upgrades, scheduled jobs, health pages and the emergency shutdown button.', []],
         ['admin-privacy', 'Privacy, Keeping Data and Erasure', 'fa-user-shield', 'danger', 'How long things are kept, erasure requests, outside companies and your Privacy page.', []],

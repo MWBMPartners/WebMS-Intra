@@ -26021,3 +26021,134 @@ Commits `b79ebd3`, `4d9fd3d`, `75f7cdc`, and the test fix after them (`fb13006`)
 - **The lesson from the red test:** check E23 of `tools/noticeboard-media-access-selftest.php` expected a switch count that was right on the builder's leftover database and wrong (6, not 5) on a freshly loaded one. **Always run a new test on a freshly loaded database**, never on the one that built it. Fixed in `fb13006`.
 - **Tests:** `tools/noticeboard-media-access-selftest.php` (matrix of people against files, headers on every answer, the share link driven through the real manage form, the foyer link, planted faults); two older tests were flipped (the signed-out fetch is now 404). Wired into `tools/run-all-selftests.sh` and `portal-selftests.yml`.
 - **Not run:** MySQL (only MariaDB 10.11 here), PHP 8.5 (8.3 here), two simultaneous presses of the share switch, a real browser, a database from before migration 505, the migration harness. Codex has not reviewed this.
+
+
+## Stay signed in: tests, the guard and what was not run (D-286, D-289; package P4, 22 December 2026)
+
+- **One place:** `Portal\Core\RememberedSignIn` owns the table, the cookie (`portal_ss`, plus the 30-second loop guard `portal_sr`), the restore and the alarm. `tools/audit-checks/check_remembered_sign_in_one_place.py` (hard gate, with a self-test) stops a second writer; it reads PHP with comments and inline HTML removed because every file quotes the rules, and the privacy page names the cookies in HTML, which is why its exemption list is empty.
+- **The test is `tools/stay-signed-in-selftest.php`** (real HTTP, real MariaDB, one headless Chrome run). Count its checks from its pinned `EXPECTED`, not from here.
+- **What it found:** the replay alarm's message went to `flash_msg`, which the sign-in page never prints (#900's concern: a message left for somebody else). Fixed with the page's own once-only notice. Also found and corrected in the TEST, worth knowing: a signed-in `/logout` needs a POST with the form token (a GET only draws the button), so a test that GETs it proves nothing; the account page draws the "sign in again" notice as a standing banner, so searching a page for the sentence alone passes on a page that refused nothing (the sentence must be followed by the page's own ending, e.g. "Nothing was sent."); a plant's expected check names must be compared whole (`F11b` is not `F11`); and the sensitive pages redirect with `error=needs_sign_in` or flash, and the two-factor set-up page simply draws no key when the proof is missing, so there is no right code to post.
+- **Traps in driving it:** a browser is a list of cookies built from `Set-Cookie`, and a header block ends in `\r\n` so a pattern for the cookie's tail must allow the `\r`; sign-in must read the browser AFTER the post (copying it into the result first lost the new session id); signing in on a browser holding another member's remembered cookie must send `Sec-Fetch-Dest: iframe` for the first page load, or that load restores the first member instead of leaving the question to the sign-in.
+- **Not run and stated:** a real Microsoft, Google or passkey sign-in; 30 real days (rows are aged by editing their moments); two organisations over HTTP; offboarding, merge, directory sync, the emergency button and a whole restore (they all move the account's sign-in number, driven here by a database edit and by the three pages that move it; a whole restore is proved in proof 32 of `backup-restore-selftest.php`); the row lock under two real processes; a public-door request; PHP 8.5 and MySQL.
+
+
+### Chart.js is the portal's own copy now (package R-2)
+
+`web/public_html/assets/vendor/chartjs/chart-4.6.3.umd.min.js` is committed unchanged from the npm package `chart.js` 4.6.3 (MIT), with its licence and a read-me recording the source and the npm integrity value. `Asset::chartJs()` writes a local tag with the copy's SHA-384 (`CHARTJS_LOCAL_SHA384`, stored without the `sha384-` prefix so `tools/cdn-sri-selftest.php` check 4 does not look for a download; its check 1b compares it with the committed file). The report builder's run page uses it; jsdelivr is still named for Bootstrap, Leaflet and others. To update: fetch the new tarball, check npm's integrity value, copy `dist/chart.umd.min.js` in under the new version, then change `CHARTJS_VERSION`, `CHARTJS_LOCAL_SHA384`, the SHA-256 in the self-test, and the `WHOLE_FILES` file name in `check_outside_hosts_named.py`. `tools/package/check-package.py` allows `.txt` at the two exact Chart.js files only.
+
+
+## Attendance reports: charts, PDF and report formats (D-296, D-297; packages R-1 to R-6, 22 December 2026)
+
+**The one places.** `Portal\Core\AttendanceReport` works out every figure (`choices()` reads and bounds what was asked, `figures()` returns the tree and the buckets); `AttendanceReportFormats` keeps the ready-made and own formats and is the only writer of `tblAttendanceReportFormat*` (row lock and version check on save); `AttendanceReportPdf` builds the document HTML and `makeBytes()` asks the PDF tool; `AttendanceCharts` draws the PDF's charts; `AttendanceRules` holds the short-code rules (`cleanEnteredCode()`, `workedOutCode()`, `shortCodeFor()`). The page is `attendance/report.php`, its script `assets/js/attendance-report.js`, the other addresses `attendance/report/{csv,pdf,formats,formats-save}`. Access is `AttendanceAccess::mayViewTotals()` for the page, spreadsheet and PDF; formats are `App::isAdmin()` only; a refusal is the plain 404.
+
+**Traps, each measured while building it:**
+- **A session is counted once.** One record can sit under several classes and several types; a parent's row adds what is below it, so the "records" and "dates" columns of a parent are counts of distinct sessions, never a sum of the children. The spreadsheet's "kind of row" column exists so nobody adds both kinds.
+- **The Notes trap.** Notes are free text that can name anybody. The figures' SQL, the spreadsheet and the PDF never read a notes column, and the PDF never calls `AttendanceRules::listingEvent()` (the one place that turns "Other" Notes into an event name); a self-test checks the PDF text for a planted note.
+- **Arcs, polygons and HTML words in PDFs.** dompdf 3.1.5 drew a filled wedge arc here but only a faint line for an outline-only arc, so pie and doughnut slices are polygons. Words inside an SVG came out garbled in one chart context, so charts carry no `<text>`: the words are HTML over the shape, and the guard is structural.
+- **`counter(pages)` is not supported** by the PDF tool, so the footer says "Page N" only.
+- **Chart.js is local** (see the section above); the page's chart types are offered by rule and the greyed-out ones print the reason. **Stacked is not offered when grouping by service type**: the figures hold no per-type-by-part numbers.
+- **The PDF button is not a format picker.** The page's button links to `report/pdf` with no `format`, which means `monthly-summary`, and that format's own dates (`last-month`) win over the page's. Other formats are reachable only by a `?format=` address; the formats page has no "Try it". Raised in the handoff as a follow-up, not changed in R-6.
+- **`as-screen`** (chart type and hidden series from the page) is a ready-made format that ships switched off.
+- A PDF that cannot be made falls back to the same report as a page to print; if only charts fail, the report is made without them.
+
+**Tests** (count their checks from the files): `attendance-report-figures-selftest.php`, `attendance-report-selftest.php`, `attendance-report-pdf-selftest.php`, `attendance-report-formats-selftest.php`, `attendance-short-codes-selftest.php`, `attendance-classes-selftest.php`, `chartjs-browser-selftest.mjs`, `attendance-report-browser-selftest.mjs`; all wired in `tools/run-all-selftests.sh` and a workflow.
+
+**What was not run.** The five-engine migration harness (migration 510 was replayed on MariaDB 10.11 only); the report page together with a real database in a real browser (the browser test drives a fixture built from the real script); PHP 8.5; the PDF by eye on paper or in greyscale; the GitHub steps for the new tests. Codex has not reviewed any of R-1 to R-6.
+
+## Attendance classes: one session or a session per class (D-295, D-296; packages B-1 to B-6, 22 December 2026)
+
+`Portal\Core\AttendanceClasses` is the ONE place that judges a type (`judgeType()`), a class line (`judgeLines()`),
+a type change (`whyTypeChangeRefused()`) and turns posted lines into rows (`resolveLines()`, used by the page AND the API).
+Never write a second rule in a page.
+
+**Traps worth keeping**
+- **One session versus a session per class.** `recordingMode` on the parent says which. In `one-session` a class is NOT offered as a
+  service for a NEW record (its count is a line of the parent's session); old records of it still open and edit. In `per-class` the class
+  is the session's own service type and only `who` (no `classTypeID`) may be sent.
+- **A class line belongs to the session.** Lines carry `classTypeID` and/or `who`; the text look-ups in `SmallGroups` and
+  `AnonymousCheckins` ignore them (B-1). A line keeps the words it was saved with: renaming a class later does not rewrite history.
+- **Edit keeps class and who.** The first build of edit deleted and rewrote lines and forgot both columns; the independent check
+  found it. The recording self-test pins it on the page and on the API.
+- **Empty box versus 0.** An empty box stores nothing; a typed 0 is stored. Another type's boxes are `disabled`, because a browser
+  does not send a disabled box. A test that posts them proves nothing about that: the browser test does.
+- **Counted twice.** A session for a class (or its ancestor) on a date where a related session exists asks first (`duplicateOf` =
+  `both`, `type` or `date`) and only warns; "Record anyway" goes through.
+- **The 409 rule.** An API update whose `counts` name no class while the session holds class lines is refused 409 unless
+  `replaceClassLines` is true; a class or who that is not allowed is 422. A page and the API give the same sentence.
+- **Sorting a tree.** PHP `<=>` on arrays puts shorter first, so classes landed after every top-level type; compare element by element (B-4).
+- **A parent's list headcount** shows the whole record's figure when one class is chosen in the filter.
+
+**The browser test.** `tools/attendance-record-browser-selftest.php` builds the world and saves the REAL page; the `.mjs` drives it.
+It does not copy the script into a fixture (the older label test does): a copy cannot notice that the real markup changed.
+
+**What was not run:** the five-engine migration harness (MariaDB 10.11 only); B-1..B-5 notes are in `.claude-work/notes-den-b*.md`.
+
+
+## Denominations and the places that listen (D-294, D-295; packages A-1 to A-3)
+
+`Denominations` is the ONE place the choice (`org.denomination`, the organisation's own row, never installation-wide), the day of worship (`org.worshipDay`) and every offer are read and applied. Pages never read the settings themselves: they ask `chosen()`, `worshipDay()`, `offersAttendanceClasses()`, `groupTemplate()` or `preview()`/`applyOffer()`.
+
+- **Nothing changes for an organisation that chose nothing.** `service-plans/new.php` falls back to "next Saturday" and "Standard Sabbath service" when `worshipDay()` is null. That is the old page, kept on purpose; the neutral wording appears only once a day is set. Do not turn a missing choice into Sunday (planted in the test).
+- **A day outside 1 to 7 reads as none.** The template's stored value (`sabbath-service`) never changes with its label.
+- **The attendance offer is a preview drawn from the same rule as the save** (`preview()` → `AttendanceClasses::compareDefaults()`); the save asks `offersAttendanceClasses()` again and then `applyOffer()`. Two layers refuse a non-Adventist: the page-and-save test, and `offersFor()` returning no `attendanceClasses` offer. Removing only the first is invisible, because the second still refuses; the test plants the page's use of the wrong choice instead.
+- **A template is a link, not a default.** `?template=1` fills two boxes of the NEW group form and is ignored when editing, for a non-church and for a denomination with no template. A visible default would change what an Adventist church's form says without being asked.
+- **Test traps:** the small-group type box's `datalist` already contains `<option value="sabbath-school">`, so match `list="groupTypeOptions" value="..."`, not a bare value. Service plans and small groups ship switched OFF (`service_plans.enabled`, `small-groups.enabled`): a test must switch them on or every check measures the refusal page. `tblSmallGroups.groupSlug` has no default.
+- Tests: `tools/denominations-selftest.php` (the page and its offers) and `tools/denominations-offers-selftest.php` (the places that listen). Not built: the planner's "connection" offers and A-4, the Catholic calendar.
+
+
+## Public holidays (D-288, D-290; packages P1 to P5)
+
+A holiday source is one more row in `tblExternalFeeds` (`holidaySource`, `holidayCountry`, `holidayRegion`, `holidayMapping`, `holidayImportedFor`, and the worked-out `holidaySlot`, whose unique key `(siteID, holidaySlot)` allows one source per organisation and lets any number of ordinary calendars through, because an empty part never clashes, #487). So `FeedImporter` stays the ONE writer of imported events, with its own locking, visibility and history; `HolidayCalendar::switchOn()` and `change()` are the ONE writers of the choice; `HolidaySources` reads and fetches; `HolidayPlace` suggests the place from the organisation's OWN address rows (never the merged settings).
+
+**Traps, each measured or read from the code, not assumed:**
+- **The UK list has no `divisions` wrapper** in the saved shape the reader was written from (three lists at the top level). A wrapped copy is also read, because one search result suggested it; neither was seen from the real service.
+- **The UK list reaches only about 2021 to 2029** (published a year or two ahead). The page prints how far it reaches; "top-up" means the daily check picks up a year when the publisher adds it.
+- **An official source wins over the general list**, and the refusal is in the handler (`generalListAllowedFor()`), not only in the form: posted for a country with a built-in source it is refused, whatever else is ticked. If a later release adds an official source for a country using the general list, the next check stops asking the general list and says so; it never switches silently.
+- **The uid is `public-holiday:<date>:<n>` with no source in it**, so a renamed holiday keeps its event number and changing the nation keeps the shared days.
+- **Removal is only for years the source really published** (#645): an empty, broken, cut or one-year answer removes nothing outside the years it held; a change of place also drops the old place's days from 1 January of this year on.
+- **A manual check is refused within a minute of the last** (`FeedImporter::MANUAL_MIN_SECONDS`); a test that presses several buttons ages the run rows first, and the page's message after a quick change says the check was skipped. A run's "last seen" moments have ONE-SECOND resolution, so a test must wait a second between two checks that should remove something.
+- **A removed date needs an EARLIER second** (same reason): the self-test sleeps.
+- **Most fixtures in `tools/fixtures/holidays/` are hand-made**, not saved answers. Gate 0 of the plan (#1272) was part done on 25 December 2026: real UK and OpenHolidays answers are saved as `REAL-*.json` and the readers accepted them once; no installation has made a live call.
+- **The 20-second slow-answer path is not exercised**; a delay that long is not waited for in a test.
+- **A test server started with a router script does NOT run PHP's `auto_prepend_file`** (measured, PHP 8.3). `tools/holiday-harness.php` therefore includes a `prepend.php` itself from its router.
+- **`SafeFetch` ignores a proxy on purpose**, so `tools/https-standin.php` cannot stand in for these lists. The self-test uses a plain-http stub (`tools/holiday-source-stub.php`) and the two test-only hooks, so the certificate check and the https-only rule are NOT driven by it.
+- **Ordnance Survey:** the key is stored (`OsKey`, setting `ukgov.os.apiKey`, own row or the installation's) and read by nothing; the "check with Ordnance Survey" aid in the plan was not built, so no host `api.os.uk` is named anywhere and the privacy page does not list it.
+- **Found, not changed:** the ordinary calendar's address can be changed while its refresh is downloading (the holiday path re-reads its choice under the lock; ordinary calendars do not).
+- Tests: `tools/holiday-sources-selftest.php` (readers, postcode rules, importer path, race), `tools/holiday-display-selftest.php` (event page, RSVP), `tools/integrations-os-key-selftest.php` (the key box), `tools/public-holidays-selftest.php` (the pages, the job and the isolation, over HTTP). Count the checks from the files.
+
+
+### Public holidays: the checker's fixes, and one release-blocking to-do (22 December 2026)
+
+- **Closed on 25 December 2026 (Gate 0, #1272): the OpenHolidays terms were read.** The data is under the ODC Open Database License (their FAQ; 36 countries; a three-year request worked; no rate limit or terms page was found). The credit line section 4.3 requires is in `HolidaySources` (`UK_CREDIT`, `GENERAL_CREDIT` and their short print forms), the ONE copy of the words; `HolidayEventFacts::creditForFeeds()` / `creditHtml()` put it on pages that list holidays by name. Share-alike (4.4) was judged met by saying in the notice what we change, with no download of our copy; that judgement is recorded on #1272, awaiting the owner. The places that may show a holiday by title and date only also carry it: the public door's events feed (`credits`, and `credit` per event for the countdown), its framed page and script, the public event page (`/e/{slug}`), the downloaded and personal calendar files (in place of the withheld description) and the single-event API answer (`credits`). The calendar number is never sent out.
+- Timed entries in an official calendar file are read on the organisation's clock (`HolidayCalendar::read()` takes the zone from the importer and the preview); whole-day entries stay dates. A described data service giving a moment (`2026-12-24T23:00:00Z`) is turned into the organisation's calendar day.
+- The per-calendar limit (`feeds.maxEventsPerFeed`) applies to holidays; a list over it is refused whole.
+- After a restore that lost the holiday columns, switching on again takes the old calendar back (found by the `public-holiday:` events it holds, or its built-in address) instead of making a second one.
+- The Ordnance Survey key is stored and used by nothing; the pages say so, and `integrations-os-key-selftest.php` A08 goes red the day something calls `OsKey::keyFor()`, so the sentences are changed with it. **Superseded by U2 (22 December 2026): the key is now read by the two Ordnance Survey look-ups through `UkGovServices` and `OsKey`; the sentence above was true only until then, and check A08 was changed with it.**
+
+## UK government services (D-291, D-292; packages U1 to U4)
+
+Technical record. Plan: `.claude-work/plan-uk-gov-services.md`; package notes `.claude-work/notes-ukgov-u1.md` to `u4.md`.
+
+- **One place each.** `web/_core/connections/` (`MWBM\Connections`: `Fetcher`, `Answer`, `Outcome`, `Reading`) is the generic fetching; `web/_core/ukgov/` (`MWBM\UkServices`) is the library (`Catalogue`, `BankHolidays`, `GovUkSearch`, `GovUkContent`, `OsNames`, `OsPlaces`, `Postcode`, `Nation`, `GovUkPath`, `OsKeyText`). Neither holds a setting, key, database, session, log, clock or portal class. `Portal\Core\UkGovServices` is the ONE place that decides whether an organisation may ask a service and with whose key; `ConnectionSwitch` is the generic on/off rule (`withheld` is the installation's and beats `enabled`, which is the organisation's own row alone); `UkGovFetcher` wraps `SafeFetch::get()`; `OsKey` is the ONE place the Ordnance Survey key is judged, sealed and opened, called only from `UkGovServices`; `GovUkDocuments` is the ONE place a GOV.UK page is added or rechecked and asks only `UkGovServices::govUkContent()`.
+- **An Outcome never holds the address**, because Ordnance Survey's key travels in it (`SafeFetch::get()` cannot send a header). Ordnance Survey requests follow no redirects.
+- **Guards.** `check_ukgov_stands_alone.py` (library reaches for nothing of the portal; reader shared with the mail library in `tools/stands-alone-reader.php`, proved no weaker by diffing both over every planted file), `check_outside_hosts_named.py` (www.gov.uk and api.os.uk counted per file), and the Ordnance Survey key test A08 in `tools/integrations-os-key-selftest.php`, which allows exactly `UkGovServices.php` to call `OsKey::keyFor()`.
+- **Tests.** `tools/ukgov/tests/run.php` (library, no server), `tools/ukgov-services-selftest.php` (real pages against `tools/https-source-stub.php`), `tools/govuk-documents-selftest.php`, `tools/help-pages-selftest.php` (covers the new guide). Read the counts from the files.
+- **Limits, plainly.** No installation has made a live call. Gate 0 (#1272), 25 December 2026: real GOV.UK answers were saved (`tools/fixtures/ukgov/REAL-*.json`) and showed two faults, fixed (a content answer nests 15 deep; a moved page has `"title": null`), and Ordnance Survey's letter `J` means "no country", not Jersey. Only the content answers are in the committed tests; no Ordnance Survey success answer and no GOV.UK "gone" page has been seen. The stand-in speaks plain http, so the certificate check and the https-only rule are not driven. The daily limit on the paid look-up uses `RateLimiter`, which fails open on a database error and is not exact under two simultaneous presses. The Ordnance Survey prices, limits and field names come from its published pages and a web search, not from live answers.
+- **Words.** `help/uk-services` (migration 516, protected route, also in `full_schema.sql`) is the administrators' guide; `help/admin-integrations` links to it and the Help index and the longer admin guide list it. Two sentences that said the Ordnance Survey key is read by nothing (RELEASE-NOTES, FEATURES, `docs/INSTALL.md`, the Settings help) were true when written for public holidays and are corrected; the older 22 December entries above that say the same stay as the history they are.
+
+### UK services and Public holidays: the checker's round 1 and the Suggest my nation button (22 December 2026)
+
+- **One rule for who may ask, in one place.** The UK bank-holiday list IS the Bank Holidays service, so `HolidaySources` asks `UkGovServices::bankHolidaysRefusal()` before every fetch (preview, check by hand, job). The importer treats "off or withheld" as a pause: nothing asked, nothing removed, no failure counted. Choosing the UK list switches the service on for the organisation in the same press and says so. "Try it" is refused while a service is off, withheld or unreadable.
+- **Daily limits are counted under a lock before the outside company is asked.** The paid Ordnance Survey Places look-up (20 a day for each organisation) and, since the check of 22 December, "Check for changes" on a GOV.UK page (`UkGovServices::GOVUK_RECHECKS_PER_DAY`, 200, through `takeGovUkRecheck()`) share one private counting step. Two simultaneous presses were not driven (one worker).
+- **A failed read of an organisation's own key is "problem", never the installation's key** (`OsKey::row()` answers false); `OsKey` refuses what the library would refuse (a full stop, under 8 characters).
+- **Suggest my nation** (`UkGovServices::nationForPostcode()`): the postcode is read by the free service first; the paid one only if the free one found nothing; a BT postcode is Northern Ireland from its letters and nobody is asked (the page says so). It suggests only; nothing is chosen or saved, the postcode is never kept, logged or echoed. Round 2 fixed: BT answered from letters, the paid service no longer asked when the free one merely fails, the untrue "few more than 20" sentence, the Enter key (hidden default "Show me the dates" button first), and the holidays form showing the saved choice.
+- **Tests:** `tools/nation-button-selftest.php`, plus new checks in `public-holidays`, `holiday-sources`, `holiday-display`, `govuk-documents` and `integrations-os-key`. Hand-made stand-ins only at the time. Since then (Gate 0, 25 December 2026) real GOV.UK and OpenHolidays answers were saved and read, and the OpenHolidays terms were read; no installation has made a live call and no Ordnance Survey success answer has been seen.
+- **A regression run of 22-23 December 2026 on MariaDB 10.11 / PHP 8.3** is in `.claude-work/regression-run-2026-12-22.md`, with which reds are this machine and which would need MySQL, PHP 8.4 or Docker to judge.
+
+## Church list and Catholic calendar (D-298, D-299)
+
+- One place each: `Portal\Core\ChurchList` (rules, storage, chain) over `MWBM\ChurchList` in `web/_core/churchlist/` (stands alone); `LiturgicalSource` (the one address, `parse()`, stored answers, limits) and `LiturgicalCalendar` (the pages' rules). Both ask only through `UkGovFetcher`.
+- Plans: `.claude-work/plan-orgmast-v2.md`, `.claude-work/plan-litcal-v2.md`. Our place uses the settings key `our-place.enabled`: the Apps menu maps a setting's first part to the app's registry name, so a camelCase key never showed.
+- A liturgical day is removed only by a whole stored answer for its year, and (like every importer removal) not by a run in the same second as the one that last saw it. A test that runs the job twice must pause between them.
+- A change made within a minute of the last check is saved and applied by the scheduled job.
+- Tests: `tools/churchlist/tests/run.php`, `tools/church-list-selftest.php`, `tools/liturgical-source-selftest.php`, `tools/liturgical-calendar-selftest.php`. Not proven: the live services, the certificate check, two runs at once, a 320px browser view, invitation links; the Welsh words need a speaker.

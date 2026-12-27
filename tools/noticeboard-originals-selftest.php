@@ -128,7 +128,8 @@ NoticeboardMedia::cleanupOrphans($siteId);
 nbo_check('C1 an original that cannot be deleted keeps its upload row for the next pass', (int) $mysqli->query("SELECT COUNT(*) FROM tblNoticeboardUploads WHERE storedName = '{$B1}'")->fetch_row()[0], 1);
 nbo_check('C2 and the file is still there', is_file($orig . DIRECTORY_SEPARATOR . $B1), true);
 nbo_check('C3 an upload whose original deletes cleanly loses its row', (int) $mysqli->query("SELECT COUNT(*) FROM tblNoticeboardUploads WHERE storedName = '{$A1}'")->fetch_row()[0], 0);
-$logged = (string) ($mysqli->query("SELECT GROUP_CONCAT(CONCAT(IFNULL(errorCode,''), ' ', IFNULL(errorTitle,''), ' ', IFNULL(errorDetail,''))) FROM tblErrors WHERE errorCode = 'CLEANUP_ORIGINAL_UNLINK_FAIL'")->fetch_row()[0] ?? '');
+// Row by row: MySQL cuts GROUP_CONCAT at 1,024 bytes, which could hide what is looked for.
+$logged = implode("\n", array_column($mysqli->query("SELECT CONCAT(IFNULL(errorCode,''), ' ', IFNULL(errorTitle,''), ' ', IFNULL(errorDetail,'')) AS line FROM tblErrors WHERE errorCode = 'CLEANUP_ORIGINAL_UNLINK_FAIL'")->fetch_all(MYSQLI_ASSOC), 'line'));
 nbo_check('C4 a log line was written for it, naming no file', [str_contains($logged, 'CLEANUP_ORIGINAL_UNLINK_FAIL'), str_contains($logged, 'cccc')], [true, false]);
 @exec('chattr -i ' . escapeshellarg($orig . DIRECTORY_SEPARATOR . $B1));
 NoticeboardMedia::cleanupOrphans($siteId);

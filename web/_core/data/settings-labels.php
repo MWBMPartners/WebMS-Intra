@@ -105,12 +105,16 @@ $groups = [
     'safeguarding'    => ['Safeguarding', 'DBS (criminal record check) reminders and rules.'],
     'salvation'       => ['Decision cards', 'The app for recording decisions for Christ.'],
     'service_plans'   => ['Service plans', 'Orders of service.'],
+    'churchlist'      => ['Church organisation list', 'The Adventist church\'s published list of its organisations; set at Admin, Integrations, Adventist church organisation list.'],
+    'our-place'        => ['Our place in the church', 'The members\' page showing where this organisation belongs.'],
+    'litcal'          => ['Catholic liturgical calendar', 'The days of the Catholic year, from the Liturgical Calendar API; set at Admin, Calendar, Catholic liturgical calendar.'],
     'site'            => ['Website identity', 'The portal\'s name, logo, footer and whether search engines may list it.'],
     'small-groups'    => ['Small groups', 'The small groups app.'],
     'sms'             => ['Text messages', 'Sending SMS text messages.'],
     'tasks'           => ['Tasks', 'The tasks app and its reminders.'],
     'transcription'   => ['Transcription', 'Turning recordings into written text.'],
     'translation'     => ['Translation', 'Translating the organisation\'s own published words for members.'],
+    'ukgov'           => ['UK government services', 'Asking UK government services (bank holidays, GOV.UK, Ordnance Survey); set at Admin, Integrations, UK government services.'],
     'user_reminders'  => ['Member reminders', 'The daily job that reminds members about tasks, rotas and similar things.'],
     'venues'          => ['Venues', 'Buildings you hire or use, their agreements, invoices and reminders.'],
     'visitors'        => ['Visitors', 'Recording and following up first-time visitors.'],
@@ -145,10 +149,15 @@ $appNames = [
     'resources' => 'Room and resource booking', 'rota' => 'Duty rota', 'salvation' => 'Decision cards',
     'service_plans' => 'Service plans', 'small-groups' => 'Small groups', 'sms' => 'Text messages',
     'tasks' => 'Tasks', 'transcription' => 'Transcription', 'translation' => 'Translation',
-    'user_reminders' => 'Member reminders', 'venues' => 'Venues', 'visitors' => 'Visitors',
+    'ukgov' => 'UK government services', 'user_reminders' => 'Member reminders', 'venues' => 'Venues', 'visitors' => 'Visitors',
     'w3w' => 'what3words', 'webhooks' => 'Webhooks', 'workflows' => 'Approval workflows',
     'worship' => 'Worship presentation', 'zoom' => 'Zoom', 'teams' => 'Microsoft Teams', 'chatAlerts' => 'Chat alerts',
 ];
+
+$s['churchlist.adventist.enabled'] = ['Church list: on for this organisation', 'Whether this organisation has switched the Adventist church organisation list on (1 is on, 0 is off); changed at Admin, Integrations.'];
+$s['churchlist.adventist.withheld'] = ['Church list: withheld', 'Whether whoever runs this installation has withheld the list from every organisation (1 is withheld, 0 is not); changed at Admin, Integrations.'];
+$s['litcal.catholic.withheld'] = ['Catholic calendar: withheld', 'Whether whoever runs this installation has withheld it from every organisation (1 is withheld, 0 is not); changed at Admin, Calendar.'];
+$s['our-place.enabled'] = ['Our place in the church: switched on', 'Whether the members\' page is available at all. It still shows nothing until an administrator has chosen and agreed to show it.'];
 
 $switchable = 'ai_assist api-docs announcements approvals assets attendance calendar care cfstream chat directory discipleship'
     . ' documents expenses forms giving invites kids leadership livestream milestones monitoring newsletter'
@@ -320,6 +329,7 @@ $s += [
     'auth.totpIssuer'             => ['Name shown in authenticator apps', 'The name people see beside their code in an app such as Google Authenticator.'],
     'auth.turnstile.secretKey'    => ['Turnstile secret key', 'The secret key for Cloudflare\'s Turnstile robot check.'],
     'auth.turnstile.siteKey'      => ['Turnstile site key', 'The public key for Cloudflare\'s Turnstile robot check.'],
+    'auth.staySignedIn.days' => ['Stay signed in for', 'How many days a member who ticks "stay signed in" is remembered on that browser (0 to 30; 0 is off). Set on Admin, Settings, Member limits.'],
     'auth.twoFactor.trustedDeviceDays' => ['Remember a trusted device for', 'How many days a device a person has chosen to trust can skip the sign-in code.'],
     'auth.twoStep.requireAdmins'  => ['Administrators must use two-step sign-in', 'Whether administrators are required to set up a second step, such as a code from their phone.'],
     'auth.webauthn.rpID'          => ['Passkeys: website domain', 'The domain name passkeys are tied to.'],
@@ -702,6 +712,17 @@ $s += [
     'translation.openai.model'     => ['OpenAI model', 'Which OpenAI model is used for translating.'],
     'translation.provider'         => ['Translation service', 'Which company or server does the translating.'],
 
+    'ukgov.bankHolidays.enabled' => ['Bank holidays: on for this organisation', 'Whether this organisation has switched Bank holidays on (1 is on, 0 is off); changed at Admin, Integrations, UK government services.'],
+    'ukgov.bankHolidays.withheld' => ['Bank holidays: withheld', 'Whether whoever runs this installation has withheld Bank holidays from every organisation (1 is withheld, 0 is not); changed at Admin, Integrations, UK government services.'],
+    'ukgov.govUkSearch.enabled' => ['GOV.UK search: on for this organisation', 'Whether this organisation has switched GOV.UK search on (1 is on, 0 is off); changed at Admin, Integrations, UK government services.'],
+    'ukgov.govUkSearch.withheld' => ['GOV.UK search: withheld', 'Whether whoever runs this installation has withheld GOV.UK search from every organisation (1 is withheld, 0 is not); changed at Admin, Integrations, UK government services.'],
+    'ukgov.govUkContent.enabled' => ['GOV.UK pages: on for this organisation', 'Whether this organisation has switched GOV.UK pages on (1 is on, 0 is off); changed at Admin, Integrations, UK government services.'],
+    'ukgov.govUkContent.withheld' => ['GOV.UK pages: withheld', 'Whether whoever runs this installation has withheld GOV.UK pages from every organisation (1 is withheld, 0 is not); changed at Admin, Integrations, UK government services.'],
+    'ukgov.osNames.enabled' => ['Ordnance Survey Names: on for this organisation', 'Whether this organisation has switched Ordnance Survey Names on (1 is on, 0 is off); changed at Admin, Integrations, UK government services.'],
+    'ukgov.osNames.withheld' => ['Ordnance Survey Names: withheld', 'Whether whoever runs this installation has withheld Ordnance Survey Names from every organisation (1 is withheld, 0 is not); changed at Admin, Integrations, UK government services.'],
+    'ukgov.osPlaces.enabled' => ['Ordnance Survey Places: on for this organisation', 'Whether this organisation has switched Ordnance Survey Places on (1 is on, 0 is off); changed at Admin, Integrations, UK government services.'],
+    'ukgov.osPlaces.withheld' => ['Ordnance Survey Places: withheld', 'Whether whoever runs this installation has withheld Ordnance Survey Places from every organisation (1 is withheld, 0 is not); changed at Admin, Integrations, UK government services.'],
+    'ukgov.osPlaces.shareWithOrganisations' => ['Ordnance Survey Places: share the installation\'s key', 'Whether organisations without their own key may use the installation\'s key for the paid Ordnance Survey Places service (1 is yes, 0 is no).'],
     'user_reminders.enabled' => ['Member reminders: switched on', 'Whether the daily job that sends members their reminders does anything (1 is on, 0 is off).'],
 
     'venues.calendar_default_venue' => ['Usual venue for new events', 'The number of the venue filled in for you when you create an event; 0 means none.'],

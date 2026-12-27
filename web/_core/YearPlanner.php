@@ -191,7 +191,7 @@ final class YearPlanner
      *
      * @return array{widthMm: int, heightMm: int, rowMm: float, fontPt: float, lines: int, chars: int, numMm: float, textMm: float, headMm: float, tightLines: int, tightFontPt: float, tightLinePt: float, tightChars: int}
      */
-    public static function layout(string $paper, string $orientation, int $monthsPerSheet): array
+    public static function layout(string $paper, string $orientation, int $monthsPerSheet, float $extraFootMm = 0.0): array
     {
         [$short, $long] = self::PAPERS[$paper];
         $width  = $orientation === 'landscape' ? $long : $short;
@@ -210,7 +210,9 @@ final class YearPlanner
         // 0.2mm border and a little more on top, and 31 of those are what
         // pushed the 30th and 31st off a short landscape sheet. So each row
         // gives that back.
-        $rowMm       = ($innerH - $furnitureMm - $headMm) / 31.0 - 0.45;
+        // $extraFootMm: room for a longer footer (a data licence's credit), taken
+        // from the rows so the sheet still cannot overflow.
+        $rowMm       = ($innerH - $furnitureMm - $headMm - $extraFootMm) / 31.0 - 0.45;
         $rowPt       = $rowMm * 72 / 25.4;
 
         // As many lines as fit at a readable size; on a short row, one line in
@@ -352,7 +354,7 @@ final class YearPlanner
      * @param list<array<string, mixed>>                   $events     From events().
      * @param list<array<string, mixed>>                   $categories The organisation's categories, for the key.
      * @param array<string, string>                        $themes     'Y-n' => the month's theme.
-     * @param array{organisation: string, printed: string, timeFormat: string} $words
+     * @param array{organisation: string, printed: string, timeFormat: string, credit?: string} $words
      *
      * @return string The `<style>` block and the sheets. No `<html>` or `<head>`.
      */
@@ -361,7 +363,17 @@ final class YearPlanner
         $esc    = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         $sheets = self::sheets($options);
         $months = self::SHEETS[(int) $options['sheets']];
-        $l      = self::layout((string) $options['paper'], (string) $options['orientation'], $months);
+        // 📜 A credit line under the footer is given its own height.
+        $credit = (string) ($words['credit'] ?? '');
+        $extra  = 0.0;
+        if ($credit !== '') {
+            [$short, $long] = self::PAPERS[(string) $options['paper']];
+            $innerMm = ((string) $options['orientation'] === 'landscape' ? $long : $short) - 2 * self::MARGIN_MM;
+            $notePt  = 7.5 * self::MAX_FONT_PT[(string) $options['paper']] / 7.0;
+            $perLine = max(20, (int) floor(($innerMm * 72 / 25.4) / ($notePt * 0.62)));
+            $extra   = ceil(mb_strlen($credit) / $perLine) * $notePt * 1.3 * 25.4 / 72 + 0.5;
+        }
+        $l      = self::layout((string) $options['paper'], (string) $options['orientation'], $months, $extra);
 
         $first = $sheets[0][0];
         $lastSheet = $sheets[count($sheets) - 1];
@@ -508,7 +520,9 @@ final class YearPlanner
             if ($membersOnly === true) {
                 $foot .= ' Includes members-only events. Please do not put this copy on a public noticeboard.';
             }
-            $out .= '<div class="yp-foot">' . $esc($foot) . '</div></div>';
+            $out .= '<div class="yp-foot">' . $esc($foot) . '</div>'
+                . ($credit === '' ? '' : '<div class="yp-foot yp-credit">' . $esc($credit) . '</div>')
+                . '</div>';
         }
 
         return $out;

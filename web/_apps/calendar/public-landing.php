@@ -280,6 +280,14 @@ $eventNameSafe = htmlspecialchars((string) $event['eventName'], ENT_QUOTES, 'UTF
             <h2>About</h2>
             <p><?php echo nl2br(htmlspecialchars((string) $event['description'], ENT_QUOTES, 'UTF-8')); ?></p>
         </div>
+    <?php else: ?>
+        <?php
+        // 📜 A holiday shown as title and date only has no description to carry
+        //    its source's licence credit, so it is printed here.
+        echo \Portal\Core\HolidayEventFacts::creditHtml(
+            \Portal\Core\HolidayEventFacts::creditsForEvent($mysqli, (int) $event['eventID'], $siteId)
+        );
+        ?>
     <?php endif; ?>
 
     <?php if (!empty($event['locationName'])): ?>
