@@ -13,8 +13,8 @@
 - Attendance list 500 on an unknown type; stale tests; #1275 (now wired into pr-security.yml).
 - #1269 remembered devices, #1268 calendar refresh race, #1264 photo location data (and uploaded photos could not be displayed at all), #1227 item 1.
 
-## Next, in order (26 December, 11:45)
-1. PR #1280 (into `alpha`) is open as a DRAFT. GitHub's checks are running on `20394e1b` or later; five faults they found are fixed. Run `gh pr checks 1280`, fix anything red.
+## Next, in order (27 December, 15:10)
+1. PR #1280 (into `alpha`) is open as a DRAFT. All checks passed on `8ba590e7` except two: the PHP 8.6 suite hit its time limit (now 240 minutes) and one browser started too slowly. Run `gh pr checks 1280`, fix anything red.
 2. When every check is green: `gh pr ready 1280`, then `gh pr merge 1280 --squash --match-head-commit <sha>` (auto-merge may do it). Confirm the pre-release `v1.6.0-alpha.4` appears (`gh release list`). The owner approved opening and merging.
 3. After the merge: close #1269, #1268, #1264, #1275, #1276 with `status: done`; comment on #1227.
 

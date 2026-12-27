@@ -2966,8 +2966,9 @@ jobs:
     runs-on: ubuntu-latest
     # 150, not 90: the whole suite needs about 90 minutes on its own (14
     # December 2026: one run took 86, the next was cut off at 90 with the
-    # last suites still to run).
-    timeout-minutes: 150
+    # last suites still to run). 240 since 27 December 2026: cut off at 150
+    # with 286 of 297 passed.
+    timeout-minutes: 240
 
     steps:
       # The whole history, as the `package` job checks out. The suite includes
