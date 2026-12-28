@@ -434,6 +434,7 @@ return [
     'portal.tours.welcome_active' => '1',
     'portal.trustedProxies' => '',
     'portal.trustedProxyHeader' => 'x-forwarded-for',
+    'portal.upgrade.automatic' => '1',
     'portal.upgrade.backup.enabled' => '1',
     'portal.upgrade.backup.keep_last_n' => '10',
     'portal.upgrade.fresh_required_below' => '',

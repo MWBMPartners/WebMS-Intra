@@ -1823,6 +1823,19 @@ $answer = $go();
 brs_check($said($answer) === 'admin' && $ranFile(UPS_AUTO2) === 0 && $state() === [], 'with "update by itself" switched off, nothing is started', 'answer: ' . trim($answer['body']));
 ups_set('portal.upgrade.automatic', '1');
 
+// An emergency shutdown (D-249) means nothing is changed by itself (D-303).
+$forget();
+ups_set('portal.emergency.active', '1');
+$answer = $go();
+$held   = ups_request('', 'GET', UPS_PAGE);
+brs_check(
+    $said($answer) === 'waiting' && $ranFile(UPS_AUTO2) === 0 && $state() === [] && str_contains($held['body'], 'X-Portal-Upgrade') === false
+    && str_contains($held['body'], 'as a security precaution') === true,
+    'DURING AN EMERGENCY SHUTDOWN nothing upgrades itself: a request starts nothing, and the holding page gives the emergency words with no script that asks',
+    'answer: ' . trim($answer['body']) . '; state: ' . json_encode($state())
+);
+ups_set('portal.emergency.active', '0');
+
 // A change that fails is not tried again by itself.
 $copiesBefore = $copies();
 $answer = $go();
