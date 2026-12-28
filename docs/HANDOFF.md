@@ -1,17 +1,20 @@
-# Handoff — 28 December 2026: building the 1.6.1 pilot zip
+# Handoff — 28 December 2026: 1.6.1 pilot zip built, waiting on the owner's install
 
 The one handoff for this project, for every AI tool and every person (D-302). Current state only: overwrite it, never append.
 Start with `AGENTS.md`; goals, requirements and plans are in `docs/PROJECT.md`; what is and is not done is in GitHub issues.
 
 ## Where the work is
-- **1.6.0 is out to testers.** PR #1280 was merged into `alpha` (`7a87eae5`) after all 33 checks passed, and the pre-release `v1.6.0-alpha.4` is published. The downloaded zip matches its checksum and names that commit.
-- Working branch: `wip/after-1.6.0` (current `alpha` plus the handoff move, D-302, issue #1281). No PR; `alpha` still has the old `.claude/HANDOFF.md` until the next one.
-- No Codex review of 1.6.0, as the owner chose. Each feature was checked by a separate Opus agent; the last CI and test fixes were not.
+- **1.6.1 pilot zip is built** from `686059b9` (branch `wip/after-1.6.0`, pushed, no PR): `Build Infrastructure/Releases/LocalReview/WebMS-Intra-pilot/1.6.1-686059b9/webms-intra-1.6.1-live-686059b9.zip` (with `.sha256`). Not published on GitHub.
+- It adds one-step upgrading (#1248, D-303, migration 519) and fingerprinted assets (#1249) to 1.6.0.
+- Tested: every audit check; upgrade pages (180), backup and restore (604), installer (198), package (379), sign-in and service worker tests; upgrade harness on MySQL 8.0.36; this zip unpacked over the 1.4.1 and 1.6.0 packages upgraded itself. Three Opus checks, the last clean.
+- NOT run: GitHub checks (no PR), the whole self-test suite, MariaDB or MySQL 8.4, the real host, Codex.
+- `alpha` has 1.6.0 (`7a87eae5`, pre-release `v1.6.0-alpha.4`).
 
 ## Next, in this order
-1. **Owner asked (28 December):** finish the UX update work (#1248 one-step upgrade, #1249 fingerprinted assets), then build a new installable and upgradeable zip for their pilot. Both are now ported onto `wip/after-1.6.0` as version 1.6.1 (D-303, migration 519); local commits, not pushed yet.
-2. Running: an independent Opus check, the upgrade harness, and related self-tests. Fix what they find, push.
-3. Build the zip locally (`bash tools/package/build.sh`, see its header; D-237) and verify it. Do not publish or merge without the owner's word.
+1. The owner installs the zip on the pilot and reports.
+2. A pull request from `wip/after-1.6.0` into `alpha` when the owner asks for it.
+3. Follow-ups: #1282 (minor upgrade findings). #1248 and #1249 stay open until the work reaches `alpha`.
+4. The owner to say whether to list old worktrees and archived handoffs for deletion.
 
 ## Owner's instruction
 Keep this handoff current. Deleting anything needs their approval of an exact list.
