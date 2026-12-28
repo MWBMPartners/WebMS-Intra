@@ -1743,7 +1743,34 @@ brs_check(
     'a listed file that is there but is NOT the listed file yet counts the same as a missing one',
     'answer: ' . trim($answer['body']) . '; state: ' . json_encode($state())
 );
+brs_check(
+    str_contains($adminPage['body'], '_core/zz-upgrade-pages-selftest.txt') === true && str_contains($adminPage['body'], 'Finish update anyway') === false,
+    'the missing file is named, and because it is part of the portal\'s own code there is no way to finish anyway'
+);
 rename($extraPath . '.away', $extraPath);
+$picture = $child . '/web/public_html/assets/images/logo.svg';
+rename($picture, $picture . '.away');
+$forget();
+$go();
+$waiting = ups_request($jar['root'], 'GET', '/admin/upgrade');
+brs_check(
+    str_contains($waiting['body'], 'public_html/assets/images/logo.svg') === true && str_contains($waiting['body'], 'Finish update anyway') === true,
+    'a missing file that is neither a database change nor the portal\'s own code is named, with a way to finish anyway'
+);
+rename($picture . '.away', $picture);
+rename($sqlDir . '/' . UPS_AUTO, $sqlDir . '/' . UPS_AUTO . '.away');
+$forget();
+$go();
+$waiting = ups_request($jar['root'], 'GET', '/admin/upgrade');
+$pressed = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => ups_token($waiting['body'])]);
+$after   = ups_text(ups_request($jar['root'], 'GET', '/admin/upgrade')['body']);
+brs_check(
+    str_contains($waiting['body'], '_sql/' . UPS_AUTO) === true && str_contains($waiting['body'], 'Finish update anyway') === false
+    && ups_setting('portal.installed_version') === UPS_OLD && str_contains($pressed['body'] . $after, 'have not finished uploading') === true,
+    'A DATABASE CHANGE STILL MISSING: it is named, there is no way to finish anyway, and a press sent regardless runs and records nothing',
+    'HTTP ' . $pressed['status']
+);
+rename($sqlDir . '/' . UPS_AUTO . '.away', $sqlDir . '/' . UPS_AUTO);
 $forget();
 
 $holder = brs_connect();

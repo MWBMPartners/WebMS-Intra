@@ -144,19 +144,32 @@ final class AutoUpgrade
      * person presses the button, or puts the older files back. Called by
      * DbBackup inside the restore's own transaction. Does nothing when the
      * restored database is already at these files' version.
+     *
+     * IT THROWS, on purpose: some database errors undo the whole transaction,
+     * and swallowing one would report a restore that did not happen.
      */
-    public static function holdAfterRestore(\mysqli $db): bool
+    public static function holdAfterRestore(\mysqli $db): void
     {
-        $rows = self::rows($db, ['portal.installed_version', 'portal.schema_newest']);
-        if ($rows === null) {
-            return false;
+        $rows = [];
+        $result = $db->query("SELECT `settingKey`, `settingValue` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` IN ('portal.installed_version', 'portal.schema_newest')");
+        while (is_array($row = $result->fetch_assoc()) === true) {
+            $rows[strtolower((string) $row['settingKey'])] = (string) $row['settingValue'];
         }
+        $result->free();
         $version = $rows['portal.installed_version'] ?? '';
         $newest  = $rows['portal.schema_newest'] ?? '';
         if (($version === '' || $version === (string) PORTAL_VERSION) && ($newest === '' || $newest === (string) Migrator::newestFile())) {
-            return true;
+            return;
         }
-        return self::saveState($db, ['target' => self::target(), 'outcome' => 'restored']);
+        $json = (string) json_encode(['target' => self::target(), 'outcome' => 'restored'], JSON_UNESCAPED_SLASHES);
+        $stmt = $db->prepare(
+            'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
+            . "VALUES (NULL, ?, ?, '', 0) ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
+        );
+        $key = self::STATE_SETTING;
+        $stmt->bind_param('ss', $key, $json);
+        $stmt->execute();
+        $stmt->close();
     }
 
     /** A finished upgrade leaves no failure or hold behind it. */
@@ -216,7 +229,7 @@ final class AutoUpgrade
         if ($how === 'restored') {
             return array_replace($answer, [
                 'screen' => 'button',
-                'reason' => 'A backup was restored, so the portal does not upgrade it again by itself. To go back to the earlier version, upload that version\'s files. To upgrade again, press the button.',
+                'reason' => 'A backup was restored, so the portal does not upgrade it again by itself. To go back to the earlier version, follow "If the upgrade goes wrong" in INSTALL.md. To upgrade again, press the button.',
             ]);
         }
         if ($how === 'running') {

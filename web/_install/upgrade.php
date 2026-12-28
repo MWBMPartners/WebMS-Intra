@@ -304,6 +304,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
+    // 🧩 D-303: a run records the newest database change on disk, so one that
+    //    has not arrived yet would be skipped for ever. Refused here, for
+    //    every button on this page.
+    if (\Portal\Core\PackageFiles::databaseChangesNotReady() !== []) {
+        $_SESSION['flash_msg']  = 'Nothing was run: some database changes in _sql have not finished uploading. Upload the new files again, then press the button.';
+        $_SESSION['flash_type'] = 'warning';
+        header('Location: ' . Site::url('admin/upgrade'));
+        exit();
+    }
+
     // 🏃 The run itself (safety copy, database changes, stored secrets,
     //    recording the version, opening the portal) is Portal\Core\Upgrader's,
     //    since #1248: the portal can also start the same run by itself. One
@@ -547,19 +557,28 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <?php
                     $listNow  = \Portal\Core\PackageFiles::read();
                     $notReady = $listNow['state'] === 'ok' ? \Portal\Core\PackageFiles::notReady($listNow['files']) : [];
+                    // Database changes and the portal's own code first: those are never skipped.
+                    $needed   = array_values(array_filter($notReady, static fn (string $n): bool => str_starts_with($n, '_sql/') || str_starts_with($n, '_core/')));
+                    $notReady = array_merge($needed, array_values(array_diff($notReady, $needed)));
                     ?>
-                    <?php if ($notReady !== []): ?>
-                        <ul class="mt-3 mb-2" id="upgrade-files-missing">
+                    <?php if ($listNow['state'] !== 'ok'): ?>
+                        <p class="mt-3 mb-0" id="upgrade-list-bad">The file <code>_core/package-files.sha256</code>, which lists what should arrive, is not
+                            complete or belongs to another version. Upload it again from the zip.</p>
+                    <?php elseif ($notReady !== []): ?>
+                        <p class="mt-3 mb-1">Waiting for <?php echo count($notReady) === 1 ? '1 file' : count($notReady) . ' files'; ?><?php echo count($notReady) > 10 ? ', the first 10 of which are' : ''; ?>:</p>
+                        <ul class="mb-2" id="upgrade-files-missing">
                             <?php foreach (array_slice($notReady, 0, 10) as $name): ?>
                                 <li><code class="text-break"><?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?></code></li>
                             <?php endforeach; ?>
                         </ul>
-                        <p class="small">If uploading again does not clear this (some hosts remove or change a file), you can finish anyway.
-                            The files listed above may then not work.</p>
-                        <form method="post" class="mb-0">
-                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
-                            <button type="submit" class="btn btn-outline-secondary btn-sm">Finish update anyway</button>
-                        </form>
+                        <?php if ($needed === []): ?>
+                            <p class="small">If uploading again does not clear this (some hosts remove or change a file), you can finish anyway.
+                                The files listed above may then not work.</p>
+                            <form method="post" class="mb-0">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm">Finish update anyway</button>
+                            </form>
+                        <?php endif; ?>
                     <?php endif; ?>
                     <?php echo AutoUpgrade::script(true); ?>
                 <?php elseif ($screen === 'failed'): ?>

@@ -4547,9 +4547,9 @@ class DbBackup
             if (class_exists(Migrator::class) === false) {
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'Migrator.php';
             }
-            if (defined('PORTAL_VERSION') === true && AutoUpgrade::holdAfterRestore($this->db) === false) {
-                $warnings[] = 'The portal could not note that a backup was restored. If it starts updating by itself, '
-                            . 'switch "Update by itself" off on Admin, Upgrade first.';
+            // A failure here throws, which stops and undoes the restore.
+            if (defined('PORTAL_VERSION') === true) {
+                AutoUpgrade::holdAfterRestore($this->db);
             }
             if ($sessionsEnded === false) {
                 $warnings[] = 'Nobody could be signed out: the database upgrade that records sign-in numbers '

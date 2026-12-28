@@ -513,8 +513,9 @@ with it switched off was not run by anybody working on this package.*
   in [8.4](#84-when-it-refuses). It changes nothing when it refuses.
   *Tested (15).* In that case only a full dump made before the upgrade
   (section 9) brings everything back.
-  After the restore the portal does not upgrade the database again by itself:
-  upload the earlier version's files.
+  After restoring a **snapshot** the portal does not upgrade the database again by
+  itself: to go back a version, follow "If the upgrade goes wrong" in
+  `INSTALL.md`.
 
 Not tested: we did not run a real upgrade that failed.
 
@@ -1195,7 +1196,10 @@ phpMyAdmin's "Export". *Your host.*
 
 ### 9.2 Put one back
 
-Close the portal first ([section 4](#4-close-the-portal)).
+Close the portal first ([section 4](#4-close-the-portal)). **To go back a version,
+put the earlier version's files back BEFORE importing** (`INSTALL.md`, "If the
+upgrade goes wrong"): with the newer files still there, the portal upgrades the
+database again by itself, even while the import is running.
 
 ```bash
 mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p "$DB_NAME" < ~/portal-dump.sql

@@ -116,6 +116,23 @@ final class PackageFiles
         return $notReady;
     }
 
+    /**
+     * Listed database changes that have not arrived. A run while any is missing
+     * would record a newer one and never come back for it (D-303). Empty when
+     * there is no usable list to judge by.
+     *
+     * @return list<string>
+     */
+    public static function databaseChangesNotReady(): array
+    {
+        $list = self::read();
+        if ($list['state'] !== 'ok') {
+            return [];
+        }
+        $changes = array_filter($list['files'], static fn (string $name): bool => str_starts_with($name, '_sql/'), ARRAY_FILTER_USE_KEY);
+        return self::notReady($changes);
+    }
+
     /** @param array<string, string> $files From read(). */
     public static function countNotReady(array $files): int
     {

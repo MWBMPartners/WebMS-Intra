@@ -698,8 +698,8 @@ If your web folder is not beside `_core` at all, stop and ask whoever supports y
     - **"Waiting for the new files".** Some files have not arrived. If your upload has finished, unpack the zip
       again. The update starts by itself when they are all there. The page lists the first files it is waiting for; if
       unpacking again does not clear them (some hosts remove or change a file), press **Finish update anyway**.
-    - **After restoring a backup** the portal does not upgrade by itself. To go back to the earlier version, upload
-      that version's files. To upgrade again, press **Finish update**.
+    - **After restoring a backup** the portal does not upgrade by itself. To go back to the earlier version, follow
+      "If the upgrade goes wrong" below. To upgrade again, press **Finish update**.
     - **"Finish updating to version …"**, with a line beginning "Why this wasn't done by itself". Read the reason,
       then press **Finish update** once and wait. The portal saves a safety copy first.
     - **"The update to … stopped".** It names the database change that failed and the safety copy that was saved
