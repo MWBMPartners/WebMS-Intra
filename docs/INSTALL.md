@@ -697,7 +697,8 @@ If your web folder is not beside `_core` at all, stop and ask whoever supports y
 11. **Only if the Upgrade page shows something else**, do what it says:
     - **"Waiting for the new files".** Some files have not arrived. If your upload has finished, unpack the zip
       again. The update starts by itself when they are all there. The page lists the first files it is waiting for; if
-      unpacking again does not clear them (some hosts remove or change a file), press **Finish update anyway**.
+      unpacking again does not clear them (some hosts remove or change a file), press **Finish update anyway**. (The button is not offered while a database
+      change or part of the portal's own code is missing: those must be uploaded.)
     - **After restoring a backup** the portal does not upgrade by itself. To go back to the earlier version, follow
       "If the upgrade goes wrong" below. To upgrade again, press **Finish update**.
     - **"Finish updating to version …"**, with a line beginning "Why this wasn't done by itself". Read the reason,

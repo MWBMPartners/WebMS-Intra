@@ -599,7 +599,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             A safety copy of the database was saved first: <code><?php echo htmlspecialchars($plain['snapshot'], ENT_QUOTES, 'UTF-8'); ?></code>.
                             If trying again does not help, you can put it back from
                             <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Maintenance, Backup</a>,
-                            then upload the files of the version you had before.
+                            but first follow "If the upgrade goes wrong" in INSTALL.md, which puts the earlier files back in the right way.
                         <?php else: ?>
                             If trying again does not help, ask whoever looks after your hosting, and show them this message.
                         <?php endif; ?>
