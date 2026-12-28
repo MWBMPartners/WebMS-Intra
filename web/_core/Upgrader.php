@@ -55,6 +55,19 @@ final class Upgrader
         }
     }
 
+    /** Is a run holding the lock now? True also when the database would not say. */
+    public static function isRunning(\mysqli $db): bool
+    {
+        try {
+            $result = $db->query('SELECT IS_FREE_LOCK(' . self::LOCK_NAME_SQL . ') AS `free`');
+            $row    = $result->fetch_assoc();
+            $result->free();
+            return (int) ($row['free'] ?? 0) !== 1;
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
     /** Let go of the lock. Never throws: the connection ending does the same. */
     public static function unlock(\mysqli $db): void
     {
@@ -230,6 +243,9 @@ final class Upgrader
         if ($answer['allOk'] === true) {
             // ✍️ The statement that records the version is Maintenance's own.
             $answer['versionRecorded'] = Maintenance::recordVersion($userId);
+            if ($answer['versionRecorded'] === true) {
+                AutoUpgrade::forgetState($db);
+            }
             // 🧽 The switch off, AND the words taken away.
             Maintenance::setActive(false, '');
         } else {

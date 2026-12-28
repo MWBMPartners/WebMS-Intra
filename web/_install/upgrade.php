@@ -54,7 +54,7 @@
  *
  * THE RUN ITSELF IS Portal\Core\Upgrader's, and since #1248 the portal usually
  * starts it by itself once every file of a new package has arrived
- * (Portal\Core\AutoUpgrade, D-249). This page says where that stands, and has
+ * (Portal\Core\AutoUpgrade, D-303). This page says where that stands, and has
  * the button for when it cannot. Opening a page never records anything (it
  * once did, and that opened a hole: see the top of Portal\Core\Maintenance). With
  * nothing waiting the portal is open all the same, and until this button is
@@ -544,6 +544,23 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         not uploaded yet, or <?php echo $plain['count'] === 1 ? 'is' : 'are'; ?> still being written. The update starts by itself
                         when they are all there. If your upload has finished, upload the zip again.
                     </p>
+                    <?php
+                    $listNow  = \Portal\Core\PackageFiles::read();
+                    $notReady = $listNow['state'] === 'ok' ? \Portal\Core\PackageFiles::notReady($listNow['files']) : [];
+                    ?>
+                    <?php if ($notReady !== []): ?>
+                        <ul class="mt-3 mb-2" id="upgrade-files-missing">
+                            <?php foreach (array_slice($notReady, 0, 10) as $name): ?>
+                                <li><code class="text-break"><?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?></code></li>
+                            <?php endforeach; ?>
+                        </ul>
+                        <p class="small">If uploading again does not clear this (some hosts remove or change a file), you can finish anyway.
+                            The files listed above may then not work.</p>
+                        <form method="post" class="mb-0">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <button type="submit" class="btn btn-outline-secondary btn-sm">Finish update anyway</button>
+                        </form>
+                    <?php endif; ?>
                     <?php echo AutoUpgrade::script(true); ?>
                 <?php elseif ($screen === 'failed'): ?>
                     <h2 class="h5">The update to <?php echo $version; ?> stopped</h2>

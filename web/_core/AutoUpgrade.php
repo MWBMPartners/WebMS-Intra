@@ -56,9 +56,6 @@ final class AutoUpgrade
     /** The address the page script posts to. */
     public const ADDRESS = 'upgrade/continue';
 
-    /** How long an attempt that has not finished is left alone before it counts as abandoned. */
-    private const ABANDONED_AFTER_SECONDS = 1800;
-
     /** How many attempts may be abandoned before it is left to a person. */
     private const MAX_ATTEMPTS = 2;
 
@@ -141,6 +138,33 @@ final class AutoUpgrade
         return is_string($json) === true && self::write($db, self::STATE_SETTING, $json);
     }
 
+    /**
+     * A whole restore has just put an older database back. Remember that, so
+     * the portal does not at once upgrade it again and undo the restore: a
+     * person presses the button, or puts the older files back. Called by
+     * DbBackup inside the restore's own transaction. Does nothing when the
+     * restored database is already at these files' version.
+     */
+    public static function holdAfterRestore(\mysqli $db): bool
+    {
+        $rows = self::rows($db, ['portal.installed_version', 'portal.schema_newest']);
+        if ($rows === null) {
+            return false;
+        }
+        $version = $rows['portal.installed_version'] ?? '';
+        $newest  = $rows['portal.schema_newest'] ?? '';
+        if (($version === '' || $version === (string) PORTAL_VERSION) && ($newest === '' || $newest === (string) Migrator::newestFile())) {
+            return true;
+        }
+        return self::saveState($db, ['target' => self::target(), 'outcome' => 'restored']);
+    }
+
+    /** A finished upgrade leaves no failure or hold behind it. */
+    public static function forgetState(\mysqli $db): void
+    {
+        self::write($db, self::STATE_SETTING, '');
+    }
+
     /** Are automatic updates on? A missing row is ON: the row arrives with a database change. */
     public static function isSwitchedOn(\mysqli $db): bool
     {
@@ -189,8 +213,16 @@ final class AutoUpgrade
                 'file'     => (string) ($state['file'] ?? ''),
             ]);
         }
+        if ($how === 'restored') {
+            return array_replace($answer, [
+                'screen' => 'button',
+                'reason' => 'A backup was restored, so the portal does not upgrade it again by itself. To go back to the earlier version, upload that version\'s files. To upgrade again, press the button.',
+            ]);
+        }
         if ($how === 'running') {
-            if (time() - (int) ($state['started'] ?? 0) < self::ABANDONED_AFTER_SECONDS) {
+            // A run holds the lock for as long as it lives, so a free lock
+            // means it was stopped (a host ending a long request).
+            if (Upgrader::isRunning($db) === true) {
                 return array_replace($answer, ['screen' => 'updating']);
             }
             if ((int) ($state['attempts'] ?? 0) >= self::MAX_ATTEMPTS) {
@@ -289,17 +321,14 @@ final class AutoUpgrade
             $state = self::stateFrom($now[self::STATE_SETTING] ?? null);
             $mine  = ($state['target'] ?? '') === self::target();
             $how   = $mine === true ? (string) ($state['outcome'] ?? '') : '';
-            if ($how === 'failed') {
+            if ($how === 'failed' || $how === 'restored') {
                 return 'admin';
             }
             $attempts = $mine === true ? (int) ($state['attempts'] ?? 0) : 0;
-            if ($how === 'running') {
-                if (time() - (int) ($state['started'] ?? 0) < self::ABANDONED_AFTER_SECONDS) {
-                    return 'working';
-                }
-                if ($attempts >= self::MAX_ATTEMPTS) {
-                    return 'admin';
-                }
+            // This request holds the lock, so a "running" record belongs to a
+            // run that was stopped. Start again, but not for ever.
+            if ($how === 'running' && $attempts >= self::MAX_ATTEMPTS) {
+                return 'admin';
             }
 
             $list = PackageFiles::read();

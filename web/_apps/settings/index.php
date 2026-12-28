@@ -874,6 +874,11 @@ if ($stmt !== false) {
     $stmt->execute();
     $result = $stmt->get_result();
     while ($r = $result->fetch_assoc()) {
+        // 🔒 The automatic upgrade's own record can name a database error or a
+        //    folder on the server: a global administrator's only (D-303).
+        if ($isRoot === false && \Portal\Core\AutoUpgrade::owns((string) $r['settingKey']) === true) {
+            continue;
+        }
         $rows[] = $r;
     }
     $stmt->close();

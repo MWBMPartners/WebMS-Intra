@@ -95,24 +95,31 @@ final class PackageFiles
     }
 
     /**
-     * How many listed files are missing, or are not the listed file yet.
-     * Reads and hashes every one, so it is asked only while an upgrade is owed
-     * and by the one request holding the upgrade lock.
+     * The listed files that are missing, or are not the listed file yet.
+     * Reads and hashes every one, so it is asked only while an upgrade is owed,
+     * by the one request holding the upgrade lock or by the Upgrade page.
      *
      * @param array<string, string> $files From read().
+     * @return list<string> Paths as listed.
      */
-    public static function countNotReady(array $files): int
+    public static function notReady(array $files): array
     {
-        $notReady = 0;
+        $notReady = [];
         foreach ($files as $listed => $sha) {
             $path = self::onDisk((string) $listed);
             clearstatcache(true, $path);
             $hash = is_file($path) === true ? @hash_file('sha256', $path) : false;
             if ($hash !== $sha) {
-                $notReady++;
+                $notReady[] = (string) $listed;
             }
         }
         return $notReady;
+    }
+
+    /** @param array<string, string> $files From read(). */
+    public static function countNotReady(array $files): int
+    {
+        return count(self::notReady($files));
     }
 
     /**

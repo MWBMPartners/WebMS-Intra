@@ -1823,6 +1823,42 @@ $answer = $go();
 brs_check($said($answer) === 'admin' && $ranFile(UPS_AUTO2) === 0 && $state() === [], 'with "update by itself" switched off, nothing is started', 'answer: ' . trim($answer['body']));
 ups_set('portal.upgrade.automatic', '1');
 
+// A restore put an older database back (D-303): a person decides.
+$forget();
+$held = json_encode(['target' => $target, 'outcome' => 'restored']);
+Brs::$writer->prepare("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (NULL, 'portal.upgrade.auto_state', ?)")->execute([$held]);
+$copiesBefore = $copies();
+$answer       = $go();
+$adminPage    = ups_request($jar['root'], 'GET', '/admin/upgrade');
+brs_check(
+    $said($answer) === 'admin' && $ranFile(UPS_AUTO2) === 0 && $copies() === $copiesBefore && ups_setting('portal.installed_version') === UPS_OLD
+    && $screenOf($adminPage['body']) === 'button' && str_contains($adminPage['body'], 'A backup was restored') === true,
+    'AFTER A RESTORE nothing upgrades itself: no run, no safety copy, and the Upgrade page gives the button with the reason',
+    'answer: ' . trim($answer['body']) . '; screen: ' . $screenOf($adminPage['body'])
+);
+
+// A run the host stopped: the record says running, and nobody holds the lock.
+$forget();
+$stopped = json_encode(['target' => $target, 'outcome' => 'running', 'attempts' => 1, 'started' => time()]);
+Brs::$writer->prepare("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (NULL, 'portal.upgrade.auto_state', ?)")->execute([$stopped]);
+$answer = $go();
+brs_check(
+    $said($answer) === 'admin' && ($state()['outcome'] ?? '') === 'failed' && ($state()['attempts'] ?? 0) === 2,
+    'A RUN THAT WAS STOPPED is started again at once, not after a wait, and is counted as the second attempt',
+    'answer: ' . trim($answer['body']) . '; state: ' . json_encode($state())
+);
+
+// The portal keeps only the newest ten safety copies, so the counts below
+// would stand still; remove this test's own copies first.
+foreach (glob($backups . '/upgrade-*', GLOB_ONLYDIR) ?: [] as $made) {
+    array_map('unlink', glob($made . '/{,.}[!.]*', GLOB_BRACE) ?: []);
+    rmdir($made);
+}
+// That failed run rightly left the portal closed; open it for what follows.
+ups_set('portal.maintenance.active', '0');
+ups_set('portal.maintenance.message', '');
+$forget();
+
 // An emergency shutdown (D-249) means nothing is changed by itself (D-303).
 $forget();
 ups_set('portal.emergency.active', '1');

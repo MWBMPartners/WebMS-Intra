@@ -5813,6 +5813,80 @@ function brs_proof32(): void
 }
 
 /**
+ * PROOF 34 (D-303). The portal upgrades itself, so a restore of the database
+ * as it was before an upgrade must say "do not do that again": otherwise the
+ * restore is undone by the next page anybody opens. A restore of a database at
+ * these files' version must say nothing.
+ *
+ * WHAT IT CANNOT SHOW: that the held state stops the run; that is
+ * tools/upgrade-pages-selftest.php.
+ */
+function brs_proof34(): void
+{
+    if (defined('PORTAL_VERSION') === false) {
+        define('PORTAL_VERSION', '9.9.9');
+    }
+    if (defined('PORTAL_ROOT') === false) {
+        define('PORTAL_ROOT', realpath(__DIR__ . '/../web'));
+    }
+    $backup = brs_backup('p34');
+    $w      = Brs::$writer;
+    $value  = static function (string $key) use ($w): ?string {
+        $row = $w->query("SELECT `settingValue` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = '" . $key . "'")->fetch_row();
+        return $row === null ? null : (string) $row[0];
+    };
+    // A row that is already there is changed in place and put back with its
+    // own `updatedAt`: the test's end compares every value of every table.
+    $row = static function (string $key) use ($w): ?array {
+        return $w->query("SELECT `settingID`, `settingValue`, `updatedAt` FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = '" . $key . "'")->fetch_assoc();
+    };
+    $put = static function (string $key, ?string $new) use ($w, $row): void {
+        if ($new === null) {
+            $w->query("DELETE FROM `tblSettings` WHERE `siteID` IS NULL AND `settingKey` = '" . $key . "'");
+        } elseif ($row($key) === null) {
+            $w->prepare("INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`) VALUES (NULL, '" . $key . "', ?)")->execute([$new]);
+        } else {
+            $w->prepare("UPDATE `tblSettings` SET `settingValue` = ? WHERE `siteID` IS NULL AND `settingKey` = '" . $key . "'")->execute([$new]);
+        }
+    };
+    $was = [];
+    foreach (['portal.installed_version', 'portal.schema_newest', 'portal.upgrade.auto_state'] as $key) {
+        $was[$key] = $row($key);
+    }
+    $put('portal.schema_newest', null);
+    foreach (['1.0.0' => true, '9.9.9' => false] as $inSnapshot => $held) {
+        $put('portal.installed_version', (string) $inSnapshot);
+        $put('portal.upgrade.auto_state', null);
+        $taken = $backup->snapshot('proof 34');
+        if (brs_check($taken['success'] === true, 'a snapshot of a database at version ' . $inSnapshot . ' is taken', brs_say($taken)) === false) {
+            break;
+        }
+        $put('portal.installed_version', '9.9.9');
+        $put('portal.upgrade.auto_state', null);
+        $real  = $backup->restoreAll((string) $taken['directory']);
+        $state = (array) json_decode((string) $value('portal.upgrade.auto_state'), true);
+        brs_check(
+            ($real['success'] ?? false) === true && (($state['outcome'] ?? '') === 'restored') === $held,
+            $held === true
+                ? 'after restoring an OLDER database the portal is told not to upgrade it by itself'
+                : 'after restoring a database at these files\' version nothing is held',
+            brs_say([$real['success'] ?? null, $state])
+        );
+    }
+    foreach ($was as $key => $old) {
+        if ($old === null) {
+            $put($key, null);
+        } elseif ($row($key) === null) {
+            $w->prepare("INSERT INTO `tblSettings` (`settingID`, `siteID`, `settingKey`, `settingValue`, `updatedAt`) VALUES (?, NULL, '" . $key . "', ?, ?)")
+                ->execute([$old['settingID'], $old['settingValue'], $old['updatedAt']]);
+        } else {
+            $w->prepare("UPDATE `tblSettings` SET `settingValue` = ?, `updatedAt` = ? WHERE `settingID` = ?")
+                ->execute([$old['settingValue'], $old['updatedAt'], $old['settingID']]);
+        }
+    }
+}
+
+/**
  * PROOF 33 (#1226). Uploaded logos travel with a snapshot.
  *
  * A logo is a file; the database holds only its name. Before this, a restore
@@ -5929,6 +6003,8 @@ $proofs = [
     7  => ['A snapshot that fails or is killed is never counted as a backup', 'brs_proof7', true],
     9  => ['A restore that fails or is killed half way changes nothing (#472)', 'brs_proof9', true],
     11 => ['A record saved while a snapshot runs is in it whole or not at all', 'brs_proof11', true],
+    // LAST ON PURPOSE: it defines PORTAL_VERSION, which no other proof has.
+    34 => ['A restore of an older database is not upgraded again by itself (D-303)', 'brs_proof34', false],
 ];
 $only = isset($options['only']) === true ? array_map('intval', explode(',', (string) $options['only'])) : array_keys($proofs);
 

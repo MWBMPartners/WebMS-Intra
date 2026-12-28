@@ -4540,6 +4540,17 @@ class DbBackup
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'Auth.php';
             }
             $sessionsEnded = Auth::endEverySessionAfterRestore($this->db);
+            // 🔄 An older database must not be upgraded again by itself (D-303).
+            if (class_exists(AutoUpgrade::class) === false) {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'AutoUpgrade.php';
+            }
+            if (class_exists(Migrator::class) === false) {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'Migrator.php';
+            }
+            if (defined('PORTAL_VERSION') === true && AutoUpgrade::holdAfterRestore($this->db) === false) {
+                $warnings[] = 'The portal could not note that a backup was restored. If it starts updating by itself, '
+                            . 'switch "Update by itself" off on Admin, Upgrade first.';
+            }
             if ($sessionsEnded === false) {
                 $warnings[] = 'Nobody could be signed out: the database upgrade that records sign-in numbers '
                             . '(migration 270) has not been run. Everybody who was signed in '

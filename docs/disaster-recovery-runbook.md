@@ -513,6 +513,8 @@ with it switched off was not run by anybody working on this package.*
   in [8.4](#84-when-it-refuses). It changes nothing when it refuses.
   *Tested (15).* In that case only a full dump made before the upgrade
   (section 9) brings everything back.
+  After the restore the portal does not upgrade the database again by itself:
+  upload the earlier version's files.
 
 Not tested: we did not run a real upgrade that failed.
 
