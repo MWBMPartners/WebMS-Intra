@@ -195,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 203; // + W10-W13 (#1277: "carry on" over an older or part-built database, and over accounts of one organisation). 199 = + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 208; // + W14-W18 (upload faults and unreadable tables). 203 = + W10-W13 (#1277: "carry on" over an older or part-built database, and over accounts of one organisation). 199 = + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -2440,8 +2440,123 @@ gone($stops);
 gone($later);
 ok('W13 over a database that holds an account, a change that fails stops everything: the message names it and says not to wipe, the change after it is not run, and the person is still there',
     $built13['status'] === 200 && str_contains(message($built13), 'Do not wipe this database') === true && str_contains(message($built13), '900_selftest_stops.sql') === true
+    && str_contains(message($built13), 'Wait a minute and press the button again') === true
     && n($four, "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'selftest_later_change'", 's', [$four]) === 0
     && n($four, 'SELECT COUNT(*) AS n FROM tblUsers') === 1, said($built13));
+
+// Upload faults, and a database that cannot be read: each stops before anything is changed.
+$held = static fn (): array => [
+    n($four, 'SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?', 's', [$four]),
+    n($four, 'SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ?', 's', [$four]),
+    n($four, 'SELECT COUNT(*) AS n FROM tblMigrations'),
+    implode(',', array_column(q($four, 'SELECT siteID FROM tblUserSites ORDER BY siteID'), 'siteID')),
+    n($four, 'SELECT COUNT(*) AS n FROM tblUsers'),
+];
+$files = glob($rootB . $sep . '_sql' . $sep . '[0-9][0-9][0-9]_*.sql');
+sort($files, SORT_STRING);
+$victim = (string) end($files);
+$whole  = (string) file_get_contents($victim);
+$faults = [
+    'empty'      => static fn () => file_put_contents($victim, "  \n"),
+    'missing'    => static fn () => unlink($victim),
+    'unreadable' => static fn () => chmod($victim, 0000),
+];
+$mend = static function () use ($victim, $whole): void {
+    if (is_file($victim) === true) {
+        chmod($victim, 0644);
+    }
+    file_put_contents($victim, $whole);
+    clearstatcache();
+};
+$names = static fn (array $answer): bool => $answer['status'] === 200 && str_contains(message($answer), basename($victim)) === true
+    && str_contains(message($answer), 'Upload the folder _sql again') === true && str_contains(message($answer), 'Nothing has been changed') === true;
+
+$good = true;
+$seen = '';
+foreach ($faults as $kind => $break) {
+    $marchFour();
+    $onePerson();
+    $before = $held();
+    $break();
+    [, , , $built] = $carryOnFour();
+    $mend();
+    $good  = $good && $names($built) === true && $held() === $before;
+    $seen .= $kind . ': ' . said($built) . ' | ';
+}
+ok('W14 over a database that holds an account, an upgrade file that is empty, missing or cannot be read stops the build before anything is changed, naming the file', $good, $seen);
+
+$good = true;
+$seen = '';
+foreach ($faults as $kind => $break) {
+    $emptyFour();
+    $who = jar('older');
+    req($who, 'GET', '/');
+    giveCode($who, $rootB);
+    $typeIn($who, $four);
+    $break();
+    $built = post($who, '/?step=3', $press);
+    $mend();
+    $good  = $good && $names($built) === true && $held()[0] === 0;
+    $seen .= $kind . ': ' . said($built) . ' | ';
+}
+ok('W15 the same three faults over a new, empty database: nothing is built and success is not reported', $good, $seen);
+
+// Today's portal with no version recorded and one person who belongs only to organisation 2.
+$bobsPortal = static function () use ($rootB, $typeIn, $four, $press, $emptyFour): void {
+    $emptyFour();
+    $maker = jar('maker');
+    req($maker, 'GET', '/');
+    giveCode($maker, $rootB);
+    $typeIn($maker, $four);
+    post($maker, '/?step=3', $press);
+    q($four, "INSERT INTO tblSites (siteID, siteName, siteKey) VALUES (2, 'Second Organisation', 'second')");
+    q($four, "INSERT INTO tblUsers (fullName, emailAddress, isActive) VALUES ('Bob', 'bob@installer-selftest.invalid', 1)");
+    q($four, "INSERT INTO tblUserSites (userID, siteID) SELECT userID, 2 FROM tblUsers WHERE emailAddress = 'bob@installer-selftest.invalid'");
+};
+// A table the database still lists and will not read from.
+$spoil = static function (string $table) use ($server, $four): void {
+    $server->select_db($four);
+    $server->query('SET FOREIGN_KEY_CHECKS = 0');
+    $server->query('ALTER TABLE `' . $table . '` DISCARD TABLESPACE');
+    $server->query('SET FOREIGN_KEY_CHECKS = 1');
+};
+
+$good = true;
+$seen = '';
+foreach (['missing' => 'DROP TABLE tblMigrations', 'empty' => 'DELETE FROM tblMigrations'] as $kind => $sql) {
+    $bobsPortal();
+    q($four, $sql);
+    $before = $held();
+    [, , , $built] = $carryOnFour();
+    $good  = $good && $built['status'] === 200 && str_contains(message($built), 'no list of the changes already made') === true
+        && str_contains(message($built), 'Nothing has been changed') === true && str_contains(message($built), 'Do not wipe this database') === true
+        && $held() === $before && $held()[3] === '2';
+    $seen .= $kind . ': ' . said($built) . ' | ';
+}
+ok('W16 over a database that holds accounts, a list of changes that is missing or empty stops the build: no change is run and nobody is moved between organisations', $good, $seen);
+
+$bobsPortal();
+$spoil('tblMigrations');
+$before = $held();
+[, , , $built17] = $carryOnFour();
+ok('W17 over a database that holds accounts, a list of changes that cannot be read stops the build and is not taken for an empty one',
+    $built17['status'] === 200 && str_contains(message($built17), 'could not be read') === true && str_contains(message($built17), 'Nothing has been changed') === true
+    && $held() === $before && $held()[3] === '2', said($built17));
+
+$bobsPortal();
+$spoil('tblUsers');
+$tables = $held()[0];
+$who    = jar('older');
+req($who, 'GET', '/');
+giveCode($who, $rootB);
+$typeIn($who, $four);
+$choice18 = req($who, 'GET', '/?step=2.5');
+$chooseWipe($who);
+$wiped    = post($who, '/?step=3', $press);
+ok('W18 when the table of accounts cannot be read, the choice page does not say there are no accounts and offers neither wiping nor carrying on, and a wipe posted anyway removes nothing',
+    str_contains(words($choice18), 'could not read the table of accounts') === true && str_contains(words($choice18), 'It holds no accounts') === false
+    && str_contains($choice18['body'], 'id="choice_drop"') === false && str_contains($choice18['body'], 'id="choice_continue"') === false
+    && $wiped['status'] === 200 && $held()[0] === $tables, said($choice18) . ' | ' . said($wiped));
 
 // This database "already holds" an address for the portal, as one being carried on with might: it must be kept.
 q($databases['b'], "UPDATE tblSettings SET settingValue = 'https://kept.installer-selftest.invalid' WHERE settingKey = 'site.url' AND siteID IS NULL");

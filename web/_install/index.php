@@ -120,6 +120,10 @@ ini_set('display_errors', '0');
 ini_set('zend.exception_ignore_args', '1');
 ini_set('error_include_args', '0');
 
+// 👥 installAccountCount()'s two answers that are not a count.
+const INSTALL_ACCOUNTS_UNREADABLE = -1;
+const INSTALL_NO_ACCOUNTS_TABLE   = -2;
+
 // 🔌 What steps 3 and 4 say when installGetDb() hands back no connection.
 //    It used to read "Database connection lost. Please go back to Step 2.",
 //    which was untrue for one of the three reasons installGetDb() gives up:
@@ -140,6 +144,10 @@ const INSTALL_NO_CONNECTION_MESSAGE = 'The installer has no database connection 
 //    to be loaded part way through step 2; it moved up here on 12 October 2026
 //    because the connection itself is now opened through it.
 require_once INSTALL_ROOT . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'DbServer.php';
+
+// ⏱️ Building and upgrading can outlast PHP's usual time limit, and a run cut
+//    off part way leaves a part-built database (#1277).
+require_once INSTALL_ROOT . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'TimeLimit.php';
 
 // 🐘 Portal\Core\PhpRuntime judges the PHP this server runs, the same way
 //    DbServer judges the database: is it new enough for the portal to run at
@@ -1504,6 +1512,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                   . 'carrying on with it needs that administrator\'s e-mail address and password. Choose again below.';
                 }
             }
+            // 🛑 "Could not be read" is not "none": somebody's account may be in
+            //    there, so it is neither wiped nor built into.
+            if ($buildRefused === '' && ($buildChoice === 'drop' || $buildChoice === 'continue')
+                && installAccountCount($db) === INSTALL_ACCOUNTS_UNREADABLE
+            ) {
+                $recheck                      = installDescribeDatabase($db, INSTALL_SQL, INSTALL_VERSION);
+                $recheck['accounts']          = INSTALL_ACCOUNTS_UNREADABLE;
+                $recheck['administrators']    = installAdministratorCount($db);
+                $_SESSION['install_db_state'] = $recheck;
+                installChoiceForget();
+                $buildChoice  = '';
+                $buildRefused = 'Nothing has been changed. The installer could not read the table of accounts in this database.';
+            }
             // 🔁 And a "fresh" choice is looked at again too (#1193). It was
             //    kept when the database was empty, or when a wipe had just
             //    emptied it. Since then somebody else may have built a portal
@@ -1532,7 +1553,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = $buildRefused;
             $step = 2;
             $isChoiceStep = true;
+        } elseif (($incomplete = installIncompleteUpgrade(INSTALL_SQL)) !== '') {
+            // 📦 Asked before the wipe and before the script: the script records
+            //    every upgrade as done, so a file that did not arrive whole
+            //    would never be run by anything again.
+            $db->close();
+            $error = 'Nothing has been changed. The upgrade file ' . $incomplete . ', in the folder _sql, is missing, empty or '
+                   . 'cannot be read, so these files did not all arrive. Upload the folder _sql again from the package, whole, '
+                   . 'then press the button again.';
+            $step = 3;
         } else {
+            \Portal\Core\TimeLimit::atLeast(900);
+
             // 🪦 Drop-and-rebuild path. If the user explicitly opted for
             //    a fresh install from step 2.5, wipe every portal table
             //    before running full_schema.sql. We disable FK checks
@@ -1644,12 +1676,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $holdsPeople = $buildChoice === 'continue' && $accounts > 0;
 
                 $problem = '';
-                if ($holdsPeople === true) {
+                // 📋 Without the list of changes already made, every change
+                //    would run, and 015_multisite.sql would put everybody into
+                //    organisation 1. So it is asked before anything is changed.
+                $record = $holdsPeople === true ? installRecordedUpgrades($db) : [];
+                if (is_string($record) === true) {
+                    $problem = 'Nothing has been changed. This database holds accounts, and ' . $record . ' So the installer cannot '
+                             . 'tell which changes it still needs. Do not wipe this database: it may hold people\'s records. '
+                             . 'Wait a minute and press the button again; if the same message comes back, send it to whoever supports your portal.';
+                }
+                if ($holdsPeople === true && $problem === '') {
                     $stopped = installApplyUpgrades($db, INSTALL_SQL, true);
                     if ($stopped !== '') {
                         $problem = 'This database holds accounts, so it is brought up to date one change at a time, and one change stopped. '
                                  . 'The changes before it have been made; none after it was started. '
-                                 . 'Do not wipe this database: it may hold people\'s records. Send this message to whoever supports your portal. '
+                                 . 'Do not wipe this database: it may hold people\'s records. '
+                                 . 'Wait a minute and press the button again; if the same message comes back, send it to whoever supports your portal. '
                                  . 'The change that stopped, and what the database said: ' . $stopped;
                     }
                 }
@@ -2840,19 +2882,9 @@ function installApplyUpgrades(\mysqli $db, string $sqlDir, bool $waitingOnly): s
 {
     $recorded = [];
     if ($waitingOnly === true) {
-        try {
-            $rs = $db->query('SELECT `filename` FROM `tblMigrations`');
-            while (is_array($row = $rs->fetch_row()) === true) {
-                $recorded[(string) $row[0]] = true;
-            }
-            $rs->free();
-        } catch (\mysqli_sql_exception $e) {
-            // 1146: there is no such table, so nothing is recorded as done.
-            // Any other failure means "we cannot tell", which must never be
-            // read as "none", or the whole set would run over a working portal.
-            if ($e->getCode() !== 1146) {
-                return 'the list of changes already made (tblMigrations) — ' . $e->getMessage();
-            }
+        $recorded = installRecordedUpgrades($db);
+        if (is_string($recorded) === true) {
+            return $recorded;
         }
     }
 
@@ -2866,9 +2898,9 @@ function installApplyUpgrades(\mysqli $db, string $sqlDir, bool $waitingOnly): s
         if (isset($recorded[$name]) === true) {
             continue;
         }
-        $sql = file_get_contents($file);
-        if ($sql === false || trim($sql) === '') {
-            continue;
+        $sql = installReadSql($file);
+        if ($sql === '') {
+            return $name . ' — the file is empty or cannot be read. Upload the folder _sql again from the package.';
         }
         $error = installLoadScript($db, $sql);
         if ($error !== '') {
@@ -2943,23 +2975,91 @@ function installCatchUpPastFailures(string $sqlDir): void
  * 👥 How many accounts the database holds: every row of the table of people,
  * switched on or off, administrator or not.
  *
- * @return int The count; -1 when there is no such table or it could not be
- *             read (a database that was built only part of the way).
+ * @return int The count; INSTALL_NO_ACCOUNTS_TABLE when there is no such table
+ *             (so there are none); INSTALL_ACCOUNTS_UNREADABLE when it is there
+ *             and would not answer, which is never to be read as "none".
  */
 function installAccountCount(\mysqli $db): int
 {
     try {
         $result = $db->query('SELECT COUNT(*) FROM tblUsers');
         if ($result === false) {
-            return -1;
+            return INSTALL_ACCOUNTS_UNREADABLE;
         }
         $count = (int) ($result->fetch_row()[0] ?? 0);
         $result->free();
 
         return $count;
-    } catch (\mysqli_sql_exception) {
-        return -1;
+    } catch (\mysqli_sql_exception $e) {
+        // 1146: there is no such table.
+        return $e->getCode() === 1146 ? INSTALL_NO_ACCOUNTS_TABLE : INSTALL_ACCOUNTS_UNREADABLE;
     }
+}
+
+/**
+ * 📋 The upgrades this database records as made, for a database that holds
+ * accounts.
+ *
+ * @return array<string,true>|string The file names as keys; or, when there is
+ *         no usable list, why, as the end of a sentence. A missing or empty
+ *         list is never "nothing has been made": running every upgrade over a
+ *         portal with people in it moves them between organisations.
+ */
+function installRecordedUpgrades(\mysqli $db): array|string
+{
+    $noList   = 'it has no list of the changes already made to it (the table tblMigrations is missing or empty).';
+    $recorded = [];
+    try {
+        $rs = $db->query('SELECT `filename` FROM `tblMigrations`');
+        while (is_array($row = $rs->fetch_row()) === true) {
+            $recorded[(string) $row[0]] = true;
+        }
+        $rs->free();
+    } catch (\mysqli_sql_exception $e) {
+        return $e->getCode() === 1146 ? $noList
+            : 'the list of changes already made to it (tblMigrations) could not be read: ' . $e->getMessage() . '.';
+    }
+
+    return $recorded === [] ? $noList : $recorded;
+}
+
+/**
+ * The words of one SQL file; '' when it is missing, cannot be read or is empty.
+ */
+function installReadSql(string $path): string
+{
+    $sql = is_file($path) === true && is_readable($path) === true ? file_get_contents($path) : false;
+
+    return is_string($sql) === true && trim($sql) !== '' ? $sql : '';
+}
+
+/**
+ * 📦 The first upgrade file that did not arrive whole: one that the install
+ * script records as made, or that is in the folder, and is missing, empty or
+ * unreadable. '' when all are there (or when the script itself cannot be read,
+ * which the build step says for itself).
+ */
+function installIncompleteUpgrade(string $sqlDir): string
+{
+    $script = installReadSql($sqlDir . DIRECTORY_SEPARATOR . 'full_schema.sql');
+    if ($script === '') {
+        return '';
+    }
+    preg_match_all(
+        '/INTO\s+`?tblMigrations`?\s*\(\s*`?filename`?\s*\)\s*(?:VALUES\s*\(|SELECT)\s*\'(\d{3}_[^\']+\.sql)\'/',
+        $script,
+        $listed
+    );
+    $here  = glob($sqlDir . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql');
+    $names = array_unique(array_merge($listed[1], array_map('basename', is_array($here) === true ? $here : [])));
+    sort($names, SORT_STRING);
+    foreach ($names as $name) {
+        if (installReadSql($sqlDir . DIRECTORY_SEPARATOR . $name) === '') {
+            return $name;
+        }
+    }
+
+    return '';
 }
 
 /**
@@ -4386,8 +4486,12 @@ header('X-Robots-Tag: noindex, nofollow');
             $esc         = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
             $installedV  = $esc($stateInfo['installed_version'] ?? '');
             $isFinished  = str_starts_with($kind, 'finished-');
-            $canContinue = ($kind === 'unfinished');
-            $canWipe     = ($kind === 'unfinished' || $kind === 'foreign' || $isFinished === true);
+            // When the accounts could not be read, neither carrying on nor
+            // wiping is offered: there may be people in there.
+            $unreadable  = ($stateInfo['accounts'] ?? null) === INSTALL_ACCOUNTS_UNREADABLE;
+            $canContinue = ($kind === 'unfinished' && $unreadable === false);
+            $canWipe     = (($kind === 'unfinished' || $kind === 'foreign' || $isFinished === true) && $unreadable === false);
+            $canConnect  = ($kind === 'finished-older' || $kind === 'finished-same');
             $notOurs     = is_array($stateInfo['notOurs'] ?? null) === true ? array_values($stateInfo['notOurs']) : [];
             $policyArr  = (array) (require INSTALL_ROOT
                 . DIRECTORY_SEPARATOR . '_install'
@@ -4396,9 +4500,7 @@ header('X-Robots-Tag: noindex, nofollow');
                 ? (is_string($_SERVER['HTTP_HOST'] ?? null) === true ? $_SERVER['HTTP_HOST'] : 'DROP')
                 : 'DROP';
             // 🪪 Which database this page is about, and 👥 how many accounts
-            //    it held when it was looked at: -1 when they could not be
-            //    counted (no table of people, in a database built only part
-            //    of the way).
+            //    it held when it was looked at: see installAccountCount().
             $existingDb       = is_array($_SESSION['install_db'] ?? null) === true ? $_SESSION['install_db'] : [];
             $existingAccounts = is_int($stateInfo['accounts'] ?? null) === true ? $stateInfo['accounts'] : -1;
             $existingAdmins   = is_int($stateInfo['administrators'] ?? null) === true ? $stateInfo['administrators'] : -1;
@@ -4456,7 +4558,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     These files are not connected to it yet.
                     <strong>If you want to keep it, do not wipe it.</strong>
                     Choose &ldquo;Connect these files to this portal&rdquo; below.
-                    If you want to start again instead, you can wipe it.
+                    <?php if ($canWipe === true): ?>If you want to start again instead, you can wipe it.<?php endif; ?>
                 </div>
             <?php elseif ($kind === 'finished-newer'): ?>
                 <?php $unknown = (int) ($stateInfo['unknownApplied'] ?? 0); ?>
@@ -4466,7 +4568,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <?php else: ?>
                         This database holds a portal that has been upgraded further than these files: it records version <code><?php echo $installedV; ?></code> while these files are <code><?php echo $esc(INSTALL_VERSION); ?></code>.
                     <?php endif; ?>
-                    These files cannot run it. Upload the package it was last upgraded with, or a newer one, and try again. Or wipe it below and start again.
+                    These files cannot run it. Upload the package it was last upgraded with, or a newer one, and try again.<?php if ($canWipe === true): ?> Or wipe it below and start again.<?php endif; ?>
                 </div>
             <?php elseif ($kind === 'finished-unclear'): ?>
                 <div class="alert alert-warning" id="install-existing-unclear">
@@ -4474,7 +4576,7 @@ header('X-Robots-Tag: noindex, nofollow');
                     <?php echo in_array('tblUsers', (array) ($stateInfo['notes'] ?? []), true) === true
                         ? 'the table of accounts (<code>tblUsers</code>)'
                         : 'the list of upgrades already applied (<code>tblMigrations</code>)'; ?>
-                    is missing or cannot be read, so it cannot be carried on with. You can wipe it below, or use a new, empty database.
+                    is missing or cannot be read, so it cannot be carried on with. <?php echo $canWipe === true ? 'You can wipe it below, or use' : 'Use'; ?> a new, empty database.
                 </div>
             <?php elseif ($kind === 'foreign'): ?>
                 <div class="alert alert-warning" id="install-existing-foreign">
@@ -4503,12 +4605,14 @@ header('X-Robots-Tag: noindex, nofollow');
                     <strong>It holds <?php echo $existingAccounts === 1 ? '1 account' : (int) $existingAccounts . ' accounts'; ?>:</strong> people who can sign in to a portal. Wiping it removes <?php echo $existingAccounts === 1 ? 'that account' : 'every one of them'; ?>, with everything else in it.
                 <?php elseif ($existingAccounts === 0): ?>
                     <strong>It holds no accounts:</strong> nobody has been added to it yet.
+                <?php elseif ($existingAccounts === INSTALL_NO_ACCOUNTS_TABLE): ?>
+                    It has no table of accounts (<code>tblUsers</code>), so there are none in it to count.
                 <?php else: ?>
-                    The installer could not count the accounts in it, because the table that holds them is not there or cannot be read.
+                    <strong>The installer could not read the table of accounts</strong>, so it cannot tell whether anybody&rsquo;s account is in it, and it will not wipe or build into it. Wait a minute, press Back and type the database details again; if this page says the same, send it to whoever supports your portal.
                 <?php endif; ?>
             </p>
 
-            <?php if ($canWipe === false): ?>
+            <?php if ($canWipe === false && $canConnect === false): ?>
                 <div class="d-flex justify-content-between">
                     <a href="?step=2" class="btn btn-outline-secondary">&larr; Back</a>
                 </div>
@@ -4519,7 +4623,7 @@ header('X-Robots-Tag: noindex, nofollow');
                 <input type="hidden" name="action" value="install_action">
                 <input type="hidden" name="step"   value="2.5">
 
-                <?php if ($kind === 'finished-older' || $kind === 'finished-same'): ?>
+                <?php if ($canConnect === true): ?>
                 <div class="install-card mb-3" style="padding:1rem;border:1px solid var(--bs-border-color);border-radius:.5rem;">
                     <div class="form-check">
                         <input class="form-check-input" type="radio"
@@ -4561,6 +4665,7 @@ header('X-Robots-Tag: noindex, nofollow');
                 </div>
                 <?php endif; ?>
 
+                <?php if ($canWipe === true): ?>
                 <div class="install-card mb-3" style="padding:1rem;border:1px solid var(--bs-border-color);border-radius:.5rem;">
                     <div class="form-check">
                         <input class="form-check-input" type="radio"
@@ -4588,6 +4693,7 @@ header('X-Robots-Tag: noindex, nofollow');
                         </div>
                     </div>
                 </div>
+                <?php endif; ?>
 
                 <div class="d-flex justify-content-between">
                     <a href="?step=2" class="btn btn-outline-secondary">&larr; Back</a>

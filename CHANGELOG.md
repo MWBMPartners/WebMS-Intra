@@ -3,6 +3,23 @@
 
 ## [Unreleased] (alpha)
 
+### "Carry on" over an older database, small faults, and version 1.6.3 (29 December 2026)
+
+- **Installer, "Carry on" (#1277).** A database that holds accounts is brought up to date one change at a time before
+  the install script is loaded, so people are no longer all added to the first organisation; one that holds none and
+  cannot take the script is caught up first. Upgrade harness phase 8 guards it. Every upgrade file is checked to be
+  present and not empty before anything changes, and a database with accounts but no record of its upgrades is left
+  alone. Known limit: a database with accounts where "Carry on" already failed once with an earlier package stays
+  stopped (nothing is lost).
+- **Membership switched back on (#1129).** Old administrator rights no longer come back with it, by "Add", an
+  accepted invitation, rehire or the Active tick. Roles, departments, groups and grants do; "Add" says which.
+- Security and privacy: pages follow the security-header settings (#1109; the strict-transport header is now what the
+  setting says, one year without preload by default); a withdrawn invitation cannot be accepted mid-way (#1115); the
+  public event page no longer takes its address from the request (#636); attendance no longer links a draft event from
+  the form (#1273).
+- Smaller fixes: #1072, #1074, #682, #1157 (sender name), #1038, #614, #1278, #1279, #1117, #1027, #1143, #1150,
+  and the rest of #1282.
+
 ### Automatic upgrade findings, and what an error report sends (29 December 2026; #1282, #1094; version 1.6.2)
 
 - The package's file list ends with `# end N`, so a list cut short at a line end is not accepted. While that list is
@@ -42,7 +59,7 @@ During an emergency shutdown nothing upgrades by itself.
 
 ### Product fixes (26 December 2026)
 
-- **Install script over an older database.** `web/_sql/full_schema.sql` updated `tblAttendanceServiceTypes.ageGroup` without first adding it, so the installer's "carry on" choice stopped with error 1054 on a database made before migration 509. (Databases older than about 21 September 2026 can still stop on other columns: #1277.) The script now adds 509's columns, index and link when they are missing (the same guarded statements as the migration).
+- **Install script over an older database.** `web/_sql/full_schema.sql` updated `tblAttendanceServiceTypes.ageGroup` without first adding it, so the installer's "carry on" choice stopped with error 1054 on a database made before migration 509. The script now adds 509's columns, index and link when they are missing (the same guarded statements as the migration).
 - **`/attendance?type=` with an unknown type** answered 500 on MySQL (error 1055): the empty-result condition was `1 = 0` in a grouped query. It is now `s.sessionID = 0`.
 ### Organisations save and an install-guide sentence (26 December 2026; #1227 item 1)
 

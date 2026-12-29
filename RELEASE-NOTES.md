@@ -56,7 +56,17 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
-- This update is version 1.6.2. It includes everything in 1.6.1.
+- This update is version 1.6.3. It includes everything in 1.6.1 and 1.6.2.
+- Choosing "Carry on" in the installer over an older database now works, and no longer adds every account to the first
+  organisation. Back up first. If "Carry on" already failed once with an earlier zip, it may still stop: nothing is
+  lost, but ask for help.
+- The installer now stops, before changing anything, if a database upgrade file did not upload properly.
+- Someone whose membership is switched back on no longer gets their old administrator rights with it.
+- The security headers now follow what is set in Settings. By default browsers are told to insist on a secure
+  connection for one year rather than two.
+- New installations send e-mail under the organisation's name.
+- A giving statement that cannot be made says why, and the health page reports a missing PDF library.
+- Several smaller fixes to invitations, attendance, asset locations, event pictures, imports and wording.
 - Error reports no longer carry what somebody typed into a search box, such as a name. Records made before this
   update are not changed.
 - Finishing an update copes better with a part-uploaded package and with a logo file it cannot read, and its messages
