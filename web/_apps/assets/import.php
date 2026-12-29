@@ -171,9 +171,9 @@ function assets_import_count_data_rows(string $raw, string $delimiter): int
     }
     fwrite($fh, $raw);
     rewind($fh);
-    fgetcsv($fh, 0, $delimiter);
+    fgetcsv($fh, 0, $delimiter, '"', '\\');
     $count = 0;
-    while (fgetcsv($fh, 0, $delimiter) !== false) {
+    while (fgetcsv($fh, 0, $delimiter, '"', '\\') !== false) {
         $count++;
     }
     fclose($fh);
@@ -454,7 +454,7 @@ function assets_import_parse_csv(string $raw, array $mapping, string $delimiter,
     }
     fwrite($fh, $raw);
     rewind($fh);
-    fgetcsv($fh, 0, $delimiter); // header — already consumed to build $mapping
+    fgetcsv($fh, 0, $delimiter, '"', '\\'); // header — already consumed to build $mapping
 
     $rows         = [];
     $skippedBlank = 0;
@@ -462,7 +462,7 @@ function assets_import_parse_csv(string $raw, array $mapping, string $delimiter,
     $seenTags     = [];
     $seenSerials  = [];
 
-    while (($cells = fgetcsv($fh, 0, $delimiter)) !== false) {
+    while (($cells = fgetcsv($fh, 0, $delimiter, '"', '\\')) !== false) {
         $rowNum++;
         $built = assets_import_build_row($cells, $mapping, $rowNum, $categoryMap, $locationMap, $autoCreateRefs);
         if ($built['skip'] === true) {
@@ -603,7 +603,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $fh = fopen('php://temp', 'r+');
         fwrite($fh, $raw);
         rewind($fh);
-        $headerRow = fgetcsv($fh, 0, $delimiter);
+        $headerRow = fgetcsv($fh, 0, $delimiter, '"', '\\');
         fclose($fh);
         if ($headerRow === false || count($headerRow) === 0) {
             $_SESSION['flash_msg']  = 'Could not read a header row from this file.';

@@ -55,7 +55,7 @@ $parseCsv = static function (string $tmpFile) use ($siteId, $mysqli): array {
     if ($handle === false) {
         return ['rows' => [], 'errors' => ['Could not open uploaded file.']];
     }
-    $header = fgetcsv($handle);
+    $header = fgetcsv($handle, null, ',', '"', '\\');
     if ($header === false) {
         fclose($handle);
         return ['rows' => [], 'errors' => ['Empty file.']];
@@ -86,7 +86,7 @@ $parseCsv = static function (string $tmpFile) use ($siteId, $mysqli): array {
 
     $rows = [];
     $rowNum = 1;
-    while (($data = fgetcsv($handle)) !== false) {
+    while (($data = fgetcsv($handle, null, ',', '"', '\\')) !== false) {
         $rowNum++;
         if (count(array_filter($data, fn ($v) => trim((string) $v) !== '')) === 0) {
             continue;

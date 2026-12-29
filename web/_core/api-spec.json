@@ -2251,7 +2251,7 @@
             "description": "Every web address tried for the event was taken by another event at the moment it was being saved, three times running — something else was creating events with the same title on the same day at the same time. Nothing was created; sending the request again is safe. A title already used, even by a deleted event, is NOT this: that event simply gets the next free address (#883)."
           },
           "422": {
-            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an unknown time zone, an incomplete map position or a malformed what3words address. The message says which. Nothing was saved."
+            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an unknown time zone, an incomplete map position or a malformed what3words address. A `categoryID` or `typeID` that is not one of this organisation’s own is refused too (#885). The message says which. Nothing was saved."
           },
           "429": {
             "description": "Too many requests on this API key. Only a request authenticated by a bearer key can be refused this way — a sign-in session is not rate-limited here — and a `Retry-After` header says how long to wait. The ceiling and the window are installation settings, 300 requests per 5 minutes by default.",
@@ -2314,7 +2314,7 @@
             "description": "Admin required, or CSRF failed, or a request asked to change whether the event is on the public website (`showOnWebsite`, `websiteFrom`, `websiteUntil`) without the permission \"Choose what appears on the public website\" — which an API key never has (#493, D-077). Nothing was saved."
           },
           "422": {
-            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an incomplete map position or a malformed what3words address. The message says which. Nothing was saved."
+            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an incomplete map position or a malformed what3words address. A `categoryID` or `typeID` that is not one of this organisation’s own is refused too (#885). The message says which. Nothing was saved."
           },
           "409": {
             "description": "The event is a suggestion still waiting to be approved (`submissionStatus` is `pending`), and the request asked to set `status` to anything but `draft`. A pending suggestion is published only by being approved on the portal's moderation page, which is also what e-mails the person who suggested it (#965, D-169). Nothing was saved."
@@ -5052,7 +5052,7 @@
             }
           },
           "422": {
-            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an unknown time zone, an incomplete map position or a malformed what3words address. The message says which. Nothing was saved."
+            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an unknown time zone, an incomplete map position or a malformed what3words address. A `categoryID` or `typeID` that is not one of this organisation’s own is refused too (#885). The message says which. Nothing was saved."
           },
           "405": {
             "description": "Method not allowed for this resource/shape — see the `Allow` response header for the verbs this resource actually supports.",
@@ -5282,7 +5282,7 @@
             }
           },
           "422": {
-            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an incomplete map position or a malformed what3words address. The message says which. Nothing was saved."
+            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an incomplete map position or a malformed what3words address. A `categoryID` or `typeID` that is not one of this organisation’s own is refused too (#885). The message says which. Nothing was saved."
           },
           "409": {
             "description": "The event is a suggestion still waiting to be approved (`submissionStatus` is `pending`), and the request asked to set `status` to anything but `draft`. A pending suggestion is published only by being approved on the portal's moderation page, which is also what e-mails the person who suggested it (#965, D-169). Nothing was saved."
@@ -5416,7 +5416,7 @@
             }
           },
           "422": {
-            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an incomplete map position or a malformed what3words address. The message says which. Nothing was saved."
+            "description": "A field is not a value the portal accepts — among them `showOnWebsite`, `websiteFrom` or `websiteUntil`, or a last website day before the first (#493), an incomplete map position or a malformed what3words address. A `categoryID` or `typeID` that is not one of this organisation’s own is refused too (#885). The message says which. Nothing was saved."
           },
           "409": {
             "description": "The event is a suggestion still waiting to be approved (`submissionStatus` is `pending`), and the request asked to set `status` to anything but `draft`. A pending suggestion is published only by being approved on the portal's moderation page, which is also what e-mails the person who suggested it (#965, D-169). Nothing was saved."

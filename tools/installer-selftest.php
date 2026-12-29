@@ -195,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 198; // 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 199; // + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -2930,6 +2930,8 @@ ok('S01 on a new database the administrator page asks for the organisation\'s na
     && n($rDb, 'SELECT COUNT(*) AS n FROM `tblUsers`') === 0 && $nameOf() === 'Portal' && setting($rDb, 'site.name') === 'Portal', said($noName) . ' | ' . said($badName) . ' | ' . said($tooLong));
 
 $sMade = post($sJar, '/?step=4', ['org_name' => '  ' . $orgName . '  '] + $person);
+ok('S02b and the e-mail "From name" starts as the organisation\'s name, not "Portal" (#1157)',
+    setting($rDb, 'mail.defaultFromName') === $orgName, setting($rDb, 'mail.defaultFromName'));
 ok('S02 a good name is stored as typed, without the spaces around it, in the organisation\'s own row AND in the installation-wide site.name setting, which is still one row',
     $sMade['status'] === 302 && $sMade['location'] === '?step=4.5' && $nameOf() === $orgName && setting($rDb, 'site.name') === $orgName
     && n($rDb, "SELECT COUNT(*) AS n FROM `tblSettings` WHERE `settingKey` = 'site.name'") === 1 && n($rDb, 'SELECT COUNT(*) AS n FROM `tblSites`') === 1, said($sMade) . ' | ' . $nameOf() . ' | ' . setting($rDb, 'site.name'));

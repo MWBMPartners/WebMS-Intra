@@ -693,16 +693,6 @@ $typeRefusalWords = [
     'venues/import'          => 'Unsupported file',
 ];
 $uploadedVideo = '';
-/**
- * Deprecations that are NOT this package's and are tracked elsewhere, by the
- * handler that reaches them. Each is printed, never silently passed, and the
- * note says when it has gone so the line can be deleted.
- *
- * #1038: `Venues::parseWorkbook()` calls `fgetcsv()` without its `escape`
- * argument, which PHP 8.4 and 8.5 deprecate. Found by THIS test on its first
- * run; `Venues.php` was being changed by another package, so it is left.
- */
-$knownElsewhere = ['venues/import' => ['fgetcsv(): the $escape parameter must be provided', '#1038']];
 foreach ($uploads as $name => $u) {
     $e0 = $errorMark();
     $l0 = $logMark();
@@ -738,16 +728,7 @@ foreach ($uploads as $name => $u) {
     $finfo  = array_values(array_filter($found, static fn (string $l): bool => stripos($l, 'finfo') !== false));
     $others = array_values(array_filter($found, static fn (string $l): bool => stripos($l, 'finfo') === false));
     check("U {$name}: NO finfo deprecation was recorded, in tblErrors or the PHP log", $finfo, []);
-    if (isset($knownElsewhere[$name]) === true) {
-        [$words, $issue] = $knownElsewhere[$name];
-        $unknown = array_values(array_filter($others, static fn (string $l): bool => str_contains($l, $words) === false));
-        check("U {$name}: and no OTHER deprecation either, apart from {$issue}'s", $unknown, []);
-        echo count($others) > 0
-            ? "      note: {$issue} still writes " . count($others) . " deprecation line(s) here, as expected until it is fixed\n"
-            : "      note: {$issue}'s deprecation has GONE — delete its line from \$knownElsewhere\n";
-    } else {
-        check("U {$name}: and no OTHER deprecation either", $others, []);
-    }
+    check("U {$name}: and no OTHER deprecation either", $others, []);
 }
 
 // What the type check decided, read back: the stored type of each accepted file.

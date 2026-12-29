@@ -2139,7 +2139,7 @@ class Venues
         $rows = [];
         $rowNum = 0;
         $dataRowCount = 0;
-        while (($cells = fgetcsv($handle)) !== false) {
+        while (($cells = fgetcsv($handle, null, ',', '"', '\\')) !== false) {
             $rowNum++;
             $isEmpty = count(array_filter($cells, static fn ($c): bool => trim((string) $c) !== '')) === 0;
             if ($isEmpty === true) {

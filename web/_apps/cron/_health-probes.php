@@ -501,6 +501,18 @@ function maintenance_health_probes(\mysqli $db): array
                 : 'Missing: ' . implode(', ', $missing)),
     ];
 
+    // 📄 #614: the library that makes PDFs is uploaded separately, and without
+    //    it nothing else says so except the error log.
+    $pdfThere = \Portal\Core\Pdf::isInstalled();
+    $probes['PDF library'] = $pdfThere === true
+        ? ['state' => 'ok', 'label' => 'Installed', 'detail' => 'PDF files can be made.']
+        : [
+            'state'  => 'warn',
+            'label'  => 'Missing',
+            'detail' => 'Giving statements and some other PDF files cannot be made. Upload the dompdf library to the '
+                . '_libraries/dompdf/ folder beside _core (the installation package includes it).',
+        ];
+
     // 8. Maintenance flag
     $maintFlag = (string) (App::settings()['portal']['maintenance']['active'] ?? '0');
     $probes['Maintenance mode'] = [

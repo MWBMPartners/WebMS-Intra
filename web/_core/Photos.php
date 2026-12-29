@@ -267,7 +267,8 @@ class Photos
 
     /**
      * Stream a photo. With `$stripExif` the bytes sent are a copy made by
-     * `ImageClean` (no hidden details, right way up, at most 2000 pixels);
+     * `ImageClean` (no hidden details; right way up and at most 2000 pixels
+     * where this server can open the picture, else as stripped, full size);
      * the stored file is never rewritten. Where no clean copy can be made (no
      * GD, too large, damaged, animated) NOTHING is sent and false is answered:
      * a missing picture, never somebody's location (#1264).

@@ -111,7 +111,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>
     <ul class="mb-3">
         <li><strong>A gift is missing</strong> - gifts are recorded by the treasurer, so a cheque or cash gift may take time to appear.</li>
-        <li><strong>Failed to generate statement</strong> - try again later; if it keeps happening, tell your treasurer.</li>
+        <li><strong>Statements cannot be made at the moment</strong> - nothing is wrong with your gifts. Please tell an administrator, and try again later.</li>
     </ul>
 </section>
 <?php endif; ?>

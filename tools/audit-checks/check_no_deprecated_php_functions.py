@@ -49,10 +49,17 @@ WHERE THE LIST COMES FROM
     A function the running PHP does not have at all (an extension that is not
     installed) is still refused if it is in MEASURED_85: the name is enough.
 
+ONE DEPRECATED ARGUMENT IS ALSO CHECKED (#1038)
+    `fgetcsv()`, `fputcsv()` and `str_getcsv()` write a deprecation on PHP 8.4
+    and 8.5 when the `$escape` argument is left out. A call to any of them must
+    give it, by position (the 5th, 5th and 4th argument) or by name. A call
+    that unpacks a list (`...$args`) is refused too, because it cannot be
+    counted. Pass `'\\'` to keep the old reading, or `''`.
+
 WHAT IS DELIBERATELY NOT HERE
-    Deprecations that are not about a whole FUNCTION — a deprecated argument,
-    a deprecated constant, the backtick operator, implicit nullable types —
-    are not seen. `ReflectionFunction::isDeprecated()` answers only "is calling
+    Other deprecations that are not about a whole FUNCTION — any other
+    deprecated argument, a deprecated constant, the backtick operator, implicit
+    nullable types — are not seen. `ReflectionFunction::isDeprecated()` answers only "is calling
     this function at all deprecated". Those other kinds need their own checks,
     and `php -l` does not see most of them either (it exits 0 on a
     deprecation).
@@ -172,6 +179,8 @@ foreach (get_defined_functions()['internal'] as $fn) {
     if ((new ReflectionFunction($fn))->isDeprecated() === true) { $names[strtolower($fn)] = true; }
 }
 $hits = []; $scanned = 0;
+// name => how many arguments it takes to reach `$escape` (#1038)
+$csv = ['fgetcsv' => 5, 'fputcsv' => 5, 'str_getcsv' => 4];
 foreach (array_slice($argv, 2) as $root) {
     if (is_dir($root) === false) { continue; }
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
@@ -185,7 +194,8 @@ foreach (array_slice($argv, 2) as $root) {
             if (in_array($t[0], [T_STRING, T_NAME_FULLY_QUALIFIED], true) === false) { continue; }
             $bare = ltrim($t[1], '\\');
             if (str_contains($bare, '\\') === true) { continue; }
-            if (isset($names[strtolower($bare)]) === false) { continue; }
+            $need = $csv[strtolower($bare)] ?? 0;
+            if (isset($names[strtolower($bare)]) === false && $need === 0) { continue; }
             // A CALL: the next real token is `(`. Without this a constant or
             // class of the same name would be reported.
             $next = null;
@@ -210,6 +220,27 @@ foreach (array_slice($argv, 2) as $root) {
                     $before = $tokens[$k]; break;
                 }
                 if (is_array($before) && $before[0] === T_FUNCTION) { continue; }
+            }
+            if ($need > 0 && isset($names[strtolower($bare)]) === false) {
+                // Count the arguments at the call's own bracket depth.
+                $depth = 0; $args = 0; $inArg = false; $named = false; $unpacked = false; $last = null;
+                for ($k = $i + 1; $k < $n; $k++) {
+                    $x = $tokens[$k];
+                    if (is_array($x) && in_array($x[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) { continue; }
+                    $text = is_array($x) ? $x[1] : $x;
+                    $opens = in_array($text, ['(', '[', '{'], true) || (is_array($x) && in_array($x[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE], true));
+                    if (in_array($text, [')', ']', '}'], true)) { $depth--; if ($depth === 0) { break; } }
+                    if ($depth === 1 && $text === ',') { $inArg = false; $last = $text; continue; }
+                    if ($depth === 1 && $inArg === false) { $args++; $inArg = true; }
+                    if ($depth === 1 && is_array($x) && $x[0] === T_ELLIPSIS) { $unpacked = true; }
+                    if ($depth === 1 && $text === ':' && is_array($last) && $last[1] === 'escape') { $named = true; }
+                    if ($opens) { $depth++; }
+                    $last = $x;
+                }
+                if ($named === false && ($unpacked === true || $args < $need)) {
+                    $hits[] = ['file' => $f->getPathname(), 'line' => $t[2], 'name' => strtolower($bare), 'escape' => true];
+                }
+                continue;
             }
             $hits[] = ['file' => $f->getPathname(), 'line' => $t[2], 'name' => strtolower($bare)];
         }
@@ -261,12 +292,16 @@ def judge(roots, repo, pending, quiet=False):
     found = {}
     faults = []
     lines = {}
+    no_escape = []
     for h in data["hits"]:
         here = pathlib.Path(h["file"]).resolve()
         try:
             shown = str(here.relative_to(repo.resolve()))
         except ValueError:
             shown = str(here)
+        if h.get("escape") is True:
+            no_escape.append("    %s:%d  %s()" % (shown, h["line"], h["name"]))
+            continue
         key = (shown, h["name"])
         found[key] = found.get(key, 0) + 1
         lines.setdefault(key, []).append("    %s:%d  %s()" % (shown, h["line"], h["name"]))
@@ -285,7 +320,14 @@ def judge(roots, repo, pending, quiet=False):
         elif got < want:
             stale.append(key)
 
-    if len(faults) == 0 and len(stale) == 0:
+    if len(no_escape) > 0:
+        say("✗ %d CSV call(s) leave out the $escape argument (#1038):" % len(no_escape))
+        for f in no_escape:
+            say(f)
+        say("  PHP 8.4 and 8.5 write a 'Deprecated' line to the error log for each.")
+        say("  Give it: '\\\\' keeps the old reading.")
+
+    if len(faults) == 0 and len(stale) == 0 and len(no_escape) == 0:
         say("✓ no call to a deprecated PHP function (%d PHP files read, %d functions refused)"
             % (data["scanned"], data["listed"]))
         if len(pending) > 0:
@@ -360,6 +402,18 @@ def selftest() -> int:
         ("8.6: a method is_long is fine", "<?php $o->is_long();",                                          False),
         ("is_int is fine",                "<?php is_int(1);",                                              False),
         ("spl_object_id is fine",         "<?php spl_object_id($o);",                                      False),
+        # #1038: the escape argument of the three CSV functions.
+        ("csv: fgetcsv bare",             "<?php fgetcsv($h);",                                            True),
+        ("csv: fgetcsv with 3",           "<?php fgetcsv($h, 0, ',');",                                    True),
+        ("csv: fgetcsv with 5",           "<?php fgetcsv($h, null, ',', '\"', '\\\\');",                     False),
+        ("csv: a named escape",           "<?php fgetcsv($h, escape: '');",                                False),
+        ("csv: an unpacked list",         "<?php fgetcsv(...$args);",                                      True),
+        ("csv: fputcsv, commas in a list", "<?php fputcsv($o, ['a', 'b', 'c', 'd', 'e']);",                True),
+        ("csv: fputcsv trailing comma",   "<?php fputcsv($o, $r, ',', '\"',);",                            True),
+        ("csv: fputcsv with 5",           "<?php fputcsv($o, f($a, $b), ',', '\"', '');",                  False),
+        ("csv: str_getcsv with 3",        "<?php str_getcsv($s, ',', '\"');",                              True),
+        ("csv: str_getcsv with 4",        "<?php str_getcsv($s, ',', '\"', '');",                          False),
+        ("csv: a method of that name",    "<?php $a->fgetcsv($h);",                                        False),
         ("a method after a ::class",      "<?php namespace A;\n$c = K::class;\nclass K { function imagedestroy() {} }\nimagedestroy($i);", True),
     ]
     failures = 0

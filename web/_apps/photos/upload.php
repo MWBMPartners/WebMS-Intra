@@ -216,7 +216,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <?php endif; ?>
 
 <h1 class="mb-3"><i class="fa-solid fa-upload me-2"></i>Upload photos</h1>
-<p class="text-secondary">Photos are reviewed by a moderator before publishing. Hidden details, such as where a photo was taken, are removed, and very large pictures are made smaller. Up to <?php echo (int) Photos::MAX_PER_POST; ?> photos at once, each max <?php echo (int) $maxMb; ?> MB. JPEG / PNG / WebP.</p>
+<p class="text-secondary">Photos are reviewed by a moderator before publishing. Hidden details, such as where a photo was taken, are removed. Very large pictures are made smaller where this server can manage it; otherwise a large JPEG keeps its full size. Up to <?php echo (int) Photos::MAX_PER_POST; ?> photos at once, each max <?php echo (int) $maxMb; ?> MB. JPEG / PNG / WebP.</p>
 
 <form method="post" enctype="multipart/form-data" class="card"><div class="card-body row g-3">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">

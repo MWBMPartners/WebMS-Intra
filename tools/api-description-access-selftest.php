@@ -725,6 +725,8 @@ function suite(): array
     $put('B03', "an organisation's administrator gets the description", isDescription($o) === true, said($o));
     $g = req($jars['global'], 'GET', '/openapi.json');
     $put('B04', 'a global administrator gets the description', isDescription($g) === true, said($g));
+    // #1157: the version served is the running portal's, not the number typed into the file.
+    $put('B04v', 'the description gives the portal\'s own version', (json_decode($g['body'], true)['info']['version'] ?? '') === (string) (require dirname(__DIR__) . "/web/_core/version.php"), (string) (json_decode($g['body'], true)['info']['version'] ?? '?'));
     q('UPDATE `tblApiKeys` SET `lastUsedAt` = NULL WHERE `name` LIKE ?', 's', [KEY_NAME . '%']);
     $kv   = req('', 'GET', '/openapi.json', null, $bearer($keys['valid']));
     $used = q('SELECT `lastUsedAt` FROM `tblApiKeys` WHERE `keyHash` = ?', 's', [hash('sha256', $keys['valid'])]);

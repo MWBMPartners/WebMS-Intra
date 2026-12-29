@@ -6,8 +6,8 @@
  * -----------------------------------------------------------------------------
  * A photo from a phone carries hidden details: where it was taken (GPS), the
  * phone's make, the time. A notice picture is shown to the public, so the copy
- * that is SERVED has all of that removed and is no bigger than 2000 pixels on
- * its longest side. The caller keeps the picture as it was sent, privately and
+ * that is SERVED has all of that removed and, where this server can open the
+ * picture, is no bigger than 2000 pixels on its longest side. The caller keeps the picture as it was sent, privately and
  * never served (as the photo gallery does, `Photos`); this class only makes the
  * clean copy and says what it did.
  *
@@ -44,7 +44,7 @@ namespace Portal\Core;
 
 final class ImageClean
 {
-    /** The longest side, in pixels, of a served picture. */
+    /** The longest side, in pixels, a picture is scaled down to (one that cannot be opened keeps its size). */
     public const MAX_EDGE = 2000;
 
     /**

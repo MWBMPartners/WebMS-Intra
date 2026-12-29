@@ -87,13 +87,17 @@ if (is_array($spec) === false) {
     exit();
 }
 
-// 🏷️ Rewrite the info block — leave description, version, license,
-//    and everything else alone. Only the fields that name the product
-//    or its publisher are overridden.
+// 🏷️ Rewrite the info block — leave description, license and everything
+//    else alone. Only the version and the fields that name the product or
+//    its publisher are overridden.
 if (isset($spec['info']) === false || is_array($spec['info']) === false) {
     $spec['info'] = [];
 }
 $spec['info']['title'] = $productName . ' REST API';
+// 📌 #1157: the version is the running portal's (_core/version.php), so the
+//    description can never fall behind the package. The number in the file is
+//    not served.
+$spec['info']['version'] = PORTAL_VERSION;
 
 // 📞 contact.name = the installation's publisher; contact.url = the
 //    publisher's website, from the installation's own setting, or NO link.

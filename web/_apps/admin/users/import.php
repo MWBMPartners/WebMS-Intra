@@ -90,7 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Could not read the uploaded file.';
             } else {
                 // 📋 Read header row
-                $header = fgetcsv($handle);
+                $header = fgetcsv($handle, null, ',', '"', '\\');
                 if ($header === false || count($header) < 2) {
                     $error = 'CSV must have at least 2 columns: fullName, emailAddress';
                 } else {
@@ -127,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $emailTooManyRows = 0;
 
                         $rowNum = 1;
-                        while (($row = fgetcsv($handle)) !== false) {
+                        while (($row = fgetcsv($handle, null, ',', '"', '\\')) !== false) {
                             $rowNum++;
                             if (count($row) < 2) {
                                 continue;

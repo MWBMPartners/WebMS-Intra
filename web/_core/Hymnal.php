@@ -510,7 +510,7 @@ class Hymnal
         }
         fwrite($fh, $rawCsv);
         rewind($fh);
-        $header = fgetcsv($fh);
+        $header = fgetcsv($fh, null, ',', '"', '\\');
         if ($header === false || count($header) === 0) {
             fclose($fh);
             return ['ok' => 0, 'errors' => ['Could not read a header row.']];
@@ -545,7 +545,7 @@ class Hymnal
 
         $ok  = 0;
         $row = 1;
-        while (($cells = fgetcsv($fh)) !== false && $row <= self::CSV_MAX_ROWS) {
+        while (($cells = fgetcsv($fh, null, ',', '"', '\\')) !== false && $row <= self::CSV_MAX_ROWS) {
             $row++;
             if (count(array_filter($cells, static fn ($v): bool => trim((string) $v) !== '')) === 0) {
                 continue; // blank line

@@ -573,6 +573,19 @@ $signInAs($giver);
 $mine = $http('GET', '/giving/my-statement?from=' . $ago('-6 years') . '&to=' . $today)['body'];
 $stmtCsvSays = $val("SELECT COALESCE(SUM(e.amountPence), 0) FROM tblGivingEntry e WHERE e.donorID = ? AND EXISTS (SELECT 1 FROM tblGiftAidDeclaration d WHERE d.donorID = e.donorID AND d.status = 'lapsed' AND d.validFrom <= e.donatedAt AND d.validTo >= e.donatedAt)", [$giver['id']]);
 check('C (premise) exactly the 50.00 gift is covered', $stmtCsvSays, '5000');
+// #614: with the PDF library taken away, the member gets a page that says what
+// to do, and the health page says the library is missing.
+$loader = $standIn . $sep . 'autoload.inc.php';
+rename($loader, $loader . '.away');
+$noPdf = $http('GET', '/giving/my-statement');
+check('C #614 without the PDF library a member gets a whole page that says what to do', [$noPdf['status'], str_contains($noPdf['body'], 'Statements cannot be made at the moment. Nothing is wrong with your gifts.'), str_contains($noPdf['body'], 'Please tell an administrator'), str_contains($noPdf['body'], '</html>')], [503, true, true, true]);
+$signInAs($admin);
+$health = $http('GET', '/admin/maintenance/health')['body'];
+check('C #614 ...and the health page shows the PDF library as missing', [str_contains($health, 'PDF library'), str_contains($health, 'Upload the dompdf library')], [true, true]);
+rename($loader . '.away', $loader);
+$health = $http('GET', '/admin/maintenance/health')['body'];
+check('C #614 ...and as installed once it is back', [str_contains($health, 'PDF files can be made.'), str_contains($health, 'Upload the dompdf library')], [true, false]);
+$signInAs($giver);
 // The statement's own words, built by the portal's class in a child process of the scratch copy.
 $q('UPDATE tblGiftAidDeclaration SET status = ? WHERE donorID = ?', ['withdrawn', $giver['id']]);
 check('C a declaration withdrawn as never valid claims nothing, past gifts included', str_contains($csv(), '50.00'), false);

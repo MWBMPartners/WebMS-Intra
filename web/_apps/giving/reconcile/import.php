@@ -188,9 +188,9 @@ function reconcile_count_data_rows(string $raw, string $delimiter): int
     }
     fwrite($fh, $raw);
     rewind($fh);
-    fgetcsv($fh, 0, $delimiter);
+    fgetcsv($fh, 0, $delimiter, '"', '\\');
     $count = 0;
-    while (fgetcsv($fh, 0, $delimiter) !== false) {
+    while (fgetcsv($fh, 0, $delimiter, '"', '\\') !== false) {
         $count++;
     }
     fclose($fh);
@@ -348,14 +348,14 @@ function reconcile_parse_csv(string $raw, array $mapping, string $mode, string $
     }
     fwrite($fh, $raw);
     rewind($fh);
-    fgetcsv($fh, 0, $delimiter); // header — already consumed when building $mapping
+    fgetcsv($fh, 0, $delimiter, '"', '\\'); // header — already consumed when building $mapping
 
     $rows = [];
     $skipped = 0;
     $errors = [];
     $notes = [];
     $rowNum = 1;
-    while (($data = fgetcsv($fh, 0, $delimiter)) !== false) {
+    while (($data = fgetcsv($fh, 0, $delimiter, '"', '\\')) !== false) {
         $rowNum++;
         $parsed = reconcile_parse_row($data, $mapping, $mode, $rowNum, $currency);
         if ($parsed['skip'] === true) {
@@ -446,7 +446,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $fh = fopen('php://temp', 'r+');
         fwrite($fh, $raw);
         rewind($fh);
-        $headerRow = fgetcsv($fh, 0, $delimiter);
+        $headerRow = fgetcsv($fh, 0, $delimiter, '"', '\\');
         fclose($fh);
         if ($headerRow === false || count($headerRow) === 0) {
             $_SESSION['flash_msg']  = 'Could not read a header row from this file.';

@@ -250,6 +250,7 @@ final class DataKinds
         'tblCareCase'                => 'Pastoral care cases you opened',
         'tblCareVisit'               => 'Pastoral care visits you made or were asked to follow up',
         'tblDbsChecks'               => 'Safeguarding (DBS) checks you recorded for other people',
+        'tblErrors'                  => 'Errors you marked as resolved',
         'tblEventAttendance'         => 'Event attendance you marked for other people',
         'tblEventCoordinators'       => 'Event coordinators you appointed',
         'tblEventRegistrations'      => 'Event registrations you submitted or reviewed for other people',

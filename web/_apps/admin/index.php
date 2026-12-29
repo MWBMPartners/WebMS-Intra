@@ -727,7 +727,7 @@ $mailPage = htmlspecialchars(Router::url('admin/integrations/email'), ENT_QUOTES
          'blurb' => 'Finish an upgrade after new files are in place, and see which version is running.',
          'path' => 'admin/upgrade', 'link' => 'Open the Upgrade page', 'marker' => 'upgrade'],
         ['show' => true, 'colour' => 'secondary', 'icon' => 'fa-building', 'title' => 'Organisation settings',
-         'blurb' => 'Your organisation\'s name, time zone, address and contact details.',
+         'blurb' => 'Your organisation\'s country, currency, address and support e-mail.',
          'path' => 'admin/settings/organisation', 'link' => 'Open organisation settings', 'marker' => 'organisation'],
         ['show' => App::isRootAdmin() === true, 'colour' => 'secondary', 'icon' => 'fa-envelope', 'title' => 'E-mail',
          'blurb' => 'How the portal sends e-mail, the waiting queue and the certificate check.',

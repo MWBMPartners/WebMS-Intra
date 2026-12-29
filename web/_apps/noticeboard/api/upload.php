@@ -185,7 +185,7 @@ if (is_dir($uploadDir) === false) {
 $destPath = $uploadDir . DIRECTORY_SEPARATOR . $storedName;
 
 // 🧼 Pictures (D-279, #1257): the copy that is served has its hidden details (where it was taken, the
-//    phone) removed and is no larger than 2000 pixels on its longest side; the picture exactly as sent is
+//    phone) removed and, where this server can open it, is no larger than 2000 pixels on its longest side; the picture exactly as sent is
 //    kept privately beside it and never served. A GIF or a video is stored as sent, and so is a picture this
 //    server cannot clean (no GD) — the answer says so with the reason.
 $stored = \Portal\Core\ImageClean::persist($file['tmp_name'], $destPath, $sniffedMime, true);

@@ -2084,6 +2084,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             }
                             $stmtName->execute();
                             $stmtName->close();
+
+                            // ✉️ #1157: the "From name" on the e-mails too, but
+                            //    only while it still holds what the install
+                            //    script put there ('Portal') or nothing.
+                            $stmtName = $db->prepare("UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = 'mail.defaultFromName' AND `siteID` IS NULL AND (`settingValue` IS NULL OR `settingValue` IN ('', 'Portal'))");
+                            $stmtName->bind_param('s', $orgName);
+                            $stmtName->execute();
+                            $stmtName->close();
                         }
 
                         $db->commit();
