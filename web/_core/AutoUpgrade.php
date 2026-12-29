@@ -23,7 +23,8 @@
  *     Without this, a version number could be recorded for half an upload;
  *   - every waiting database change is one of the package's own;
  *   - this target has not already failed, and has not twice been started
- *     without ever finishing.
+ *     without ever finishing. (One refusal, a database change the list did not
+ *     name, stops counting when a different list arrives: see outcomeOf().)
  *
  * WHAT STARTS IT: a small script on the holding page (and, when a newer package
  * has no database change in it and so never closes the portal, on ordinary
@@ -143,6 +144,29 @@ final class AutoUpgrade
     }
 
     /**
+     * How the last attempt at the current target ended, or '' when there is
+     * nothing to go by. A refusal because _sql held a change the package's list
+     * did not name keeps that list's fingerprint, and stops counting once a
+     * different list arrives: a package of the same version, uploaded `_sql`
+     * folder first, would otherwise hold the portal closed until somebody
+     * pressed "Try again" (#1282). The fingerprint is NOT part of target(),
+     * which would release the hold after a restore.
+     *
+     * @param array<string, mixed> $state
+     */
+    private static function outcomeOf(array $state): string
+    {
+        if (($state['target'] ?? '') !== self::target()) {
+            return '';
+        }
+        $how = (string) ($state['outcome'] ?? '');
+        if ($how === 'failed' && (string) ($state['list'] ?? '') !== '' && $state['list'] !== PackageFiles::fingerprint()) {
+            return '';
+        }
+        return $how;
+    }
+
+    /**
      * A whole restore has just put an older database back. Remember that, so
      * the portal does not at once upgrade it again and undo the restore: a
      * person presses the button, or puts the older files back. Called by
@@ -220,8 +244,7 @@ final class AutoUpgrade
         }
 
         $state = self::stateFrom($rows[self::STATE_SETTING] ?? null);
-        $mine  = ($state['target'] ?? '') === self::target();
-        $how   = $mine === true ? (string) ($state['outcome'] ?? '') : '';
+        $how   = self::outcomeOf($state);
         if ($how === 'failed') {
             return array_replace($answer, [
                 'screen'   => 'failed',
@@ -320,9 +343,15 @@ final class AutoUpgrade
                 ? self::RECHECK_SLOWLY_SECONDS
                 : self::RECHECK_FILES_AFTER_SECONDS;
             $checked = (int) ($state['checked'] ?? 0);
-            // A file written since the last look (the last one arriving, say)
-            // ends the slow spell at once. Asking costs no hashing.
-            if (time() - $checked < $every && PackageFiles::changedSince($checked) === false) {
+            $ago     = time() - $checked;
+            // A file written since the last look began (the last one arriving,
+            // say) ends the slow spell. Asking costs no hashing. It does not
+            // bring the next look any closer than the quick pace: while files
+            // are arriving one is always newer, and they would be read back to
+            // back (#1282).
+            if ($ago < self::RECHECK_FILES_AFTER_SECONDS
+                || ($ago < $every && PackageFiles::changedSince((int) ($state['looked'] ?? $checked)) === false)
+            ) {
                 return 'waiting';
             }
         }
@@ -345,7 +374,7 @@ final class AutoUpgrade
             }
             $state = self::stateFrom($now[self::STATE_SETTING] ?? null);
             $mine  = ($state['target'] ?? '') === self::target();
-            $how   = $mine === true ? (string) ($state['outcome'] ?? '') : '';
+            $how   = self::outcomeOf($state);
             if ($how === 'failed' || $how === 'restored') {
                 return 'admin';
             }
@@ -361,12 +390,15 @@ final class AutoUpgrade
                 return 'admin';
             }
             TimeLimit::atLeast(900);
+            // Taken BEFORE the files are read: one that arrives during the
+            // reading must still count as written since this look (#1282).
+            $looked   = time();
             $notReady = $list['state'] === 'ok' ? PackageFiles::countNotReady($list['files']) : 0;
             if ($list['state'] !== 'ok' || $notReady > 0) {
                 // `since` is when this count was first seen, so that looking
                 // slows down only while nothing at all is arriving (#1282).
                 $since = $how === 'files' && (int) ($state['count'] ?? -1) === $notReady ? (int) ($state['since'] ?? time()) : time();
-                self::saveState($db, ['target' => self::target(), 'outcome' => 'files', 'attempts' => $attempts, 'count' => $notReady, 'since' => $since, 'checked' => time()]);
+                self::saveState($db, ['target' => self::target(), 'outcome' => 'files', 'attempts' => $attempts, 'count' => $notReady, 'since' => $since, 'checked' => time(), 'looked' => $looked]);
                 return 'waiting';
             }
 
@@ -377,6 +409,7 @@ final class AutoUpgrade
                 self::saveState($db, [
                     'target' => self::target(), 'outcome' => 'failed', 'attempts' => $attempts, 'snapshot' => '', 'file' => '',
                     'reason' => 'The folder _sql holds a database change that is not part of this update, so nothing was run.',
+                    'list'   => PackageFiles::fingerprint(),
                 ]);
                 return 'admin';
             }

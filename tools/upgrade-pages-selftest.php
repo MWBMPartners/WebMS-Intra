@@ -185,6 +185,8 @@ const UPS_EQUAL     = '993_upgrade_pages_selftest_versions_equal.sql';
 /** Section V: the upgrade the portal finishes by itself (#1248). */
 const UPS_AUTO      = '992_upgrade_pages_selftest_by_itself.sql';
 const UPS_AUTO2     = '991_upgrade_pages_selftest_by_itself_fails.sql';
+/** A database change that is in _sql and not on the package's list (#1282). */
+const UPS_UNLISTED  = '990_upgrade_pages_selftest_not_listed.sql';
 /** Section U3: a file newer than every other. */
 const UPS_NEWEST    = '999_selftest.sql';
 /** A table that does not exist: asking for it is how a file is made to fail. */
@@ -235,7 +237,7 @@ function ups_tidyDatabase(): void
     if ((int) $w->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'tblMigrations' AND column_name = 'filenameSetAside'")->fetch_row()[0] === 1) {
         $w->query('ALTER TABLE tblMigrations RENAME COLUMN filenameSetAside TO filename');
     }
-    $w->query("DELETE FROM tblMigrations WHERE filename IN ('" . implode("', '", [UPS_MIGRATION, UPS_FAILS, UPS_PHANTOM, UPS_WAITS, UPS_SELF, UPS_EQUAL, UPS_AUTO, UPS_AUTO2, UPS_NEWEST]) . "')");
+    $w->query("DELETE FROM tblMigrations WHERE filename IN ('" . implode("', '", [UPS_MIGRATION, UPS_FAILS, UPS_PHANTOM, UPS_WAITS, UPS_SELF, UPS_EQUAL, UPS_AUTO, UPS_AUTO2, UPS_UNLISTED, UPS_NEWEST]) . "')");
     // Section V makes a table with a value no restore would accept.
     $w->query('DROP TABLE IF EXISTS tblZzUpsUnlisted');
     // Section V: what the portal remembers about upgrading itself, and the switch.
@@ -1781,9 +1783,9 @@ rename($extraPath, $extraPath . '.away');
 $slowTarget = $filesVersion . '|' . ups_newestIn($sqlDir);
 // Older than the looks recorded below, so "written since" means something.
 sleep(13);
-$waitingFor = static function (int $since) use ($slowTarget, $forget): int {
+$waitingFor = static function (int $since, int $ago = 12) use ($slowTarget, $forget): int {
     $forget();
-    $checked = time() - 12;
+    $checked = time() - $ago;
     Brs::$writer->prepare("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (NULL, 'portal.upgrade.auto_state', ?)")
         ->execute([json_encode(['target' => $slowTarget, 'outcome' => 'files', 'attempts' => 0, 'count' => 1, 'since' => $since, 'checked' => $checked])]);
     return $checked;
@@ -1809,6 +1811,16 @@ $answer  = $go();
 brs_check(
     $said($answer) === 'waiting' && ($state()['checked'] ?? 0) > $checked && ($state()['since'] ?? 0) === $since,
     'and while the upload is fresh they are, keeping the moment the count last changed',
+    'answer: ' . trim($answer['body']) . '; checked was ' . $checked . '; state: ' . json_encode($state())
+);
+// While files are arriving, one is always newer than the last look: that alone
+// must not have them all read again straight away (#1282).
+$checked = $waitingFor(time() - 60, 3);
+touch($manifestPath);
+$answer = $go();
+brs_check(
+    $said($answer) === 'waiting' && ($state()['checked'] ?? 0) === $checked,
+    'BUT NOT BACK TO BACK: a file written seconds after the last look does not have the files read again at once',
     'answer: ' . trim($answer['body']) . '; checked was ' . $checked . '; state: ' . json_encode($state())
 );
 rename($extraPath . '.away', $extraPath);
@@ -1871,6 +1883,143 @@ brs_check(
 );
 $holder->query('SELECT RELEASE_ALL_LOCKS()');
 $holder->close();
+
+// Each check from here to the logo's starts with the same change still to run.
+$pendingAgain = static function () use ($webSource, $forget): void {
+    Brs::$writer->query("DELETE FROM tblMigrations WHERE filename IN ('" . UPS_AUTO . "', '" . UPS_UNLISTED . "')");
+    ups_setBehind();
+    ups_setMark(ups_newestIn($webSource . '/_sql'));
+    ups_set('portal.maintenance.active', '0');
+    ups_set('portal.maintenance.message', '');
+    $forget();
+};
+
+// A package of the SAME version, uploaded `_sql` folder first: the new change is
+// there and the new list is not (#1282). The portal must not stay stuck.
+file_put_contents($sqlDir . '/' . UPS_UNLISTED, "-- Written by tools/upgrade-pages-selftest.php for one run. Does nothing.\nSELECT 1;\n");
+$copiesBefore = $copies();
+$answers      = [$said($go()), $said($go())];
+brs_check(
+    $answers === ['admin', 'admin'] && ($state()['outcome'] ?? '') === 'failed' && $copies() === $copiesBefore && $ranFile(UPS_AUTO) === 0,
+    'A CHANGE THE LIST DOES NOT NAME: nothing is run and no safety copy is taken, and asking again changes nothing',
+    'answers: ' . implode(', ', $answers) . '; state: ' . json_encode($state())
+);
+$writeManifest();
+$answer = $go();
+brs_check(
+    $said($answer) === 'done' && $ranFile(UPS_UNLISTED) === 1 && ups_setting('portal.installed_version') === $filesVersion,
+    'AND WHEN THE NEW LIST ARRIVES the portal upgrades itself, with nobody pressing "Try again"',
+    'answer: ' . trim($answer['body']) . '; state: ' . json_encode($state())
+);
+unlink($sqlDir . '/' . UPS_UNLISTED);
+$writeManifest();
+$pendingAgain();
+
+// The session cookie of the member's browser, and the file the server keeps that session in.
+$sessionOf = static function (string $jarFile) use ($child): array {
+    foreach (file($jarFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        $parts = explode("\t", $line);
+        if (count($parts) === 7 && preg_match('/^[A-Za-z0-9,-]+$/', $parts[6]) === 1 && is_file($child . '/sessions/sess_' . $parts[6]) === true) {
+            return [$parts[5], $child . '/sessions/sess_' . $parts[6]];
+        }
+    }
+    ups_refuse('The member\'s session file was not found.');
+};
+// Change one of the portal's own files in the scratch copy, for one check.
+$classPath = $child . '/web/_core/PackageFiles.php';
+$classWas  = (string) file_get_contents($classPath);
+$plant     = static function (string $find, string $instead) use ($classPath, $classWas, $writeManifest): void {
+    $planted = str_replace($find, $instead, $classWas, $hits);
+    if ($hits !== 1) {
+        ups_refuse('PackageFiles.php no longer holds the line this test changes: ' . $find);
+    }
+    file_put_contents($classPath, $planted);
+    $writeManifest();
+};
+
+// The last file arriving WHILE the files are being read (#1282). A pause is put
+// after the reading, so that the file can be put back inside it.
+$hashed = $child . '/the-files-have-been-read';
+$plant('return count(self::notReady($files));', '$n = count(self::notReady($files)); touch(' . var_export($hashed, true) . '); sleep(3); return $n;');
+rename($extraPath, $extraPath . '.away');
+[, $sessionFile] = $sessionOf($jar['member']);
+sleep(2);   // so that only the file put back below counts as written since the look
+$handle = ups_handle($jar['member'], 'POST', '/upgrade/continue', []);
+curl_setopt($handle, CURLOPT_HTTPHEADER, ['Expect:', 'X-Portal-Upgrade: 1']);
+$multi = curl_multi_init();
+curl_multi_add_handle($multi, $handle);
+$running = 0;
+$until   = time() + 120;
+do {
+    curl_multi_exec($multi, $running);
+    curl_multi_select($multi, 0.1);
+    clearstatcache(true, $hashed);
+} while ($running > 0 && is_file($hashed) === false && time() < $until);
+$inThePause = $running > 0 && is_file($hashed) === true;
+rename($extraPath . '.away', $extraPath);
+$held     = fopen($sessionFile, 'r+');
+$wasFree  = flock($held, LOCK_EX | LOCK_NB);
+flock($held, LOCK_UN);
+fclose($held);
+while ($running > 0 && time() < $until) {
+    curl_multi_exec($multi, $running);
+    curl_multi_select($multi, 0.1);
+}
+$first = ups_answer($handle, (string) curl_multi_getcontent($handle));
+curl_multi_remove_handle($multi, $handle);
+curl_multi_close($multi);
+brs_check(
+    $inThePause === true && $wasFree === true,
+    'WHILE THE FILES ARE BEING READ the member\'s session is not held, so their other clicks do not wait',
+    'in the pause: ' . ($inThePause ? 'yes' : 'no') . '; session free: ' . ($wasFree ? 'yes' : 'no')
+);
+$late = $state();
+if (($late['outcome'] ?? '') === 'files') {
+    // As if nothing had changed for an hour, so that only the late file can have them read again soon.
+    Brs::$writer->prepare("UPDATE tblSettings SET settingValue = ? WHERE settingKey = 'portal.upgrade.auto_state' AND siteID IS NULL")
+        ->execute([json_encode(array_replace($late, ['since' => time() - 3600]))]);
+}
+sleep(11);
+$answer = $go();
+brs_check(
+    $said($first) === 'waiting' && ($late['count'] ?? 0) === 1 && $said($answer) === 'done' && $ranFile(UPS_AUTO) === 1,
+    'A FILE THAT ARRIVED WHILE THE FILES WERE BEING READ is seen at the next look, not minutes later',
+    'first: ' . trim($first['body']) . '; then: ' . trim($answer['body']) . '; state: ' . json_encode($state())
+);
+file_put_contents($classPath, $classWas);
+$writeManifest();
+$pendingAgain();
+
+// An error part-way must not reach the error page, which would start a new
+// session and so sign the member out (#1282).
+$plant('foreach ($waiting as $name) {', 'throw new \RuntimeException(\'planted by the self-test\'); foreach ($waiting as $name) {');
+[$cookieName] = $sessionOf($jar['member']);
+$handle = ups_handle($jar['member'], 'POST', '/upgrade/continue', []);
+curl_setopt($handle, CURLOPT_HTTPHEADER, ['Expect:', 'X-Portal-Upgrade: 1']);
+$raw    = curl_exec($handle);
+$answer = ups_answer($handle, $raw);
+$newCookie = preg_match('/^Set-Cookie:\s*' . preg_quote($cookieName, '/') . '=/mi', substr((string) $raw, 0, (int) curl_getinfo($handle, CURLINFO_HEADER_SIZE))) === 1;
+brs_check(
+    $said($answer) === 'waiting' && $newCookie === false && $ranFile(UPS_AUTO) === 0,
+    'AN ERROR PART-WAY is answered "waiting", and the member is given no new session',
+    'HTTP ' . $answer['status'] . '; ' . substr(trim($answer['body']), 0, 80) . '; new session cookie: ' . ($newCookie ? 'yes' : 'no')
+);
+file_put_contents($classPath, $classWas);
+$writeManifest();
+$answer = $go();
+$page   = ups_request($jar['member'], 'GET', '/dashboard');
+brs_check(
+    $said($answer) === 'done' && $page['status'] === 200,
+    'and once the fault is gone the upgrade finishes, with the member still signed in',
+    'answer: ' . trim($answer['body']) . '; /dashboard HTTP ' . $page['status']
+);
+$pendingAgain();
+// Only the newest ten safety copies are kept, so the counts below would stand
+// still with the ones taken above.
+foreach (glob($backups . '/upgrade-*', GLOB_ONLYDIR) ?: [] as $made) {
+    array_map('unlink', glob($made . '/{,.}[!.]*', GLOB_BRACE) ?: []);
+    rmdir($made);
+}
 
 // A logo that cannot be copied into the safety copy must not stop the upgrade
 // (#1282). Root reads a mode 0000 file, so this cannot be shown as root.

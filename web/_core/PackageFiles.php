@@ -48,6 +48,19 @@ final class PackageFiles
     }
 
     /**
+     * The list file's own contents as one short value, or '' when there is
+     * none. It tells one upload's list from another's of the SAME version
+     * (#1282).
+     */
+    public static function fingerprint(): string
+    {
+        $file = self::path();
+        clearstatcache(true, $file);
+        $hash = is_file($file) === true ? @hash_file('sha256', $file) : false;
+        return is_string($hash) === true ? $hash : '';
+    }
+
+    /**
      * Is there a list that cannot be used: cut short, not a list, or written
      * for another version (#1282)? Such a list cannot say what is missing, so
      * nothing is run until it is put right. No list at all is not "bad": a
@@ -158,9 +171,10 @@ final class PackageFiles
     }
 
     /**
-     * Has the list, or any file on it, been written since this moment? Uses
-     * the file system's change time, which unpacking sets even where it keeps
-     * the file's own older date. Reads no file.
+     * Has the list, or any file on it, been written at or since this moment?
+     * Uses the file system's change time, which unpacking sets even where it
+     * keeps the file's own older date. Reads no listed file. The same second
+     * counts, because the change time holds whole seconds only (#1282).
      */
     public static function changedSince(int $moment): bool
     {
@@ -170,7 +184,7 @@ final class PackageFiles
         }
         clearstatcache();
         foreach ($paths as $path) {
-            if (is_file($path) === true && (int) @filectime($path) > $moment) {
+            if (is_file($path) === true && (int) @filectime($path) >= $moment) {
                 return true;
             }
         }
