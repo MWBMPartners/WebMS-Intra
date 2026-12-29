@@ -439,6 +439,14 @@ run($db, "UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = 'offb
 $make(LA_EVE, 'eve', 0, 0, $otherSite, 1);
 $orgPage('toggle_admin', LA_DEE);
 check('D4 with a second administrator in the organisation the same press works', $deeIs() === ['isSiteAdmin' => 0], json_encode($deeIs()) ?: '');
+// #1129: "Add" brings back a membership that is switched off, without its old administrator rights.
+run($db, 'UPDATE `tblUserSites` SET `isActive` = 0, `isSiteAdmin` = 1, `leftAtUtc` = UTC_TIMESTAMP() WHERE `userID` = ? AND `siteID` = ?', 'ii', [LA_EVE, $otherSite]);
+$offered = $http('GET', '/admin/sites/users?site=' . $otherSite)['body'];
+check('D5 a person whose membership is switched off is offered in the Add list', str_contains($offered, '<option value="' . LA_EVE . '"'));
+$orgPage('add', LA_EVE);
+$eveRow = rows($db, 'SELECT `isActive`, `isSiteAdmin`, `leftAtUtc` FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ?', 'ii', [LA_EVE, $otherSite])[0] ?? [];
+check('D6 Add switches it on, empties the leaving date and gives no administrator rights',
+    (int) ($eveRow['isActive'] ?? 0) === 1 && (int) ($eveRow['isSiteAdmin'] ?? 1) === 0 && $eveRow['leftAtUtc'] === null, json_encode($eveRow) ?: '');
 if ($multiBefore === []) {
     run($db, "DELETE FROM `tblSettings` WHERE `settingKey` = 'multisite.enabled' AND `siteID` IS NULL");
 } else {

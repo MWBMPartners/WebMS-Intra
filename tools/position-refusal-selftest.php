@@ -216,6 +216,7 @@ $tidy = static function () use (&$state): void {
     if (($db instanceof mysqli) === false) {
         return;
     }
+    $db->query('DROP TRIGGER IF EXISTS `selftest_1074`');
     if ($state['sgBefore'] !== false) {
         try {
             $st = $db->prepare("UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingKey` = 'small-groups.enabled' AND `siteID` IS NULL");
@@ -387,7 +388,9 @@ $http = static function (string $method, string $path, ?array $post = null) use 
     ]);
     if ($method === 'POST') {
         curl_setopt($handle, CURLOPT_POST, true);
-        curl_setopt($handle, CURLOPT_POSTFIELDS, http_build_query($post ?? []));
+        // A file makes it a multipart upload; otherwise the ordinary form encoding.
+        $hasFile = array_filter($post ?? [], static fn ($v): bool => $v instanceof CURLFile) !== [];
+        curl_setopt($handle, CURLOPT_POSTFIELDS, $hasFile === true ? $post : http_build_query($post ?? []));
     }
     $raw = curl_exec($handle);
     if ($raw === false) {
@@ -886,6 +889,65 @@ q('DELETE FROM `tblVenues` WHERE `venueName` = ?', 's', [PR_MARK . ' model venue
 // =============================================================================
 // Z. Plants, in the copy
 // =============================================================================
+// =============================================================================
+// W. A mistyped what3words address (#1072), and pictures of a refused save (#1074)
+// =============================================================================
+echo "\nW. Asset locations: what3words. Manage Events: a refused save keeps no picture\n";
+$form = $formAt('/assets/locations?edit=' . $locId, 'latitude', ['locationName' => PR_MARK . ' location renamed', 'what3words' => 'not a what3words']);
+$before = one('SELECT `locationName`, `what3words` FROM `tblAssetLocations` WHERE `locationID` = ?', 'i', [$locId]);
+$answer = $postAndRead('/assets/locations', $form['fields']);
+check('W1 a mistyped what3words address is refused with words, and the location is unchanged',
+    one('SELECT `locationName`, `what3words` FROM `tblAssetLocations` WHERE `locationID` = ?', 'i', [$locId]) === $before
+    && str_contains($answer['text'], 'Nothing was saved') === true, mb_substr($answer['text'], 0, 300));
+$picture = $child . $sep . 'picture.png';
+file_put_contents($picture, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+$uploads = $child . $sep . 'web' . $sep . '_uploads' . $sep . 'calendar';
+$stored  = static fn (): int => count(glob($uploads . $sep . '*') ?: []);
+// Each post has its OWN event name. The stored file's name begins with the event's,
+// so two posts in the same second under one name would overwrite each other on the
+// old code, and a file left behind would not change the count.
+$postPicture = static function (string $name, array $change) use ($formAt, $postAndRead, $picture, $eventFields): array {
+    $form = $formAt('/calendar/manage', 'locationGeoLat', ['eventName' => PR_MARK . ' ' . $name] + $eventFields);
+
+    return $postAndRead('/calendar/manage/save', array_merge($form['fields'], $change,
+        ['heroImage' => new CURLFile($picture, 'image/png', 'picture.png')]));
+};
+$had = $stored();
+$postPicture('kept picture', []);
+check('W2 control: a saved event keeps its picture', $stored() === $had + 1
+    && ($row = one('SELECT `heroImage` FROM `tblEvents` WHERE `eventName` = ?', 's', [PR_MARK . ' kept picture'])) !== null
+    && is_file($uploads . $sep . (string) $row['heroImage']) === true, 'files ' . $had . ' then ' . $stored());
+// The web-address clash cannot be raced for with one worker, so a trigger answers
+// every insert of this one name the way the database answers a taken address. The
+// others are any other failed save, of a new event and of a change to a saved one.
+$keptID = (int) (one('SELECT `eventID` FROM `tblEvents` WHERE `eventName` = ?', 's', [PR_MARK . ' kept picture'])['eventID'] ?? 0);
+foreach ([
+    ['W3', 'INSERT', 'clash picture', 1062, "Duplicate entry for key 'tblEvents.uq_event_site_slug'", 'every web address tried is taken', []],
+    ['W4', 'INSERT', 'failed picture', 1644, 'selftest: the save fails', 'the database refuses a new event', []],
+    ['W5', 'UPDATE', 'failed change', 1644, 'selftest: the save fails', 'the database refuses a change to a saved event',
+        ['action' => 'update', 'eventID' => (string) $keptID]],
+] as [$code, $verb, $name, $errno, $message, $what, $change]) {
+    $db->query('DROP TRIGGER IF EXISTS `selftest_1074`');
+    $db->query("CREATE TRIGGER `selftest_1074` BEFORE {$verb} ON `tblEvents` FOR EACH ROW BEGIN "
+        . "IF NEW.`eventName` = '" . PR_MARK . ' ' . $name . "' THEN SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = {$errno}, "
+        . "MESSAGE_TEXT = '" . $db->real_escape_string($message) . "'; END IF; END");
+    $had    = $stored();
+    $answer = $postPicture($name, $change);
+    $db->query('DROP TRIGGER IF EXISTS `selftest_1074`');
+    // The status shows the post really reached the save: the clash is answered with
+    // a redirect back to the page, any other database fault with the error page.
+    check("{$code} when {$what}, nothing is saved and no file is left behind",
+        $stored() === $had && $eventCount(PR_MARK . ' ' . $name) === 0
+        && ($code === 'W3' ? str_contains($answer['text'], 'Nothing was saved') === true : $answer['status'] === 500),
+        'files ' . $had . ' then ' . $stored() . '; HTTP ' . $answer['status']);
+}
+// W4 and W5 are deliberate faults, so what PHP logged for it is not a failure of this run.
+$errorLog = $child . $sep . 'php-errors.log';
+if (is_file($errorLog) === true) {
+    file_put_contents($errorLog, implode('', array_filter(file($errorLog) ?: [],
+        static fn (string $line): bool => str_contains($line, 'selftest: the save fails') === false)));
+}
+
 echo "\nZ. Plants: each refusal switched off in the COPY, and the check must see it\n";
 /**
  * Switch one refusal off by changing its condition, post a word again, and say
@@ -1021,7 +1083,7 @@ foreach ($plants3 as [$code, $what, $file, $kind, $data, $name]) {
 }
 
 // ── Summary ─────────────────────────────────────────────────────────────────
-$expected = 2 + 12 * 4 + 7 + count($landlordCases) + 1 + count($modelCases) + 2 + count($plants) + count($plants2) + count($plants3);
+$expected = 5 + 2 + 12 * 4 + 7 + count($landlordCases) + 1 + count($modelCases) + 2 + count($plants) + count($plants2) + count($plants3);
 printf("\n%d passed, %d failed, %d ran of %d expected\n", $passed, $failed, $passed + $failed, $expected);
 $log = (string) @file_get_contents($child . $sep . 'php-errors.log');
 if (trim($log) !== '') {

@@ -813,6 +813,29 @@ check('H1 an e-mail address as the username is refused, and no account is made',
 check('H2 the refusal says what a username may use', str_contains($postH['body'], 'letters, numbers, dots, dashes and underscores'));
 
 // =============================================================================
+// W. #1115: an invitation withdrawn or used WHILE it is being accepted
+// =============================================================================
+head('W. A withdrawal or another acceptance that lands mid-accept is honoured (#1115)');
+// The trigger stands in for the other request: it runs after the page has read
+// the invitation as unused and before the page marks it accepted.
+$midAccept = static function (string $column) use ($db, $seedInvite, $accept): array {
+    [$token, $email] = $seedInvite('user', IR_ORG);
+    $db->query('DROP TRIGGER IF EXISTS `p2e_mid_accept`');
+    $db->query("CREATE TRIGGER `p2e_mid_accept` BEFORE INSERT ON `tblUsers` FOR EACH ROW "
+        . "UPDATE `tblInvitation` SET `{$column}` = NOW() WHERE `email` = NEW.`emailAddress`");
+    $answer = $accept($token, $email);
+    $db->query('DROP TRIGGER IF EXISTS `p2e_mid_accept`');
+
+    return $answer + ['token' => $token, 'email' => $email];
+};
+foreach (['revokedAt' => 'withdrawn', 'acceptedAt' => 'already used'] as $column => $what) {
+    $late = $midAccept($column);
+    check("W an invitation {$what} mid-accept makes no account and signs nobody in",
+        $late['uid'] === 0 && $late['post']['status'] === 200, 'HTTP ' . $late['post']['status'] . ', account ' . $late['uid']);
+    check("W ...and the page says why", str_contains($late['post']['body'], 'just been used or withdrawn'));
+}
+
+// =============================================================================
 // G. PLANTS — every new guard switched off in the copy, and its check must go red
 // =============================================================================
 head('G. Plants: each guard, removed in a copy of the page, turns its check red');

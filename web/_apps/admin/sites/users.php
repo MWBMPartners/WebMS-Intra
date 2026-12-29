@@ -22,6 +22,7 @@ use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\Memberships;
 use Portal\Core\Site;
 
 // 🛡️ Umbrella admin only
@@ -151,6 +152,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $addStmt->bind_param('ii', $addUserId, $siteId);
                 $addStmt->execute();
                 $addStmt->close();
+                // #1129: a membership that is switched off is still a row, so the
+                //    INSERT above did nothing. Switch it on. Adding gives no
+                //    administrator rights, so old ones are not brought back;
+                //    a membership that is already on is left as it is.
+                $offStmt = $db->prepare(
+                    'UPDATE tblUserSites SET isSiteAdmin = 0, isSiteRootAdmin = 0 WHERE userID = ? AND siteID = ? AND isActive = 0'
+                );
+                $offStmt->bind_param('ii', $addUserId, $siteId);
+                $offStmt->execute();
+                $offStmt->close();
+                $onStmt = $db->prepare(Memberships::SWITCH_ON_ONE_SQL);
+                $onStmt->bind_param('ii', $addUserId, $siteId);
+                $onStmt->execute();
+                $onStmt->close();
                 Logger::activity('SiteUserAdd', 'Added user #' . $addUserId . ' to site #' . $siteId);
                 $_SESSION['flash_msg'] = 'User added to the organisation.';
                 $_SESSION['flash_type'] = 'success';
@@ -251,7 +266,7 @@ $unassignedStmt = $db->prepare(
     'SELECT U.userID, U.fullName, U.emailAddress '
     . 'FROM tblUsers U '
     . 'WHERE U.isActive = 1 AND U.userID NOT IN ('
-    . '  SELECT US.userID FROM tblUserSites US WHERE US.siteID = ?'
+    . '  SELECT US.userID FROM tblUserSites US WHERE US.siteID = ? AND US.isActive = 1'
     . ') ORDER BY U.fullName ASC'
 );
 $unassignedUsers = [];

@@ -126,6 +126,8 @@ if ($rendered === false) {
     echo '<!doctype html><html lang="en"><head><title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</title>'
        . '<meta charset="utf-8">'
        . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+       // 🔖 #682: a fixed address, so this page needs no database to have an icon.
+       . '<link rel="icon" type="image/svg+xml" href="/assets/images/icon.svg">'
        . '<style>'
        . ':root{--bg:#f7f8fa;--surface:#fff;--text:#1b2330;--muted:#6b7280;--border:#e5e7eb;--primary:#5e6ad2;}'
        . '@media (prefers-color-scheme: dark){:root{--bg:#0f1115;--surface:#161a22;--text:#e8eaf0;--muted:#9aa3b2;--border:#2c3441;--primary:#7b86e8;}}'

@@ -1411,6 +1411,80 @@ $i8Plant(
     "head-meta.php's error-answer rule",
     $i8Checks['I03'][0]
 );
+echo "\n=== J. Settings decide the security headers (#1109); the share address (#636); the error page's icon (#682) ===\n";
+/** The raw response headers of one request made as the administrator, said to have arrived over HTTPS. */
+$headersOf = static function (string $path, array $send = []) use ($port, $i8Jar): array {
+    $ch = curl_init('http://127.0.0.1:' . $port . $path);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_COOKIEJAR => $i8Jar, CURLOPT_COOKIEFILE => $i8Jar,
+        CURLOPT_HTTPHEADER => array_merge(['X-Forwarded-Proto: https'], $send),
+    ]);
+    $raw  = (string) curl_exec($ch);
+    $size = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    return [(int) curl_getinfo($ch, CURLINFO_HTTP_CODE), substr($raw, 0, $size), substr($raw, $size)];
+};
+/** Every value sent under one header name. */
+$sent = static function (string $head, string $name): array {
+    preg_match_all('/^' . preg_quote($name, '/') . ':\s*(.*?)\s*$/mi', $head, $m);
+    return $m[1];
+};
+$jSettings = [
+    'portal.headers.strict_transport_security' => ['Strict-Transport-Security', 'max-age=111'],
+    'portal.headers.permissions_policy'        => ['Permissions-Policy', 'camera=(self)'],
+    'portal.headers.x_frame_options'           => ['X-Frame-Options', 'DENY'],
+    'portal.headers.referrer_policy'           => ['Referrer-Policy', 'no-referrer'],
+];
+$jBefore = [];
+foreach ($jSettings as $jKey => [$jName, $jValue]) {
+    $jRow = $db->query("SELECT settingValue FROM tblSettings WHERE settingKey = '{$jKey}' AND siteID IS NULL")->fetch_row();
+    $jBefore[$jKey] = $jRow === null ? null : (string) $jRow[0];
+    $setSetting($jKey, $jValue);
+}
+[$jCode, $jHead] = $headersOf('/help');
+$n = 0;
+foreach ($jSettings as [$jName, $jValue]) {
+    $n++;
+    if ($jCode === 200 && $sent($jHead, $jName) === [$jValue]) {
+        ok('J0' . $n, "a page drawn with header.php sends the {$jName} the setting holds, once");
+    } else {
+        bad('J0' . $n, "a page drawn with header.php does not send the {$jName} the setting holds", "HTTP {$jCode}: " . implode(' | ', $sent($jHead, $jName)));
+    }
+}
+[$jCode, $jHead] = $headersOf('/api-docs');
+if ($jCode === 200 && $sent($jHead, 'Referrer-Policy') === ['no-referrer']) {
+    ok('J05', '/api-docs sends the Referrer-Policy the setting holds');
+} else {
+    bad('J05', '/api-docs does not send the Referrer-Policy the setting holds', "HTTP {$jCode}: " . implode(' | ', $sent($jHead, 'Referrer-Policy')));
+}
+foreach ($jBefore as $jKey => $jValue) {
+    $jValue === null ? $clearSetting($jKey) : $setSetting($jKey, $jValue);
+}
+
+// #636: the public event page's "share this" address is the portal's, not the visitor's Host header.
+$jSlug = 'selftest-pagehead-share-' . bin2hex(random_bytes(3));
+$db->query("INSERT INTO tblEvents (siteID, eventSlug, eventName, description, startDateTime, endDateTime, timezone, status, isPublic, isDeleted) "
+    . "VALUES (1, '{$jSlug}', 'Share address event', 'x', '2031-02-01 10:00:00', '2031-02-01 11:00:00', 'UTC', 'published', 1, 0)");
+[$jCode, , $jBody] = $headersOf('/e/' . $jSlug, ['Host: visitor-chose.example']);
+$db->query("DELETE FROM tblEvents WHERE eventSlug = '{$jSlug}'");
+if ($jCode === 200 && str_contains($jBody, $canonBase . '/e/' . $jSlug) === true && str_contains($jBody, 'visitor-chose.example') === false) {
+    ok('J06', 'the public event page shares the configured portal address, not the host name the visitor sent');
+} else {
+    bad('J06', 'the public event page does not share the configured portal address', "HTTP {$jCode}, visitor's host shown: " . (str_contains($jBody, 'visitor-chose.example') === true ? 'yes' : 'no'));
+}
+
+// #682: error.php with no portal behind it at all (so no database) still names an icon.
+$jBare = $child . $sep . 'bare' . $sep . 'public_html';
+mkdir($jBare, 0700, true);
+copy($repo . $sep . 'web' . $sep . 'public_html' . $sep . 'error.php', $jBare . $sep . 'error.php');
+$jOut = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($jBare . $sep . 'error.php'));
+if (str_contains($jOut, '<link rel="icon" type="image/svg+xml" href="/assets/images/icon.svg">') === true
+    && is_file($repo . $sep . 'web' . $sep . 'public_html' . $sep . 'assets' . $sep . 'images' . $sep . 'icon.svg') === true) {
+    ok('J07', 'the plain error page, drawn with no portal or database, links an icon that exists');
+} else {
+    bad('J07', 'the plain error page links no icon', substr($jOut, 0, 300));
+}
+
 $i8Tidy();
 $a8Tidy();
 

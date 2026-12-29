@@ -151,13 +151,11 @@ if (preg_match('/^[0-9a-fA-F]{6}$/', $hex) === 1) {
 // 🔒 Security headers
 header_remove('X-Powered-By');
 header('X-Content-Type-Options: nosniff');
-header('X-Frame-Options: SAMEORIGIN');
-// (#1095) No Referrer-Policy is sent here. `bootstrap.php` already sends one
-// from the `portal.headers.referrer_policy` setting, and a second header() call
-// of the same name REPLACES the first, so a fixed value written here made that
-// setting do nothing on every page drawn through this template.
-header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
-header('Strict-Transport-Security: max-age=63072000; includeSubDomains; preload');
+// (#1095) No Referrer-Policy is sent here. (#1109) Nor is
+// Strict-Transport-Security, Permissions-Policy or X-Frame-Options.
+// `bootstrap.php` is the ONE place that sends all four, from the `portal.headers.*` settings, and a second
+// header() call of the same name REPLACES the first, so a fixed value written
+// here made the setting do nothing on every page drawn through this template.
 // 🔐 Content Security Policy (#144 — nonce-based tightening).
 //    Per-request nonce on script-src so modern browsers strictly enforce
 //    the nonce against inline <script> tags (XSS-injected ones lacking

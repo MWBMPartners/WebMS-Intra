@@ -154,9 +154,9 @@ $startTs   = $startInstant !== null ? $startInstant->getTimestamp() : 0;
 $startIso  = $startInstant !== null ? $startInstant->format('c') : '';
 $startNice = \Portal\Core\I18n::formatClockDateTime($startReading, 'l j F Y, H:i');
 
-$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-$host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-$publicUrl = $scheme . '://' . $host . '/e/' . urlencode((string) $event['eventSlug']);
+// 🔗 #636: `PortalAddress` is the ONE place that decides this address, so the
+//    configured portal address wins over whatever host name a visitor sent.
+$publicUrl = \Portal\Core\PortalAddress::forPage('e/' . urlencode((string) $event['eventSlug']));
 $rsvpUrl   = Site::url('calendar/event') . '?slug=' . urlencode((string) $event['eventSlug']);
 // 📱 THE PICTURE IS DRAWN HERE, BY THE PORTAL (#623).
 //    This line used to build a chart.googleapis.com address and show it in

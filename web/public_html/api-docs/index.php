@@ -195,7 +195,8 @@ header("Content-Security-Policy: default-src 'self'; "
      . "frame-ancestors 'none'");
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: strict-origin-when-cross-origin');
+// (#1109) No Referrer-Policy here: start-up has already sent the one from the
+// `portal.headers.referrer_policy` setting, and a second would replace it.
 ?>
 <!doctype html>
 <html lang="en">

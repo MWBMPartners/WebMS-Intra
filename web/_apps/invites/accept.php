@@ -469,13 +469,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 // Mark invitation accepted
+                // #1115: the invitation was read before this transaction began, so
+                //    it may have been withdrawn or used since. This statement
+                //    locks its row and succeeds only while it is still unused;
+                //    anything else takes the new account back.
                 $stmt = $db->prepare(
-                    'UPDATE tblInvitation SET acceptedAt = NOW(), acceptedByID = ? WHERE invitationID = ?'
+                    'UPDATE `tblInvitation` SET `acceptedAt` = NOW(), `acceptedByID` = ? '
+                    . 'WHERE `invitationID` = ? AND `acceptedAt` IS NULL AND `revokedAt` IS NULL'
                 );
-                if ($stmt !== false) {
-                    $stmt->bind_param('ii', $newUserId, $invite['invitationID']);
-                    $stmt->execute();
-                    $stmt->close();
+                $stmt->bind_param('ii', $newUserId, $invite['invitationID']);
+                $stmt->execute();
+                $spent = $stmt->affected_rows === 1;
+                $stmt->close();
+                if ($spent === false) {
+                    $refusedWhy = 'This invitation has just been used or withdrawn, so no account was made. '
+                        . 'Please ask the person who invited you for a new link.';
+                    throw new \RuntimeException('The invitation was used or withdrawn a moment ago');
                 }
 
                 $db->commit();

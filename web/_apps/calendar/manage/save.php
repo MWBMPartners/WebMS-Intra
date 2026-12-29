@@ -861,7 +861,9 @@ $processUpload = function (string $fieldName) use ($uploadsDir, $slug): ?string 
     }
 
     // 🏷️ Always reconstruct the stored filename — never trust the client's.
-    $newName = $slug . '-' . $fieldName . '-' . time() . '.' . $ext;
+    //    The random part stops two saves in the same second sharing a name, so
+    //    a refused one can never remove the other's picture (#1074).
+    $newName = $slug . '-' . $fieldName . '-' . time() . '-' . bin2hex(random_bytes(4)) . '.' . $ext;
     $dest    = $uploadsDir . DIRECTORY_SEPARATOR . $newName;
 
     if (move_uploaded_file((string) $file['tmp_name'], $dest) === true) {
@@ -873,6 +875,26 @@ $processUpload = function (string $fieldName) use ($uploadsDir, $slug): ?string 
 $heroImage    = $processUpload('heroImage');
 $posterImage  = $processUpload('posterImage');
 $profileImage = $processUpload('profileImage');
+
+// 🧹 #1074: the pictures are stored before the event is. Unless an event row
+//    takes them (`$picturesKept`, set straight after the INSERT or the commit),
+//    they are removed when the request ends, however it ends: every refusal
+//    below and an error alike. Each name was built by `$processUpload`, never
+//    taken from the request.
+$picturesKept = false;
+register_shutdown_function(static function () use (&$picturesKept, $uploadsDir, $heroImage, $posterImage, $profileImage): void {
+    if ($picturesKept === true) {
+        return;
+    }
+    foreach ([$heroImage, $posterImage, $profileImage] as $storedPicture) {
+        if ($storedPicture !== null) {
+            $storedPath = $uploadsDir . DIRECTORY_SEPARATOR . $storedPicture;
+            if (is_file($storedPath) === true && @unlink($storedPath) === false) {
+                error_log('Manage Events: a picture stored for a save that did not happen could not be removed: ' . $storedPicture);
+            }
+        }
+    }
+});
 
 $userId = $_SESSION['user_id'] ?? null;
 
@@ -1166,6 +1188,7 @@ if ($action === 'create') {
         header('Location: ' . Site::url('calendar/manage'));
         exit();
     }
+    $picturesKept = true;
     $newEventId = $stmt->insert_id;
     $stmt->close();
     unset($_SESSION['event_form_draft']);
@@ -2019,6 +2042,7 @@ if ($action === 'update') {
             //    kept reason.
             $reasonCleared = EventCancelReason::write($mysqli, $siteId, [$eventID], $cancelReasonArrived, $cancelReason)['cleared'];
             $mysqli->commit();
+            $picturesKept = true;
         } else {
             $mysqli->rollback();
         }
@@ -2028,21 +2052,6 @@ if ($action === 'update') {
     }
 
     if ($refusedUnderLock !== null) {
-        // 🧹 The pictures. The first refusal (near the top) comes before
-        //    `$processUpload` runs, so it never leaves a file; THIS one comes
-        //    after, so any picture this request already stored would be left
-        //    on disk belonging to no event. Each name is one `$processUpload`
-        //    built itself (slug, field, time, allow-listed extension) — never
-        //    a name the request supplied — so deleting it here can only
-        //    remove a file this request wrote.
-        foreach ([$heroImage, $posterImage, $profileImage] as $storedPicture) {
-            if ($storedPicture !== null && $storedPicture !== '') {
-                $storedPath = $uploadsDir . DIRECTORY_SEPARATOR . $storedPicture;
-                if (is_file($storedPath) === true && @unlink($storedPath) === false) {
-                    error_log('Manage Events: a picture stored for a save that was then refused could not be removed: ' . $storedPicture);
-                }
-            }
-        }
         $_SESSION['flash_msg']  = $refusedUnderLock['words'];
         $_SESSION['flash_type'] = $refusedUnderLock['type'];
         header('Location: ' . $refusedUnderLock['to']);

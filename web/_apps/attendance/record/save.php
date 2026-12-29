@@ -23,6 +23,7 @@ use Portal\Core\AttendanceAccess;
 use Portal\Core\AttendanceClasses;
 use Portal\Core\AttendanceRules;
 use Portal\Core\Auth;
+use Portal\Core\EventVisibility;
 use Portal\Core\Logger;
 use Portal\Core\Router;
 use Portal\Core\Site;
@@ -158,19 +159,25 @@ $sessionTime   = trim($_POST['sessionTime'] ?? '') !== '' ? trim($_POST['session
 $eventID       = ((int) ($_POST['eventID'] ?? 0)) > 0 ? (int) $_POST['eventID'] : null;
 $notes         = trim($_POST['notes'] ?? '') !== '' ? trim($_POST['notes']) : null;
 
-// 🔍 Validate the posted eventID before it is ever stored. Nothing before #514 checked this at
-// all, so a session could be linked to an event number belonging to another organisation, or to
-// one that no longer exists. Imported events are read-only (#514 D5), so a posted eventID that
-// names one is treated exactly the same as one that does not exist: silently dropped to NULL,
-// never stored, never an error shown to the person recording attendance (they picked an event
-// from a list that itself no longer offers imported events — see attendance/record.php).
+// 🔍 Validate the posted eventID before it is ever stored (#514, #1273). The
+// attendance list shows the linked event's name, so a posted number must be an
+// event the form could have offered this person: this organisation's own, not
+// imported, published, and one they may see. A draft's number used to be stored,
+// and its title then showed in the list. The event a session ALREADY holds is
+// kept, so correcting an old record does not unlink an event since cancelled.
+// Anything else is silently dropped to NULL, as a number that does not exist is.
 if ($eventID !== null) {
+    $visibility = EventVisibility::where('e', EventVisibility::MODE_SESSION, EventVisibility::sessionViewerId(), date('Y-m-d'));
+    $heldSessionId = $postedSessionId;
     $eventCheck = $mysqli->prepare(
-        'SELECT eventID FROM tblEvents WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL'
+        'SELECT e.eventID FROM tblEvents e WHERE e.eventID = ? AND e.siteID = ? AND e.isDeleted = 0 AND e.externalFeedID IS NULL '
+        . "AND ((e.status = 'published' " . $visibility['sql'] . ') OR EXISTS (SELECT 1 FROM tblAttendanceSessions s '
+        . 'WHERE s.sessionID = ? AND s.siteID = e.siteID AND s.eventID = e.eventID AND s.isDeleted = 0))'
     );
     $eventValid = false;
     if ($eventCheck !== false) {
-        $eventCheck->bind_param('ii', $eventID, $siteId);
+        $checkParams = array_merge([$eventID, $siteId], $visibility['params'], [$heldSessionId]);
+        $eventCheck->bind_param('ii' . $visibility['types'] . 'i', ...$checkParams);
         $eventCheck->execute();
         $eventValid = $eventCheck->get_result()->fetch_assoc() !== null;
         $eventCheck->close();

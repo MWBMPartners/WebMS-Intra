@@ -511,6 +511,28 @@ $page = $listing();
 check('E2 a linked event shows its own name', str_contains($page, 'Linked Event ' . $tag), true);
 check('E2 ...and the notes are not shown in its place', str_contains($page, 'Hidden behind event atx'), false);
 
+// #1273: the number of a draft event is not stored, so its title never reaches the list.
+$db->query("INSERT INTO tblEvents (siteID, eventSlug, eventName, description, startDateTime, endDateTime, timezone, status, isPublic, isDeleted) "
+    . "VALUES ({$siteId}, 'dr-{$tag}', 'Draft Event {$tag}', 'x', '2027-02-01 10:00:00', '2027-02-01 11:00:00', 'UTC', 'draft', 1, 0)");
+$draftId = (int) $db->insert_id;
+register_shutdown_function(static function () use ($db, $draftId): void {
+    $db->query("DELETE FROM tblEvents WHERE eventID = {$draftId}");
+});
+$heldBy = static fn (string $date): ?string => $db->query("SELECT eventID FROM tblAttendanceSessions WHERE serviceTypeID = {$typeId} AND sessionDate = '{$date}'")->fetch_row()[0] ?? null;
+$before = $sessions();
+$post(array_merge($base, ['sessionDate' => '2027-01-13', 'eventID' => (string) $draftId]));
+check('E2b a posted draft event number is saved without the event', [$sessions(), $heldBy('2027-01-13')], [$before + 1, null]);
+check('E2b ...and the draft title is not in the list', str_contains($http('GET', '/attendance')['body'], 'Draft Event ' . $tag), false);
+// A session that already holds an event keeps it when edited, though the event is no longer published.
+$post(array_merge($base, ['sessionDate' => '2027-01-14', 'eventID' => (string) $eventId]));
+$heldSid = (int) $db->query("SELECT sessionID FROM tblAttendanceSessions WHERE serviceTypeID = {$typeId} AND sessionDate = '2027-01-14'")->fetch_row()[0];
+$db->query("UPDATE tblEvents SET status = 'cancelled' WHERE eventID = {$eventId}");
+$signInAs($admin);
+$post(['action' => 'update', 'sessionID' => (string) $heldSid] + array_merge($base, ['sessionDate' => '2027-01-14', 'eventID' => (string) $eventId, 'counts' => ['70', '10']]));
+check('E2c an edit keeps the event the session already holds, though it is now cancelled', $heldBy('2027-01-14'), (string) $eventId);
+$db->query("UPDATE tblEvents SET status = 'published' WHERE eventID = {$eventId}");
+$signInAs($first);
+
 // Other types are unaffected.
 $before = $sessions();
 $post(array_merge($base, ['sessionDate' => '2027-01-05', 'notes' => '']));

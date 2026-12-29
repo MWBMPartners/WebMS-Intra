@@ -3314,12 +3314,10 @@ class AssetRegister
         }
 
         // 📍 #456 Chunk A — validated the same as every other new location
-        // field; invalid non-empty W3W is treated as null here (the HTTP
-        // handler has no dedicated flash for this field yet, so a bad
-        // value simply doesn't persist rather than the whole save failing).
+        // field; invalid non-empty W3W is treated as null here. The page
+        // (assets/locations.php) refuses it with words before asking (#1072).
         //
-        // A map position TYPED but unusable is refused (#1030), unlike the
-        // what3words value: the handler (assets/locations.php) asks
+        // A map position TYPED but unusable is refused (#1030): the handler (assets/locations.php) asks
         // GeoLocation::positionRefusal() first and words it, and this asks
         // again so no other caller can drop a typed position, or wipe a stored
         // one on an edit, without a word. It used to be saved as none.

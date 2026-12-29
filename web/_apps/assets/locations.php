@@ -77,6 +77,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: ' . Site::url('assets/locations') . ($locationId > 0 ? '?edit=' . $locationId : ''));
             exit();
         }
+        // 📍 A mistyped what3words address is refused too (#1072). It used to be
+        //    dropped under "Location saved.", which on an edit also wiped the
+        //    stored one. GeoLocation::validateW3W() is the one judge.
+        $typedW3W = $_POST['what3words'] ?? '';
+        if (is_string($typedW3W) === false
+            || (trim($typedW3W) !== '' && GeoLocation::validateW3W($typedW3W) === null)) {
+            $_SESSION['flash_msg']  = t('location.w3w_invalid') . ' Nothing was saved.';
+            $_SESSION['flash_type'] = 'danger';
+            header('Location: ' . Site::url('assets/locations') . ($locationId > 0 ? '?edit=' . $locationId : ''));
+            exit();
+        }
         $saved = AssetRegister::saveLocation($siteId, $locationId, $_POST, $userId);
         $_SESSION['flash_msg']  = $saved > 0 ? 'Location saved.' : 'Location name is required.';
         $_SESSION['flash_type'] = $saved > 0 ? 'success' : 'danger';
