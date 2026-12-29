@@ -1069,8 +1069,9 @@ class GdprEraser
             //    to null, and about five of some 250 call sites pass one. So this
             //    reaches almost none of a person's own fault records. It is right,
             //    and it is not much. `errorDetail` (a full backtrace) and
-            //    `requestURL` (the whole request including its query string) are
-            //    named in no catalogue entry at all - #706.
+            //    `requestURL` are kept, and both are explained in the catalogue's
+            //    entry for this table (notEmptiedHere). `requestURL` keeps only
+            //    parameter names and short numbers from the query (#1094).
             ['table' => 'tblErrors',                  'userCol' => 'userID',           'action' => 'anonymise', 'nullCols' => ['visitorIP', 'userAgent', 'requestHeaders'], 'reason' => 'the fault record is kept for running and repairing the portal; the account, the address it came from, the browser name and the copied headers all go'],
             ['table' => 'tblErrors',                  'userCol' => 'resolvedByID',     'action' => 'anonymise', 'nullCols' => [], 'reason' => 'somebody else\'s fault record stays; who marked it resolved is detached'],
             // tblAuditTrail has ONE link column, so there is no wrong-instruction

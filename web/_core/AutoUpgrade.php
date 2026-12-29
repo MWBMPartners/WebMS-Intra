@@ -61,6 +61,10 @@ final class AutoUpgrade
 
     /** While files are still arriving, how long one look at them stands before another is taken. */
     private const RECHECK_FILES_AFTER_SECONDS = 10;
+    /** Once the number of files not ready has stood still this long... (#1282) */
+    public const RECHECK_SLOWLY_AFTER_SECONDS = 600;
+    /** ...the files are read again only this often: every read hashes all of them. */
+    public const RECHECK_SLOWLY_SECONDS = 300;
 
     /**
      * May this key be touched by the general settings editor? No. The switch
@@ -300,6 +304,8 @@ final class AutoUpgrade
         if (Maintenance::isEmergency() === true) {
             return 'waiting';
         }
+        // Before anything slow, and before anything is written down (#1282).
+        self::letGoOfSession();
         $status = self::status($db);
         if ($status['screen'] === 'none') {
             return Maintenance::databaseIsAhead() === true ? 'admin' : 'done';
@@ -309,10 +315,13 @@ final class AutoUpgrade
         }
         $rows  = self::rows($db, [self::STATE_SETTING]);
         $state = self::stateFrom($rows[self::STATE_SETTING] ?? null);
-        if (($state['target'] ?? '') === self::target() && ($state['outcome'] ?? '') === 'files'
-            && time() - (int) ($state['checked'] ?? 0) < self::RECHECK_FILES_AFTER_SECONDS
-        ) {
-            return 'waiting';
+        if (($state['target'] ?? '') === self::target() && ($state['outcome'] ?? '') === 'files') {
+            $every = time() - (int) ($state['since'] ?? time()) > self::RECHECK_SLOWLY_AFTER_SECONDS
+                ? self::RECHECK_SLOWLY_SECONDS
+                : self::RECHECK_FILES_AFTER_SECONDS;
+            if (time() - (int) ($state['checked'] ?? 0) < $every) {
+                return 'waiting';
+            }
         }
 
         if (Upgrader::lock($db) === false) {
@@ -351,7 +360,10 @@ final class AutoUpgrade
             TimeLimit::atLeast(900);
             $notReady = $list['state'] === 'ok' ? PackageFiles::countNotReady($list['files']) : 0;
             if ($list['state'] !== 'ok' || $notReady > 0) {
-                self::saveState($db, ['target' => self::target(), 'outcome' => 'files', 'attempts' => $attempts, 'count' => $notReady, 'checked' => time()]);
+                // `since` is when this count was first seen, so that looking
+                // slows down only while nothing at all is arriving (#1282).
+                $since = $how === 'files' && (int) ($state['count'] ?? -1) === $notReady ? (int) ($state['since'] ?? time()) : time();
+                self::saveState($db, ['target' => self::target(), 'outcome' => 'files', 'attempts' => $attempts, 'count' => $notReady, 'since' => $since, 'checked' => time()]);
                 return 'waiting';
             }
 
@@ -374,9 +386,6 @@ final class AutoUpgrade
 
             // The browser that happened to ask may go away at any moment.
             ignore_user_abort(true);
-            if (session_status() === PHP_SESSION_ACTIVE) {
-                session_write_close();
-            }
 
             try {
                 $run = Upgrader::run($db, $migrator, $pending, null, false);
@@ -415,6 +424,26 @@ final class AutoUpgrade
             return 'done';
         } finally {
             Upgrader::unlock($db);
+        }
+    }
+
+    /**
+     * The request that asks for the upgrade may come from somebody signed in
+     * (#1282). The run is the portal's own, not theirs, so: save and close
+     * their session, so that their other clicks are not kept waiting, and
+     * forget it for the rest of this request, so that no record of the run
+     * names them. The record still holds the request's network address and
+     * browser, which is true.
+     */
+    private static function letGoOfSession(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        // Only once it is closed: emptying an open session would sign the person out.
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            $_SESSION = [];
+            session_id('');
         }
     }
 

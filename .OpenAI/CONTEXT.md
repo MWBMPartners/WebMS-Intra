@@ -583,7 +583,8 @@ in `.claude/CLAUDE.md` under the heading named in brackets.
     argument; there is no default. A form with no widget shows
     `Captcha::closedNotice()` itself. An address that is recorded or sent goes
     through `Logger::recordableAddress()` (which calls `withoutJobToken()` first and also takes e-mail addresses out of
-    the path and query, #1096).
+    the path, #1096, and replaces every query value that is not empty or 1 to 5 digits with `[removed]`, #1094; the
+    outside error monitor gets no query at all).
 
     **Text messages held for quiet hours (#610).** `Portal\Core\Sms` holds
     every statement that moves a held text; `sendHeld()` is called only by

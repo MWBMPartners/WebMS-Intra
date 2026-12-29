@@ -56,7 +56,11 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
-- This update is version 1.6.1.
+- This update is version 1.6.2. It includes everything in 1.6.1.
+- Error reports no longer carry what somebody typed into a search box, such as a name. Records made before this
+  update are not changed.
+- Finishing an update copes better with a part-uploaded package and with a logo file it cannot read, and its messages
+  are clearer.
 - Updating the portal is now as simple as installing it. Upload the new files over the old ones and the portal
   notices when they have all arrived, saves a safety copy of the database, updates itself and opens again, usually
   within a minute or two. If anything stops it, an administrator sees why and gets one button. It can be switched

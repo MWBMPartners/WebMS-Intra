@@ -158,18 +158,29 @@ final class Upgrader
             //    activity log and said on the page. The portal never goes on
             //    by itself. A warning shown after the migrations had run would
             //    be too late to act on.
-            if ($backupResult['warnings'] !== []) {
-                $cannotGoBack = implode(' ', $backupResult['warnings']);
+            //
+            //    A LOGO THE COPY COULD NOT TAKE DOES NOT STOP IT (#1282): the
+            //    upgrade does not touch the logos. It is written down instead.
+            $logoWarnings = $backupResult['logo_warnings'] ?? [];
+            $blocking     = array_values(array_diff($backupResult['warnings'], $logoWarnings));
+            if ($blocking !== []) {
+                $cannotGoBack = implode(' ', $blocking);
                 if ($goOnWithoutWayBack === false) {
                     Maintenance::setActive(false, '');
                     return array_replace($answer, [
                         'status'  => 'no-way-back',
                         'message' => 'The upgrade was NOT started, and nothing has been changed. The snapshot taken '
                             . 'just now (' . $answer['snapshot'] . ') is meant to be the way back if the upgrade goes '
-                            . 'wrong, and it could not be used for that. ' . $cannotGoBack . ' Once the rows '
-                            . 'are mended, press the upgrade button again: it takes a new snapshot of its own. '
-                            . 'If you have another backup of the database that you trust, you may go on '
-                            . 'without this one: use the second button below.',
+                            . 'wrong, and it could not be used for that. ' . $cannotGoBack
+                            // With nobody there, there is no second button yet (#1282).
+                            . ($userId === null
+                                ? ' Once that is put right, press "Try again": it takes a new safety copy of its own. '
+                                . 'If you have another backup of the database that you trust, you may go on without '
+                                . 'this one: press "Try again", and a second button for that then appears under '
+                                . '"Technical details".'
+                                : ' Once the rows are mended, press the upgrade button again: it takes a new snapshot of its own. '
+                                . 'If you have another backup of the database that you trust, you may go on '
+                                . 'without this one: use the second button below.'),
                     ]);
                 }
                 // Going on, deliberately. Recorded first, so that the record
@@ -187,6 +198,18 @@ final class Upgrader
                     unset($ignored);
                 }
             } else {
+                if ($logoWarnings !== []) {
+                    try {
+                        Logger::activity(
+                            'UpgradeSnapshotWithoutLogos',
+                            'The safety copy taken before the upgrade does not hold every organisation logo. '
+                            . 'The upgrade does not touch the logos themselves. ' . implode(' ', $logoWarnings),
+                            $userId
+                        );
+                    } catch (\Throwable $ignored) {
+                        unset($ignored);
+                    }
+                }
                 // 🗄️ Keep the newest N FINISHED snapshots and remove older
                 //    ones. Not done in the branch above: an older snapshot must
                 //    never be removed to make room for one that is no use.

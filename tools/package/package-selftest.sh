@@ -1265,6 +1265,9 @@ if wanted C40; then
     folder_case C40d "a list that says it is for another version" "its first line is '# version 0.0.1'"
     fresh C40e; printf '%064d  _core/never-shipped.php\n' 0 >> "$CASE/$LIST"
     folder_case C40e "a list naming a file that is not in the package" "_core/never-shipped.php — on the list, and either not in the package"
+    # Cut off at a line end: what is left reads like a whole list of fewer files (#1282).
+    fresh C40f; sed -e '$d' "$PASS_BUILT/stage/$LIST" | sed -e '$d' > "$CASE/$LIST"
+    folder_case C40f "a list with its last two lines removed" "the last line is not '# end N'"
 fi
 if wanted C27; then
     # THE WEB FOLDER'S NAME (D-244): public_html, and nothing else. Two ways it

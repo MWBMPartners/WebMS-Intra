@@ -92,6 +92,12 @@ IDENTIFIER_READERS: dict[str, tuple[int, str]] = {
         "portalReportLeaksSessionToken() searches the finished Server Information report for the reader's own "
         "identifier, so that a report holding it is never sent. It compares and stores nothing.",
     ),
+    "_core/AutoUpgrade.php": (
+        1,
+        "letGoOfSession() (#1282) calls session_id('') on a session it has just closed, so that no record of the "
+        "upgrade the portal runs by itself names whoever's browser asked for it. It SETS an empty value and reads "
+        "none.",
+    ),
 }
 
 # Rule 2. Path under web/ -> (how many whole-session uses it may hold, why each is harmless).

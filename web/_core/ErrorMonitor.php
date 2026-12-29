@@ -248,8 +248,10 @@ class ErrorMonitor
 
     /**
      * The address this request asked for, as it is SENT TO THE OUTSIDE
-     * service, with a scheduled job's token and any e-mail address typed into
-     * the query cut out of it (Logger::recordableAddress(), #1096).
+     * service. Nothing from the first "?" or "#" on is sent at all (#1094), so
+     * nothing typed into a search box reaches another company; the path still
+     * goes through Logger::recordableAddress(), which takes e-mail addresses
+     * out of it (#1096).
      *
      * WHAT WAS HERE: the whole address. A scheduled job's address carries
      * the job's token after the "?", so the first error on such a request
@@ -262,7 +264,9 @@ class ErrorMonitor
     {
         $scheme = (($_SERVER['HTTPS'] ?? '') !== '' && (string) ($_SERVER['HTTPS'] ?? '') !== 'off') ? 'https' : 'http';
         $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'unknown');
-        $uri    = Logger::recordableAddress((string) ($_SERVER['REQUEST_URI'] ?? '/'));
+        $asked  = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        // strcspn(): how many characters come before the first "?" or "#".
+        $uri    = Logger::recordableAddress(substr($asked, 0, strcspn($asked, '?#')));
         return $scheme . '://' . $host . $uri;
     }
 }

@@ -3,6 +3,19 @@
 
 ## [Unreleased] (alpha)
 
+### Automatic upgrade findings, and what an error report sends (29 December 2026; #1282, #1094; version 1.6.2)
+
+- The package's file list ends with `# end N`, so a list cut short at a line end is not accepted. While that list is
+  incomplete or belongs to another version, the Upgrade page runs nothing.
+- An automatic upgrade closes the request's session first: it names nobody in the activity log and no longer holds up
+  that person's other clicks.
+- An organisation logo that cannot be read no longer stops an upgrade; it is recorded. Looking for missing files slows
+  to every five minutes when nothing has arrived for ten.
+- Clearer words when the safety copy cannot be trusted, and in `docs/INSTALL.md` for going back.
+- The outside error monitor is sent the page address without anything from the `?` on. The stored error row, alert
+  e-mail and debug records keep parameter names and numbers of up to five digits, and write `[removed]` for any other
+  value. Rows stored before are not cleaned, and a name written in the page's path is still kept.
+
 ### The portal upgrades itself, and assets change address when they change (#1248, #1249, D-303)
 
 - A package carries `_core/package-files.sha256`, a list of its own files with checksums. When newer files are

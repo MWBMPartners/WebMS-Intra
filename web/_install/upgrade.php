@@ -304,6 +304,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
+    // 🧩 #1282: a list that is cut short, or is another version's, cannot say
+    //    which files are missing, so the check below would find nothing.
+    //    ON A COPY UPDATED FROM GIT OVER AN OLD PACKAGE the list is the old
+    //    package's and never matches: deleting that one file
+    //    (_core/package-files.sha256) is the way out.
+    if (\Portal\Core\PackageFiles::listIsBad() === true) {
+        $_SESSION['flash_msg']  = 'Nothing was run: the file _core/package-files.sha256, which lists what should arrive, is not complete or belongs to another version. Upload it again from the new zip, then press the button.';
+        $_SESSION['flash_type'] = 'warning';
+        header('Location: ' . Site::url('admin/upgrade'));
+        exit();
+    }
+
     // 🧩 D-303: a run records the newest database change on disk, so one that
     //    has not arrived yet would be skipped for ever. Refused here, for
     //    every button on this page.
@@ -597,9 +609,9 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                     <p class="small text-muted mb-0">
                         <?php if ($plain['snapshot'] !== ''): ?>
                             A safety copy of the database was saved first: <code><?php echo htmlspecialchars($plain['snapshot'], ENT_QUOTES, 'UTF-8'); ?></code>.
-                            If trying again does not help, you can put it back from
+                            If trying again does not help, follow "If the upgrade goes wrong" in INSTALL.md. It says how to put this copy back from
                             <a href="<?php echo htmlspecialchars(Site::url('admin/maintenance/backup'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Maintenance, Backup</a>,
-                            but first follow "If the upgrade goes wrong" in INSTALL.md, which puts the earlier files back in the right way.
+                            and then how to put the earlier files back.
                         <?php else: ?>
                             If trying again does not help, ask whoever looks after your hosting, and show them this message.
                         <?php endif; ?>

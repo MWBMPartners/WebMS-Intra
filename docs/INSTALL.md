@@ -696,7 +696,7 @@ If your web folder is not beside `_core` at all, stop and ask whoever supports y
     upgrade; if it does not, the line itself says what decided, and that should be put right.
 11. **Only if the Upgrade page shows something else**, do what it says:
     - **"Waiting for the new files".** Some files have not arrived. If your upload has finished, unpack the zip
-      again. The update starts by itself when they are all there. The page lists the first files it is waiting for; if
+      again. The update starts by itself when they are all there (this can take up to five minutes). The page lists the first files it is waiting for; if
       unpacking again does not clear them (some hosts remove or change a file), press **Finish update anyway**. (The button is not offered while a database
       change or part of the portal's own code is missing: those must be uploaded.)
     - **After restoring a backup** the portal does not upgrade by itself. To go back to the earlier version, follow
@@ -711,8 +711,10 @@ If your web folder is not beside `_core` at all, stop and ask whoever supports y
 
     The list of individual database changes, and the other controls, are under **"Technical details"** on the same
     page. **Do not use Admin, Migrations for an upgrade**: only the Upgrade page takes the safety copy first.
-12. A card headed **"Stored secrets"** names any saved password or key the update has just encrypted, and anything
-    it could not. If a box says **"A missing safety file has been put back"**, one of the three private folders had
+12. If you pressed a button to finish the update, a card headed **"Stored secrets"** names any saved password or
+    key the update has just encrypted, and anything it could not. When the portal finished the update by itself
+    there is no card: the same facts are in Admin, History, in the entry that begins "Stored secrets after the
+    upgrade". If a box says **"A missing safety file has been put back"**, one of the three private folders had
     lost the file that refuses every request, and the page has written it again.
 
 ### Afterwards
@@ -727,6 +729,12 @@ If your web folder is not beside `_core` at all, stop and ask whoever supports y
 Unpacking changes nothing in `_auth_keys`, `_uploads` or `_backups`, so there is a way back to the version you
 had, with the database as it was when you backed it up. Take care with step 2 of it: it deletes folders, and it
 must be these eight and no others.
+
+**If you are putting back the safety copy the portal made** (Admin, Maintenance, Backup) instead of your own
+backup file, do that first, while the newer files are still in place. The portal will not upgrade it again by
+itself. Then follow steps 1 to 3 and step 5, and **skip step 4**: your database is already as it was. If the
+portal is still closed to everybody else afterwards, open Admin, Settings, Maintenance mode, switch "Maintenance
+mode active" off and press Save.
 
 1. **Copy out anything of your own that is inside `public_html`**, because the next step deletes that folder
    whole. If other websites of yours are served from folders inside it, stop and ask whoever supports your portal

@@ -338,6 +338,8 @@ git -C "$REPO_ROOT" show "$COMMIT:RELEASE-NOTES.md" > "$STAGE/RELEASE-NOTES.md"
 # which hosting panels rewrite; and the four documents at the top, which nobody
 # has to upload. Paths are as they are in the zip. check-package.py holds its
 # own copy of these rules and checks the list against the finished folder.
+# The last line is "# end N", N being the number of file lines, so that a list
+# cut off at a line end is not read as a whole one (#1282).
 LIST_NAME="_core/package-files.sha256"
 {
     echo "# version $VERSION"
@@ -345,6 +347,7 @@ LIST_NAME="_core/package-files.sha256"
         ! -path ./VERSION.txt ! -path ./CHANGELOG.md ! -path ./INSTALL.md ! -path ./RELEASE-NOTES.md -print0 \
         | LC_ALL=C sort -z | xargs -0 shasum -a 256 | sed 's|  \./|  |')
 } > "$WORK/package-files.sha256"
+echo "# end $(grep -c '^[0-9a-f]\{64\}  ' "$WORK/package-files.sha256")" >> "$WORK/package-files.sha256"
 mv "$WORK/package-files.sha256" "$STAGE/$LIST_NAME"
 
 echo "== 6. Setting the same permission bits whoever builds"

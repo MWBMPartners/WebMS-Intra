@@ -219,7 +219,7 @@ function ups_tidyDatabase(): void
         $w->query('DELETE FROM `' . $table . '` WHERE userID BETWEEN ' . UPS_ROOT . ' AND ' . UPS_ORPHAN);
     }
     if ($ups['logMark'] > 0) {
-        $w->query("DELETE FROM tblActivityLogs WHERE logID > " . (int) $ups['logMark'] . " AND activityType IN ('PortalVersionRecorded', 'SecretSettingsRepaired')");
+        $w->query("DELETE FROM tblActivityLogs WHERE logID > " . (int) $ups['logMark'] . " AND activityType IN ('PortalVersionRecorded', 'SecretSettingsRepaired', 'UpgradeSnapshotWithoutLogos')");
     }
     if ($ups['errMark'] !== null) {
         $w->query('DELETE FROM tblErrors WHERE errorID > ' . (int) $ups['errMark']);
@@ -236,6 +236,8 @@ function ups_tidyDatabase(): void
         $w->query('ALTER TABLE tblMigrations RENAME COLUMN filenameSetAside TO filename');
     }
     $w->query("DELETE FROM tblMigrations WHERE filename IN ('" . implode("', '", [UPS_MIGRATION, UPS_FAILS, UPS_PHANTOM, UPS_WAITS, UPS_SELF, UPS_EQUAL, UPS_AUTO, UPS_AUTO2, UPS_NEWEST]) . "')");
+    // Section V makes a table with a value no restore would accept.
+    $w->query('DROP TABLE IF EXISTS tblZzUpsUnlisted');
     // Section V: what the portal remembers about upgrading itself, and the switch.
     $w->query("DELETE FROM tblSettings WHERE settingKey = 'portal.upgrade.auto_state'");
     $w->query("UPDATE tblSettings SET settingValue = '1' WHERE settingKey = 'portal.upgrade.automatic' AND siteID IS NULL");
@@ -1670,10 +1672,10 @@ $writeManifest = static function () use ($child, $manifestPath, $filesVersion): 
         }
         $lines[] = hash_file('sha256', (string) $path) . '  ' . $relative;
     }
-    file_put_contents($manifestPath, '# version ' . $filesVersion . "\n" . implode("\n", $lines) . "\n");
+    file_put_contents($manifestPath, '# version ' . $filesVersion . "\n" . implode("\n", $lines) . "\n# end " . count($lines) . "\n");
 };
-$go = static function (bool $header = true): array {
-    $handle = ups_handle('', 'POST', '/upgrade/continue', []);
+$go = static function (bool $header = true, string $jar = ''): array {
+    $handle = ups_handle($jar, 'POST', '/upgrade/continue', []);
     if ($header === true) {
         curl_setopt($handle, CURLOPT_HTTPHEADER, ['Expect:', 'X-Portal-Upgrade: 1']);
     }
@@ -1758,6 +1760,49 @@ brs_check(
     'a missing file that is neither a database change nor the portal\'s own code is named, with a way to finish anyway'
 );
 rename($picture . '.away', $picture);
+
+// A list cut off at a line end (#1282): the last file line and the end line are
+// gone, so what is left looks like a complete list of fewer files.
+$cut = explode("\n", rtrim((string) file_get_contents($manifestPath), "\n"));
+array_splice($cut, -2);
+file_put_contents($manifestPath, implode("\n", $cut) . "\n");
+$forget();
+$answer = $go();
+brs_check(
+    $said($answer) === 'waiting' && $ranFile(UPS_AUTO) === 0 && ups_setting('portal.installed_version') === UPS_OLD,
+    'A LIST CUT OFF AT A LINE END is not taken for a whole one: "waiting", nothing run, no version recorded',
+    'answer: ' . trim($answer['body']) . '; state: ' . json_encode($state())
+);
+$writeManifest();
+$forget();
+
+// Looking again slows down when nothing has changed for a long while (#1282).
+rename($extraPath, $extraPath . '.away');
+$slowTarget = $filesVersion . '|' . ups_newestIn($sqlDir);
+$waitingFor = static function (int $since) use ($slowTarget, $forget): int {
+    $forget();
+    $checked = time() - 60;
+    Brs::$writer->prepare("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (NULL, 'portal.upgrade.auto_state', ?)")
+        ->execute([json_encode(['target' => $slowTarget, 'outcome' => 'files', 'attempts' => 0, 'count' => 1, 'since' => $since, 'checked' => $checked])]);
+    return $checked;
+};
+$checked = $waitingFor(time() - 3600);
+$answer  = $go();
+brs_check(
+    $said($answer) === 'waiting' && ($state()['checked'] ?? 0) === $checked,
+    'NOTHING HAS CHANGED FOR AN HOUR: a minute after the last look the files are not read again',
+    'answer: ' . trim($answer['body']) . '; checked was ' . $checked . '; state: ' . json_encode($state())
+);
+$since   = time() - 60;
+$checked = $waitingFor($since);
+$answer  = $go();
+brs_check(
+    $said($answer) === 'waiting' && ($state()['checked'] ?? 0) > $checked && ($state()['since'] ?? 0) === $since,
+    'and while the upload is fresh they are, keeping the moment the count last changed',
+    'answer: ' . trim($answer['body']) . '; checked was ' . $checked . '; state: ' . json_encode($state())
+);
+rename($extraPath . '.away', $extraPath);
+$forget();
 rename($sqlDir . '/' . UPS_AUTO, $sqlDir . '/' . UPS_AUTO . '.away');
 $forget();
 $go();
@@ -1772,6 +1817,31 @@ brs_check(
 );
 rename($sqlDir . '/' . UPS_AUTO . '.away', $sqlDir . '/' . UPS_AUTO);
 $forget();
+
+// A list that is itself bad refuses a press (#1282): it cannot say what is missing.
+$whole = (string) file_get_contents($manifestPath);
+foreach ([
+    'cut in the middle of a line' => substr($whole, 0, -40),
+    'for another version'         => (string) preg_replace('/^# version \S+/', '# version 0.0.2', $whole),
+] as $how => $bad) {
+    file_put_contents($manifestPath, $bad);
+    $formToken = ups_token(ups_request($jar['root'], 'GET', '/admin/upgrade')['body']);
+    $pressed   = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => $formToken]);
+    $after     = ups_text(ups_request($jar['root'], 'GET', '/admin/upgrade')['body']);
+    brs_check(
+        $ranFile(UPS_AUTO) === 0 && ups_setting('portal.installed_version') === UPS_OLD
+        && str_contains(ups_text($pressed['body']) . $after, 'is not complete or belongs to another version') === true,
+        'A LIST ' . strtoupper($how) . ': a press runs and records nothing, and says why',
+        'HTTP ' . $pressed['status'] . '; recorded: ' . ups_setting('portal.installed_version')
+    );
+    // Put everything back, whatever happened.
+    $writeManifest();
+    Brs::$writer->query("DELETE FROM tblMigrations WHERE filename = '" . UPS_AUTO . "'");
+    ups_setBehind();
+    ups_set('portal.maintenance.active', '0');
+    ups_set('portal.maintenance.message', '');
+    $forget();
+}
 
 $holder = brs_connect();
 $holder->query("SELECT GET_LOCK(CONCAT('portal-upgrade-', LEFT(SHA2(DATABASE(), 256), 40)), 0)");
@@ -1792,8 +1862,23 @@ brs_check(
 $holder->query('SELECT RELEASE_ALL_LOCKS()');
 $holder->close();
 
-$copiesBefore = $copies();
-$answer = $go();
+// A logo that cannot be copied into the safety copy must not stop the upgrade
+// (#1282). Root reads a mode 0000 file, so this cannot be shown as root.
+if (function_exists('posix_geteuid') === true && posix_geteuid() === 0) {
+    ups_refuse('This test cannot run as root: it needs a file it is not allowed to read.');
+}
+$logoDir = $child . '/web/_uploads/brand';
+if (is_dir($logoDir) === false) {
+    mkdir($logoDir, 0700, true);
+}
+$logo = $logoDir . '/' . str_repeat('a', 32) . '.png';
+file_put_contents($logo, 'not readable');
+chmod($logo, 0000);
+$copiesBefore  = $copies();
+$secretsBefore = ups_lines('SecretSettingsRepaired');
+$answer = $go(true, $jar['member']);
+chmod($logo, 0600);
+unlink($logo);
 $lines  = ups_recordedLines();
 brs_check(
     $said($answer) === 'done' && $ranFile(UPS_AUTO) === 1 && ups_setting('portal.installed_version') === $filesVersion,
@@ -1801,6 +1886,19 @@ brs_check(
     'answer: ' . trim($answer['body']) . '; state: ' . json_encode($state()) . '; recorded: ' . ups_setting('portal.installed_version')
 );
 brs_check($copies() === $copiesBefore + 1, 'it saved a safety copy of the database first', 'copies: ' . $copiesBefore . ' then ' . $copies());
+brs_check(ups_lines('UpgradeSnapshotWithoutLogos') === 1, 'A LOGO THE COPY COULD NOT TAKE did not stop the upgrade, and the activity log says the copy lacks it');
+$whose = Brs::$writer->query(
+    "SELECT activityType, userID, sessionID FROM tblActivityLogs WHERE logID > " . (int) $ups['logMark']
+    . " AND activityType IN ('PortalVersionRecorded', 'SecretSettingsRepaired') ORDER BY logID DESC LIMIT 2"
+)->fetch_all(MYSQLI_ASSOC);
+brs_check(
+    count($whose) === 2 && array_filter($whose, static fn (array $r): bool => $r['userID'] !== null || $r['sessionID'] !== null) === [],
+    'A SIGNED-IN MEMBER whose browser asked is not named: the upgrade\'s records have no account and no session', json_encode($whose)
+);
+$continueBody = (string) strstr((string) strstr(php_strip_whitespace($child . '/web/_core/AutoUpgrade.php'), 'function continueRun('), 'function takeSuccessMessage(', true);
+$letGoAt      = strpos($continueBody, 'letGoOfSession(');
+$readAt       = strpos($continueBody, 'PackageFiles::read(');
+brs_check($letGoAt !== false && $readAt !== false && $letGoAt < $readAt, 'the session is let go of before the list of files is read, so other clicks do not wait');
 brs_check(count($lines) === 1 && str_contains((string) ($lines[0] ?? ''), 'by the portal itself') === true, 'and the activity log says the portal recorded the version itself', brs_say($lines));
 brs_check(
     ups_isHoldingPage(ups_request('', 'GET', UPS_PAGE)) === false && ups_request($jar['member'], 'GET', '/dashboard')['status'] === 200,
@@ -1813,7 +1911,39 @@ brs_check(
     && str_contains($second['body'], 'id="upgrade-done-by-itself"') === false,
     'the Upgrade page says "Updated to version X at HH:MM" once, and not the next time'
 );
+brs_check(
+    str_contains($first['body'], 'Stored secrets') === false && ups_lines('SecretSettingsRepaired') === $secretsBefore + 1,
+    'after an automatic run there is no "Stored secrets" card: the facts are in the activity log (what INSTALL.md step 12 says)',
+    'records: ' . $secretsBefore . ' then ' . ups_lines('SecretSettingsRepaired')
+);
 brs_check($said($go()) === 'done', 'asking again when nothing is owed answers "done"');
+
+// A safety copy that cannot be restored whole, with nobody there to choose (#1282).
+$loose = brs_connect();
+$loose->query("SET SESSION sql_mode = ''");
+$loose->query("CREATE TABLE tblZzUpsUnlisted (id INT PRIMARY KEY, word ENUM('a'))");
+$loose->query("INSERT INTO tblZzUpsUnlisted (id, word) VALUES (1, 'not on the list')");
+$loose->close();
+Brs::$writer->query("DELETE FROM tblMigrations WHERE filename = '" . UPS_AUTO . "'");
+ups_setBehind();
+$forget();
+$answer    = $go();
+$adminPage = ups_request($jar['root'], 'GET', '/admin/upgrade');
+brs_check(
+    $said($answer) === 'admin' && str_contains(ups_text($adminPage['body']), 'a second button for that then appears') === true
+    && str_contains(ups_text($adminPage['body']), 'use the second button below') === false,
+    'NO WAY BACK, FOUND WITH NOBODY THERE: the page\'s words point at the button that is really on it',
+    'answer: ' . trim($answer['body']) . '; screen: ' . $screenOf($adminPage['body'])
+);
+$pressed = ups_request($jar['root'], 'POST', '/admin/upgrade', ['csrf_token' => ups_token($adminPage['body'])]);
+$next    = $pressed['status'] === 302 ? ups_request($jar['root'], 'GET', '/admin/upgrade') : $pressed;
+brs_check(str_contains($next['body'], 'id="upgrade-go-on-anyway"') === true && $ranFile(UPS_AUTO) === 0, 'and "Try again" leads to that second button', 'HTTP ' . $pressed['status']);
+Brs::$writer->query('DROP TABLE tblZzUpsUnlisted');
+Brs::$writer->query("INSERT IGNORE INTO tblMigrations (filename) VALUES ('" . UPS_AUTO . "')");
+ups_set('portal.installed_version', $filesVersion);
+ups_set('portal.maintenance.active', '0');
+ups_set('portal.maintenance.message', '');
+$forget();
 
 // Two attempts that started and never finished.
 file_put_contents($sqlDir . '/' . UPS_AUTO2, "-- Written by tools/upgrade-pages-selftest.php for one run. Fails on purpose.\nSELECT 1 FROM `" . UPS_NO_TABLE . "`;\n");
@@ -1918,12 +2048,17 @@ brs_check(
 );
 $adminPage = ups_request($jar['root'], 'GET', '/admin/upgrade');
 brs_check(
-    $screenOf($adminPage['body']) === 'failed' && str_contains($adminPage['body'], UPS_AUTO2) === true,
-    'the Upgrade page shows "the update stopped" and names the change',
+    $screenOf($adminPage['body']) === 'failed' && str_contains($adminPage['body'], UPS_AUTO2) === true
+    && str_contains(ups_text($adminPage['body']), 'how to put this copy back from Admin, Maintenance, Backup, and then how to put the earlier files back.') === true,
+    'the Upgrade page shows "the update stopped", names the change, and gives the way back in the right order',
     'screen: ' . $screenOf($adminPage['body'])
 );
 $held = ups_request('', 'GET', UPS_PAGE);
 brs_check(ups_isHoldingPage($held) === true && str_contains($held['body'], UPS_AUTO2) === false, 'the portal stays closed, and a stranger is not told which change');
+// What INSTALL.md tells somebody to do if the portal is still closed after going back.
+$switch = ups_request($jar['root'], 'GET', '/admin/settings/maintenance');
+$saved  = ups_request($jar['root'], 'POST', '/admin/settings/maintenance', ['csrf_token' => ups_token($switch['body']), 'portal_maintenance_message' => '']);
+brs_check(ups_setting('portal.maintenance.active') === '0' && str_contains($saved['body'], 'settings saved.') === true, 'and Admin, Settings, Maintenance mode switches the closed switch off', 'HTTP ' . $switch['status'] . ', ' . $saved['status']);
 unlink($sqlDir . '/' . UPS_AUTO2);
 unlink($sqlDir . '/' . UPS_AUTO);
 unlink($manifestPath);

@@ -1810,9 +1810,19 @@ def guard_file_list(pkg: Package, report: Report) -> None:
             problems.append(f"{FILE_LIST} — does not end with a line end; the portal reads that as cut short")
         if lines[0] != f"# version {match.group(1)}":
             problems.append(f"{FILE_LIST} — its first line is {lines[0]!r}; it must be '# version {match.group(1)}'")
+        # The last line says how many file lines there are (#1282). It is taken
+        # off here; anything else beginning "# end" is reported, and the file
+        # lines after it are still read so that each gets its own message.
+        body = [line for line in lines[1:] if line != ""]
+        end = re.fullmatch(r"# end (\d+)", body[-1]) if body else None
+        if end is None:
+            problems.append(f"{FILE_LIST} — the last line is not '# end N'; the portal reads that as cut short")
+        else:
+            body.pop()
         listed: dict[str, str] = {}
-        for line in lines[1:]:
-            if line == "":
+        for line in body:
+            if line.startswith("# end"):
+                problems.append(f"{FILE_LIST} — an '# end' line that is not the last line: {line[:120]!r}")
                 continue
             found = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
             if found is None:
@@ -1821,6 +1831,8 @@ def guard_file_list(pkg: Package, report: Report) -> None:
                 problems.append(f"{found.group(2)} — listed twice")
             else:
                 listed[found.group(2)] = found.group(1)
+        if end is not None and int(end.group(1)) != len(listed):
+            problems.append(f"{FILE_LIST} — its last line says {end.group(1)} files and it lists {len(listed)}")
         wanted = {
             rel for rel in pkg.files
             if rel != FILE_LIST and rel not in ROOT_FILES and rel.rsplit("/", 1)[-1] != ".htaccess"

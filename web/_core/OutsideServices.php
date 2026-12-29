@@ -454,13 +454,14 @@ final class OutsideServices
             'when'      => 'When something goes wrong in the portal: while a page is being made, in a scheduled job, '
                          . 'or when an e-mail cannot be sent. The administrator can choose to send only a share of these '
                          . 'reports.',
-            // 🔍 The address goes through Logger::recordableAddress() (#1096), which takes e-mail
-            //    addresses out of the path and the query; a typed NAME can still get through. The
+            // 🔍 ErrorMonitor::currentUrl() cuts the address at the first "?" or "#" (#1094) and puts
+            //    the rest through Logger::recordableAddress(), which takes e-mail addresses out of the
+            //    path; anything else written in the path is sent. The
             //    account-number field is filled by exactly three callers, tokenised and pinned by V09
             //    of tools/outside-services-selftest.php: AccountGuard (twice) and ImportNotifier (once).
-            'sends'     => 'The address of the page, including anything after a question mark, which can include '
-                         . 'what somebody typed into a search box, such as a name (an e-mail address typed there '
-                         . 'is taken out first); the '
+            'sends'     => 'The address of the page, without anything after a question mark, so nothing typed into '
+                         . 'a search box is sent (an e-mail address written in the page\'s own address is taken '
+                         . 'out first); the '
                          . 'description the asking browser or program gives of itself; and the fault\'s own message '
                          . 'with any e-mail addresses taken out. That message can include account numbers (of the '
                          . 'person acting, or of the person acted on), request numbers and other details of what was '

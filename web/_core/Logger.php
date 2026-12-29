@@ -1474,25 +1474,28 @@ class Logger
      * it to the outside monitoring service. An error row names no person, so
      * no erasure could ever find it.
      *
-     * WHAT IT DOES. First withoutJobToken() (unchanged). Then, for the QUERY
-     * only, each name and each value is read once as a browser would write it
-     * (a "+" or "%40"), run through withoutAddresses(), and, where that
-     * changed it, written back with "[address]" in its place. A part that
-     * held no address is left as the exact bytes it arrived in. The PATH is
-     * treated the same way one "/" part at a time, so
-     * `/unsubscribe/a@b.co/x` becomes `/unsubscribe/[address]/x` and the rest
-     * of the path stays readable. The whole address is NEVER run through
-     * withoutAddresses() in one go: "?" and "=" are among the characters that
-     * pattern allows inside an address, so `/admin/users?q=bob@example.com`
-     * would become `/admin/[address]`, losing the page that failed.
+     * WHAT IT DOES (#1094). First withoutJobToken() (unchanged). Anything from
+     * a "#" on is dropped. In the QUERY only the names of the parameters and
+     * short numbers survive: an empty value stays, a value of 1 to 5 digits
+     * stays (`page=2`, `id=12`, which help find a fault), and every other
+     * value becomes "[removed]". So does a part with no "=" (`?Bob+Smith`).
+     * A name is read once as a browser would write it (a "+" or "%40") and has
+     * any e-mail address replaced by "[address]". The PATH is treated the same
+     * way one "/" part at a time, so `/unsubscribe/a@b.co/x` becomes
+     * `/unsubscribe/[address]/x` and the rest of the path stays readable.
      *
-     * WHAT IT CANNOT SEE, said plainly (the same limits as withoutAddresses()):
-     *   - an address encoded twice (`%2540`): it is read once, so it comes out
-     *     as `a%40b.co`, which is no longer an address in the form the pattern
-     *     knows;
-     *   - an address broken across two parameters, or with no dot after the @;
-     *   - a name, a telephone number or any other typed value. D-174 is about
-     *     e-mail addresses only.
+     * WHAT WAS HERE BEFORE: only e-mail addresses were cut from the query, so
+     * a NAME typed into a search box was stored, e-mailed and sent to the
+     * outside monitoring service, on a row that names no person and so that no
+     * erasure can find.
+     *
+     * WHAT IT CANNOT SEE, said plainly:
+     *   - a name, a telephone number or anything else written in the PATH is
+     *     kept (only e-mail addresses are taken out of it);
+     *   - in the path, an address encoded twice (`%2540`) is read once, so it
+     *     is not recognised; nor is one with no dot after the @;
+     *   - a name typed as a parameter NAME is kept;
+     *   - a value of 1 to 5 digits is kept, whatever it stood for.
      * It does not clean rows written before this change.
      *
      * @param string $address A path with its query, as $_SERVER['REQUEST_URI'] holds it.
@@ -1502,13 +1505,8 @@ class Logger
         $address = self::withoutJobToken($address);
 
         // A "#" part is never sent by a browser, but a program may send one.
-        // Keep it exactly as it came, so nothing breaks on it.
-        $fragment = '';
-        $hash     = strpos($address, '#');
-        if ($hash !== false) {
-            $fragment = substr($address, $hash);
-            $address  = substr($address, 0, $hash);
-        }
+        // It can hold anything typed, so it is dropped.
+        $address = substr($address, 0, strcspn($address, '#'));
 
         $query      = '';
         $queryStart = strpos($address, '?');
@@ -1524,24 +1522,28 @@ class Logger
         }
         $path = implode('/', $segments);
 
-        // ❓ The query: names and values, rebuilt by hand from the original
-        // pairs (http_build_query would reorder and re-encode all of them).
+        // ❓ The query: names kept, values only where empty or a short number,
+        // rebuilt by hand from the original pairs (http_build_query would
+        // reorder and re-encode all of them).
         if ($query !== '') {
             $pairs = explode('&', substr($query, 1));
             foreach ($pairs as $i => $pair) {
                 $equals = strpos($pair, '=');
                 if ($equals === false) {
-                    $pairs[$i] = self::cleanedAddressPart($pair, false);
+                    // A bare part may be the typed words themselves.
+                    $pairs[$i] = $pair === '' ? '' : '[removed]';
                     continue;
                 }
-                $pairs[$i] = self::cleanedAddressPart(substr($pair, 0, $equals), false)
-                    . '='
-                    . self::cleanedAddressPart(substr($pair, $equals + 1), false);
+                $value = substr($pair, $equals + 1);
+                if ($value !== '' && preg_match('/\A[0-9]{1,5}\z/', $value) !== 1) {
+                    $value = '[removed]';
+                }
+                $pairs[$i] = self::cleanedAddressPart(substr($pair, 0, $equals), false) . '=' . $value;
             }
             $query = '?' . implode('&', $pairs);
         }
 
-        return $path . $query . $fragment;
+        return $path . $query;
     }
 
     /**

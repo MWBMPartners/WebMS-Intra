@@ -2164,7 +2164,7 @@ class DbBackup
     {
         $fail = static function (string $why): array {
             return ['success' => false, 'directory' => '', 'tables' => 0, 'rows' => 0, 'error' => $why,
-                    'warnings' => [], 'one_moment' => self::ONE_MOMENT_CANNOT_TELL, 'unlisted_values' => []];
+                    'warnings' => [], 'logo_warnings' => [], 'one_moment' => self::ONE_MOMENT_CANNOT_TELL, 'unlisted_values' => []];
         };
 
         // 🗂️ Make sure the backups folder exists.
@@ -2380,6 +2380,9 @@ class DbBackup
                 'tables'          => count($tables),
                 'rows'            => $totalRows,
                 'warnings'        => $warnings,
+                // The logo warnings again, on their own: they do not stop an
+                // upgrade, which does not touch the logos (#1282).
+                'logo_warnings'   => $logoWarnings,
                 'one_moment'      => $oneMoment,
                 'unlisted_values' => $unlisted,
             ];
@@ -4693,7 +4696,9 @@ class DbBackup
                 continue;
             }
             $target = $dir . DIRECTORY_SEPARATOR . 'logo_' . $item;
-            if (copy($path, $target) === false || is_file($target) === false) {
+            // Silenced: the failure is counted and said below, and PHP's own
+            // warning would break the answer of a request that expects JSON.
+            if (@copy($path, $target) === false || is_file($target) === false) {
                 $failed++;
                 @unlink($target);
                 continue;

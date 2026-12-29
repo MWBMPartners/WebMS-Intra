@@ -7,7 +7,9 @@
  * A package built by tools/package/build.sh carries `_core/package-files.sha256`:
  * a first line `# version X.Y.Z`, then one `<sha256>  <path>` line for every
  * file of the portal that the package holds, with paths as they are in the zip
- * (the web folder is `public_html/`). Somebody upgrading uploads those files
+ * (the web folder is `public_html/`), and a last line `# end N`, N being the
+ * number of those file lines (#1282: without it a list cut off at a line end
+ * looks like a whole list of fewer files). Somebody upgrading uploads those files
  * over the old ones, often one at a time over several minutes. The portal may
  * only start an upgrade by itself once EVERY listed file is there with the
  * listed contents, and this class is the one place that is asked.
@@ -46,6 +48,18 @@ final class PackageFiles
     }
 
     /**
+     * Is there a list that cannot be used: cut short, not a list, or written
+     * for another version (#1282)? Such a list cannot say what is missing, so
+     * nothing is run until it is put right. No list at all is not "bad": a
+     * copy from git has none.
+     */
+    public static function listIsBad(): bool
+    {
+        $state = self::read()['state'];
+        return $state === 'unreadable' || $state === 'other-version';
+    }
+
+    /**
      * Read the list without opening any of the files it names.
      *
      * @return array{state: string, files: array<string, string>} state is one of
@@ -72,6 +86,10 @@ final class PackageFiles
         if ($m[1] !== (string) PORTAL_VERSION) {
             return ['state' => 'other-version', 'files' => []];
         }
+        // Checked after the version, so an old list still reads as old (#1282).
+        if (preg_match('/^# end (\d+)$/', (string) array_pop($lines), $end) !== 1) {
+            return ['state' => 'unreadable', 'files' => []];
+        }
         $files = [];
         foreach ($lines as $line) {
             if (preg_match('/^([0-9a-f]{64})  ([^\0]+)$/', $line, $parts) !== 1
@@ -81,7 +99,7 @@ final class PackageFiles
             }
             $files[$parts[2]] = $parts[1];
         }
-        return $files === [] ? ['state' => 'unreadable', 'files' => []] : ['state' => 'ok', 'files' => $files];
+        return $files === [] || count($files) !== (int) $end[1] ? ['state' => 'unreadable', 'files' => []] : ['state' => 'ok', 'files' => $files];
     }
 
     /** Where a listed path is on this server. The web folder may have another name here. */

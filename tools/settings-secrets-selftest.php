@@ -2482,14 +2482,14 @@ req('', 'GET', '/cron/health?probe=1&token=' . $S['job'] . '&after=kept');
 $tokenRecorded = $recordedAt();
 $tokenSent     = $errorService(mailSince());
 ok(
-    'An error recorded during a scheduled job\'s request ("?token=…"): the error log holds the address with the token\'s value cut out and everything else kept',
-    $tokenRecorded === ['/cron/health?probe=1&token=[removed]&after=kept'],
+    'An error recorded during a scheduled job\'s request ("?token=…"): the error log holds the address with the token\'s value and the other typed value cut out, and the short number kept',
+    $tokenRecorded === ['/cron/health?probe=1&token=[removed]&after=[removed]'],
     count($tokenRecorded) . ' record(s)' . (str_contains(implode(' ', $tokenRecorded), $S['job']) === true ? ', and the TOKEN IS IN the stored address' : '')
 );
 $sentUrl = (string) (((array) json_decode((string) ($tokenSent[0]['raw'] ?? ''), true))['request']['url'] ?? '');
 ok(
-    '…and the outside error service (this run\'s stand-in) is sent the same address without the token; the token is nowhere in what it was sent',
-    count($tokenSent) === 1 && $sentUrl === 'http://127.0.0.1:' . $port . '/cron/health?probe=1&token=[removed]&after=kept' && str_contains((string) $tokenSent[0]['raw'], $S['job']) === false,
+    '…and the outside error service (this run\'s stand-in) is sent the address with nothing after the question mark; the token is nowhere in what it was sent',
+    count($tokenSent) === 1 && $sentUrl === 'http://127.0.0.1:' . $port . '/cron/health' && str_contains((string) $tokenSent[0]['raw'], $S['job']) === false,
     count($tokenSent) . ' report(s) sent' . (str_contains(implode(' ', array_column($tokenSent, 'raw')), $S['job']) === true ? ', and the TOKEN IS IN what was sent' : '')
 );
 // The other name jobs use, and the spellings a scheduler's address might have.
