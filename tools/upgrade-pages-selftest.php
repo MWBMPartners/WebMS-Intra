@@ -1779,9 +1779,11 @@ $forget();
 // Looking again slows down when nothing has changed for a long while (#1282).
 rename($extraPath, $extraPath . '.away');
 $slowTarget = $filesVersion . '|' . ups_newestIn($sqlDir);
+// Older than the looks recorded below, so "written since" means something.
+sleep(13);
 $waitingFor = static function (int $since) use ($slowTarget, $forget): int {
     $forget();
-    $checked = time() - 60;
+    $checked = time() - 12;
     Brs::$writer->prepare("INSERT INTO tblSettings (siteID, settingKey, settingValue) VALUES (NULL, 'portal.upgrade.auto_state', ?)")
         ->execute([json_encode(['target' => $slowTarget, 'outcome' => 'files', 'attempts' => 0, 'count' => 1, 'since' => $since, 'checked' => $checked])]);
     return $checked;
@@ -1791,6 +1793,14 @@ $answer  = $go();
 brs_check(
     $said($answer) === 'waiting' && ($state()['checked'] ?? 0) === $checked,
     'NOTHING HAS CHANGED FOR AN HOUR: a minute after the last look the files are not read again',
+    'answer: ' . trim($answer['body']) . '; checked was ' . $checked . '; state: ' . json_encode($state())
+);
+$checked = $waitingFor(time() - 3600);
+touch($manifestPath);
+$answer = $go();
+brs_check(
+    $said($answer) === 'waiting' && ($state()['checked'] ?? 0) > $checked,
+    'BUT A FILE WRITTEN SINCE THE LAST LOOK is read at once, however long it had been still',
     'answer: ' . trim($answer['body']) . '; checked was ' . $checked . '; state: ' . json_encode($state())
 );
 $since   = time() - 60;

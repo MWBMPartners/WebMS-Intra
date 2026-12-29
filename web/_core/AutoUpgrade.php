@@ -319,7 +319,10 @@ final class AutoUpgrade
             $every = time() - (int) ($state['since'] ?? time()) > self::RECHECK_SLOWLY_AFTER_SECONDS
                 ? self::RECHECK_SLOWLY_SECONDS
                 : self::RECHECK_FILES_AFTER_SECONDS;
-            if (time() - (int) ($state['checked'] ?? 0) < $every) {
+            $checked = (int) ($state['checked'] ?? 0);
+            // A file written since the last look (the last one arriving, say)
+            // ends the slow spell at once. Asking costs no hashing.
+            if (time() - $checked < $every && PackageFiles::changedSince($checked) === false) {
                 return 'waiting';
             }
         }
@@ -422,6 +425,12 @@ final class AutoUpgrade
 
             self::saveState($db, array_replace($state, ['outcome' => 'done', 'finished' => time(), 'snapshot' => $run['snapshot'], 'shown' => false]));
             return 'done';
+        } catch (\Throwable $e) {
+            // ⚠️ NOT LEFT TO THE ERROR PAGE. The session has been let go of
+            //    above, so the error page would start a new one and sign out
+            //    whoever's browser asked.
+            error_log('[portal upgrade] ' . Logger::withoutAddresses($e->getMessage()));
+            return 'waiting';
         } finally {
             Upgrader::unlock($db);
         }

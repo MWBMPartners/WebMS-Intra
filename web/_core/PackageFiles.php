@@ -158,6 +158,26 @@ final class PackageFiles
     }
 
     /**
+     * Has the list, or any file on it, been written since this moment? Uses
+     * the file system's change time, which unpacking sets even where it keeps
+     * the file's own older date. Reads no file.
+     */
+    public static function changedSince(int $moment): bool
+    {
+        $paths = [self::path()];
+        foreach (array_keys(self::read()['files']) as $listed) {
+            $paths[] = self::onDisk((string) $listed);
+        }
+        clearstatcache();
+        foreach ($paths as $path) {
+            if (is_file($path) === true && (int) @filectime($path) > $moment) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Is every waiting database change one of the package's own? A change left
      * in _sql by an older test build is not, and must not run unattended.
      *
