@@ -832,8 +832,11 @@ if ($action === 'update') {
         //    they left, so that organisation's date stands (and still says they left).
         //    The mode is read inside the statement, and only the organisation open here is
         //    considered. Inside this transaction: a failure rolls the whole save back.
+        $adminTickCleared = false;
         if ($isActive === 1 && $storedIsActive === 0) {
-            // 🔐 First: an old administrator tick does not come back with the person.
+            // 🔐 First: this organisation's administrator ticks on the membership do not
+            //    come back with the person. The account-wide ticks (the "Admin" tick on
+            //    this page, and global administrator) are not touched: they DO come back.
             $back = $mysqli->prepare(Memberships::CLEAR_ADMIN_ONE_IF_SINGLE_SQL);
             if ($back === false) {
                 throw new \RuntimeException('Failed to prepare the membership return: ' . $mysqli->error);
@@ -841,6 +844,7 @@ if ($action === 'update') {
             $openSiteId = Site::id();
             $back->bind_param('ii', $userID, $openSiteId);
             $back->execute();
+            $adminTickCleared = $back->affected_rows > 0;
             $back->close();
             $back = $mysqli->prepare(Memberships::SWITCH_ON_ONE_IF_SINGLE_SQL);
             if ($back === false) {
@@ -1017,6 +1021,11 @@ if ($action === 'update') {
             $flashNote  .= ' The new password is set, but the person could NOT be signed out of the browsers where they are signed in: '
                 . 'a database upgrade is waiting (Admin, Upgrade).';
         }
+    }
+
+    if (($adminTickCleared ?? false) === true) {
+        $recordNote .= ' (they were an administrator of this organisation before; that has not been given back)';
+        $flashNote  .= ' They were an administrator of this organisation before; that has not been given back.';
     }
 
     Logger::activity(

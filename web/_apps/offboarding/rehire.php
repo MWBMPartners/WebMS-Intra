@@ -24,6 +24,7 @@ declare(strict_types=1);
 use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\Logger;
 use Portal\Core\Memberships;
 use Portal\Core\ReturnedMember;
 use Portal\Core\Site;
@@ -163,10 +164,15 @@ try {
     //    been given any say over.
     // 🔐 Old administrator ticks on a membership do not come back either, for the
     //    same reason as the roles above: an administrator gives them again.
+    // What the message and the activity record say when a tick really was there.
+    $adminNotGivenBack = '';
     if (AccountGuard::actorIsGlobal() === true) {
         $stmt = $db->prepare(Memberships::CLEAR_ADMIN_ALL_SQL);
         $stmt->bind_param('i', $userId);
         $stmt->execute();
+        if ($stmt->affected_rows > 0) {
+            $adminNotGivenBack = 'They were an administrator of at least one organisation before; that has not been given back.';
+        }
         $stmt->close();
         $stmt = $db->prepare(Memberships::SWITCH_ON_ALL_SQL);
         if ($stmt !== false) {
@@ -179,6 +185,9 @@ try {
         $stmt = $db->prepare(Memberships::CLEAR_ADMIN_ONE_SQL);
         $stmt->bind_param('ii', $userId, $openSiteId);
         $stmt->execute();
+        if ($stmt->affected_rows > 0) {
+            $adminNotGivenBack = 'They were an administrator of this organisation before; that has not been given back.';
+        }
         $stmt->close();
         $stmt = $db->prepare(Memberships::SWITCH_ON_ONE_SQL);
         if ($stmt !== false) {
@@ -200,6 +209,12 @@ try {
     $cancelledRequests = $returned['cancelled'];
 
     $db->commit();
+    // #933: the account's NUMBER only, never its name.
+    Logger::activity(
+        'UserRehired',
+        'Rehired user #' . $userId . ($adminNotGivenBack !== '' ? ' (' . lcfirst(rtrim($adminNotGivenBack, '.')) . ')' : ''),
+        $adminId
+    );
     // 🔑 WHAT THE ACCOUNT HAS NOW, as FACTS that promise nothing (#982
     //    rounds 5-8). Rounds 5-7 each promised a route that might not work:
     //    "reset your password" to an account with none, "with Microsoft or
@@ -293,6 +308,7 @@ try {
         $howTheySignIn = ' ' . implode(' ', $facts);
     }
     $_SESSION['flash_msg']  = 'User rehired: their account is switched on again.' . $howTheySignIn
+        . ($adminNotGivenBack !== '' ? ' ' . $adminNotGivenBack : '')
         . ($cancelledRequests > 0
             ? ' A waiting request to erase their personal details has been cancelled.'
             : '');
@@ -305,7 +321,7 @@ try {
     } else {
         // #982 round 2: the exception's own words went to the page. They are
         // recorded for whoever investigates, and the page says what happened.
-        \Portal\Core\Logger::errorPlatform('Offboarding', 'Error', 'REHIRE_FAIL', 'A rehire could not be completed', $e->getMessage());
+        Logger::errorPlatform('Offboarding', 'Error', 'REHIRE_FAIL', 'A rehire could not be completed', $e->getMessage());
         $_SESSION['flash_msg']  = 'The rehire could not be completed, and nothing was changed. The reason has been recorded on Admin, Errors.';
         $_SESSION['flash_type'] = 'danger';
     }

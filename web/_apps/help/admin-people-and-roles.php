@@ -395,6 +395,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>A rehire does not bring back their password, passkeys, Microsoft or Google links, roles, user groups or departments: offboarding removed those for good. After a rehire, choose their roles again on Admin, Users, and let them use "Forgot password" or set a password for them.</li>
+        <li>Neither a rehire nor ticking Active again after offboarding makes somebody an administrator of an organisation again. A global administrator does that on Admin, Organisations, under that organisation's users. The account's own "Admin" tick on Admin, Users is not removed by offboarding, so it comes back with the account.</li>
         <li>Records of agreeing to the privacy notice and cookie choices are deleted once the organisation's keeping period has passed after offboarding.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>

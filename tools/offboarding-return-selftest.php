@@ -530,15 +530,26 @@ ok('A10 Rehire: account on, request cancelled, row marked', (int) one('SELECT is
     && ($requestOf(BBB)['status'] ?? '') === 'cancelled' && $offRow(BBB)['rehiredAt'] !== null && (int) $offRow(BBB)['rehiredByID'] === ADM);
 ok('A11 Rehire does not bring the old browser back either', $isSignedIn('bbb') === false);
 
-// Old administrator ticks do not come back with the person, by either route.
-foreach (['A12 Rehire' => true, 'A13 the Active tick' => false] as $label => $byRehire) {
+// Old administrator ticks of an organisation do not come back with the person, and both routes say so.
+$said = 'They were an administrator of this organisation before; that has not been given back.';
+foreach ([
+    ['A12 Rehire', true, false, $said],
+    ['A13 the Active tick', false, false, $said],
+    ['A14 Rehire by a global administrator', true, true, 'They were an administrator of at least one organisation before; that has not been given back.'],
+] as [$label, $byRehire, $asGlobal, $words]) {
     [$id] = $newMember(false);
     q('UPDATE tblUserSites SET isSiteAdmin = 1, isSiteRootAdmin = 1 WHERE userID = ?', 'i', [$id]);
     $offboard($id);
+    q('UPDATE tblUsers SET isRootAdmin = ? WHERE userID = ?', 'ii', [$asGlobal === true ? 1 : 0, ADM]);
     $byRehire === true ? $rehire((int) $offRow($id)['offboardingID']) : $tick($id);
+    $page = html_entity_decode(req($jar['adm'], 'GET', $byRehire === true ? '/offboarding' : '/admin/users')['body'], ENT_QUOTES, 'UTF-8');
+    q('UPDATE tblUsers SET isRootAdmin = 0 WHERE userID = ?', 'i', [ADM]);
     $m = one('SELECT isActive, isSiteAdmin, isSiteRootAdmin FROM tblUserSites WHERE userID = ?', 'i', [$id]);
     ok($label . ' brings them back without their old administrator ticks', $m !== null && (int) $m['isActive'] === 1
         && (int) $m['isSiteAdmin'] === 0 && (int) $m['isSiteRootAdmin'] === 0, json_encode($m));
+    $logged = (int) one('SELECT COUNT(*) AS c FROM tblActivityLogs WHERE activityDescription LIKE ?', 's',
+        ['%user #' . $id . '%(' . lcfirst(rtrim($words, '.')) . ')%'])['c'];
+    ok($label . ' says so, and records it', str_contains($page, $words) === true && $logged === 1, 'logged ' . $logged);
 }
 
 // =============================================================================
