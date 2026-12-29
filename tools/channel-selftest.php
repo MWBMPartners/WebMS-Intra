@@ -583,13 +583,16 @@ foreach ($files as $path => $info) {
         }
     }
 }
-// Two places may: start-up's stand-in for tools that load it without a front controller, and the list of the
-// three folder names in Channel.php. The admin dashboard's note also SHOWS the three names to an administrator,
+// Three places may: start-up's stand-in for tools that load it without a front controller, the list of the
+// three folder names in Channel.php, and PackageFiles.php, which reads the package's own file list (a package's
+// web folder is always named public_html, D-244) and turns it into the real web folder's path. The admin dashboard's note also SHOWS the three names to an administrator,
 // in the page's text, which is not code and is not read here.
 sort($named);
-$mayName = static fn (string $where): bool => str_starts_with($where, '_core/bootstrap.php:') === true || str_starts_with($where, '_core/Channel.php:') === true;
-ok('D04 no code under web/ builds a path with the name "public_html": only start-up\'s one stand-in and the three names in Channel.php spell it',
-    $read > 500 && count($named) === 4 && count(array_filter($named, $mayName)) === 4 && count(array_filter($named, static fn (string $where): bool => str_starts_with($where, '_core/Channel.php:') === true)) === 3,
+$mayName = static fn (string $where): bool => str_starts_with($where, '_core/bootstrap.php:') === true || str_starts_with($where, '_core/Channel.php:') === true
+    || str_starts_with($where, '_core/PackageFiles.php:') === true;
+ok('D04 no code under web/ builds a path with the name "public_html": only start-up\'s one stand-in, the three names in Channel.php and the package list reader spell it',
+    $read > 500 && count($named) === 6 && count(array_filter($named, $mayName)) === 6 && count(array_filter($named, static fn (string $where): bool => str_starts_with($where, '_core/Channel.php:') === true)) === 3
+        && count(array_filter($named, static fn (string $where): bool => str_starts_with($where, '_core/PackageFiles.php:') === true)) === 2,
     'read ' . $read . ' PHP files; found in: ' . implode(', ', $named));
 $bootstrap = codeOnly($webSrc . $sep . '_core' . $sep . 'bootstrap.php');
 ok('D05 start-up does not read the path the web server reports (DOCUMENT_ROOT) to decide anything: on some hosting a visitor\'s Host header shapes it', str_contains($bootstrap, 'DOCUMENT_ROOT') === false);

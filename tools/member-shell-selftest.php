@@ -548,7 +548,11 @@ $tour = codeOf('web/public_html/assets/js/portal-tour.js');
 ok('F13b the guided tour asks matchMedia before it scrolls smoothly',
     str_contains($tour, 'prefers-reduced-motion: reduce') === true && str_contains($tour, "reduceMotion === true ? 'auto' : 'smooth'") === true);
 $sw = codeOf('web/public_html/sw.js');
-ok('F13c the service worker cache is portal-v5 (portal.css and portal.js are pre-cached)', str_contains($sw, "var CACHE_VERSION = 'portal-v5';") === true);
+// #1249: the cache name now comes from the files' fingerprint, so a changed
+// stylesheet or script gets a new cache without anybody renumbering it.
+ok('F13c the service worker takes its cache name from the fingerprint in its own address, not a hand-kept number',
+    preg_match('/var CACHE_VERSION = \(function \(\) \{/', $sw) === 1 && str_contains($sw, "'portal-v5'") === true
+    && str_contains($sw, "var CACHE_VERSION = 'portal-") === false);
 
 head('M22. The toast says status for good news and alert only for a problem');
 $js = codeOf('web/public_html/assets/js/portal.js');

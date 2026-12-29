@@ -735,7 +735,7 @@ ok('B02 the rule itself has not been weakened: it names the nonce, our own addre
     preg_match("#script-src 'self' 'nonce-[0-9a-f]+' 'unsafe-inline' https://cdn\.jsdelivr\.net https://challenges\.cloudflare\.com;#", $home['head']) === 1,
     (string) (preg_match('/script-src[^;]*/', $home['head'], $m) === 1 ? $m[0] : 'no script-src in the header'));
 ok('B03 every script written into the dashboard carries that nonce, and no element carries a handler (' . $atHome['marked'] . ' scripts)', $atHome['wrong'] === [] && $atHome['marked'] >= 2, faults($atHome));
-ok('B04 the dashboard loads the shared script file for "send on change" and "select on click"', str_contains($home['body'], 'src="/assets/js/portal-actions.js"') === true);
+ok('B04 the dashboard loads the shared script file for "send on change" and "select on click"', preg_match('#src="/assets/js/portal-actions\.js(\?v=[^"]*)?"#', $home['body']) === 1);
 $file = req('', 'GET', '/assets/js/portal-actions.js');
 ok('B05 and that file is really there, and holds both attributes', $file['status'] === 200 && str_contains($file['body'], 'data-portal-submit-on-change') === true && str_contains($file['body'], 'data-portal-select-on-click') === true,
     'HTTP ' . $file['status']);

@@ -1194,6 +1194,14 @@ $drawnWrong = static function (array $page, bool $globalAdmin = true) use (&$sna
         $id    = (int) $row['settingID'];
         $level = $row['siteID'] === null ? 'installation' : 'organisation ' . $site;
         $seen  = $page['rows'][$id] ?? null;
+        // D-303: the automatic upgrade's own rows are a global administrator's
+        // only, so nobody else is shown them at all.
+        if ($globalAdmin === false && \Portal\Core\AutoUpgrade::owns((string) $row['settingKey']) === true) {
+            if ($seen !== null) {
+                $wrong[] = $row['settingKey'] . " ({$level}): shown to an administrator of one organisation";
+            }
+            continue;
+        }
         if ($seen === null) {
             $wrong[] = $row['settingKey'] . " ({$level}): not drawn at all";
             continue;
@@ -1338,6 +1346,19 @@ $orgSweep = static function () use ($drawn, $rowsShown, $pressAs, $putBack, $sit
             $id    = (int) $row['settingID'];
             $level = $row['siteID'] === null ? 'installation' : 'organisation ' . $site;
             $seen  = $page['rows'][$id] ?? null;
+            // D-303: hidden from this administrator, and Save must still refuse.
+            if (\Portal\Core\AutoUpgrade::owns((string) $row['settingKey']) === true) {
+                if ($seen !== null) {
+                    $wrong[] = $row['settingKey'] . " ({$level}): shown to an administrator of one organisation";
+                }
+                $result = $pressAs($row, 'selftest1021-changed', SL_ORGADMIN);
+                $refused[] = $id;
+                if ($result['unchanged'] === false || $result['logged'] === false) {
+                    $wrong[] = $row['settingKey'] . " ({$level}): hidden, yet Save "
+                        . ($result['unchanged'] === false ? 'CHANGED it' : 'left it but recorded no refusal');
+                }
+                continue;
+            }
             if ($seen === null) {
                 $wrong[] = $row['settingKey'] . " ({$level}): not drawn at all";
                 continue;

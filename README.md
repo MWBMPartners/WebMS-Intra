@@ -280,7 +280,7 @@ The step-by-step guide is "Upgrading to a newer package" in [docs/INSTALL.md](do
 - **A scheduled job whose token was regenerated may stop.** Copy the token its page now shows into the scheduler.
 - **Add one scheduled job for waiting mail**, every five minutes, in your hosting panel's scheduler (the address is an
   example: use your portal's own, and the maintenance token from Admin → Settings):
-  `*/5 * * * * curl -fsS -H "Authorization: Bearer YOUR_TOKEN" "https://YOUR-PORTAL/cron/mail-queue" > /dev/null`.
+  `*/5 * * * * curl -fsS "https://YOUR-PORTAL/cron/mail-queue?token=YOUR_TOKEN" > /dev/null`.
   Until it runs, mail goes as it did before, a password reset included, but anything that could not be sent at once
   waits, and the health page shows that in red. After a backup is restored, waiting mail is held.
 - **If you copy events in from outside calendars, add one scheduled job for them**, every 15 minutes (the address is an example:
