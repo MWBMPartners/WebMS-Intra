@@ -8,7 +8,7 @@
 - **Installer, "Carry on" (#1277).** A database that holds accounts is brought up to date one change at a time before
   the install script is loaded, so people are no longer all added to the first organisation; one that holds none and
   cannot take the script is caught up first. Upgrade harness phase 8 guards it. Every upgrade file is checked to be
-  present and not empty before anything changes, and a database with accounts but no record of its upgrades is left
+  complete (against the package's checksums) before anything changes, and a database with accounts but no record of its upgrades is left
   alone. Known limit: a database with accounts where "Carry on" already failed once with an earlier package stays
   stopped (nothing is lost).
 - **Membership switched back on (#1129).** Old administrator rights no longer come back with it, by "Add", an

@@ -195,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 208; // + W14-W18 (upload faults and unreadable tables). 203 = + W10-W13 (#1277: "carry on" over an older or part-built database, and over accounts of one organisation). 199 = + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 211; // + W18b, W19, W20. 208 = + W14-W18 (upload faults and unreadable tables). 203 = + W10-W13 (#1277: "carry on" over an older or part-built database, and over accounts of one organisation). 199 = + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -2556,7 +2556,76 @@ $wiped    = post($who, '/?step=3', $press);
 ok('W18 when the table of accounts cannot be read, the choice page does not say there are no accounts and offers neither wiping nor carrying on, and a wipe posted anyway removes nothing',
     str_contains(words($choice18), 'could not read the table of accounts') === true && str_contains(words($choice18), 'It holds no accounts') === false
     && str_contains($choice18['body'], 'id="choice_drop"') === false && str_contains($choice18['body'], 'id="choice_continue"') === false
+    && str_contains(words($choice18), 'You can carry on with what is there') === false && str_contains(words($choice18), 'wipe it and start again') === false
     && $wiped['status'] === 200 && $held()[0] === $tables, said($choice18) . ' | ' . said($wiped));
+
+// The same, where the database records a finished portal: connecting is still offered, wiping is not mentioned.
+$bobsPortal();
+q($four, "INSERT INTO tblSettings (siteID, settingKey, settingValue, isSensitive) VALUES (NULL, 'portal.installed_version', '0.0.1', 0) ON DUPLICATE KEY UPDATE settingValue = '0.0.1'");
+$spoil('tblUsers');
+$who = jar('older');
+req($who, 'GET', '/');
+giveCode($who, $rootB);
+$typeIn($who, $four);
+$choice18b = req($who, 'GET', '/?step=2.5');
+ok('W18b the same over a finished portal: connecting is offered, and nothing on the page says to wipe it below',
+    str_contains($choice18b['body'], 'id="choice_reconnect"') === true && str_contains($choice18b['body'], 'id="choice_drop"') === false
+    && str_contains(words($choice18b), 'Or wipe it below') === false && str_contains(words($choice18b), 'you can wipe it') === false, said($choice18b));
+
+// A package carries a list of its files with their checksums. A file that stopped part way through uploading is
+// not empty, so only the list can tell.
+$listPath  = $rootB . $sep . '_core' . $sep . 'package-files.sha256';
+$writeList = static function () use ($rootB, $sep, $listPath): void {
+    $lines = ['# version ' . (string) (require $rootB . $sep . '_core' . $sep . 'version.php')];
+    foreach (glob($rootB . $sep . '_sql' . $sep . '*.sql') as $file) {
+        $lines[] = hash_file('sha256', $file) . '  _sql/' . basename($file);
+    }
+    $lines[] = '# end ' . (count($lines) - 1);
+    file_put_contents($listPath, implode("\n", $lines) . "\n");
+    clearstatcache();
+};
+$writeList();
+$schema = $rootB . $sep . '_sql' . $sep . 'full_schema.sql';
+$schemaWhole = (string) file_get_contents($schema);
+$half = static fn (string $text): string => implode("\n", array_slice(explode("\n", $text), 0, 3)) . "\n";
+$good = true;
+$seen = '';
+foreach ([$victim => $whole, $schema => $schemaWhole] as $path => $text) {
+    $marchFour();
+    $onePerson();
+    $before = $held();
+    // The install script keeps its tables and loses its end: with no tables named in it, the installer would
+    // already stop at the database page.
+    file_put_contents($path, $path === $schema ? substr($text, 0, -500) : $half($text));
+    [, , , $built] = $carryOnFour();
+    file_put_contents($path, $text);
+    $good  = $good && $built['status'] === 200 && str_contains(message($built), basename($path)) === true
+        && str_contains(message($built), 'did not upload completely') === true && str_contains(message($built), 'Nothing has been changed') === true
+        && $held() === $before;
+    $seen .= basename($path) . ': ' . said($built) . ' | ';
+}
+ok('W19 with a package\'s list of files, an upgrade file or install script that is only partly there stops the build before anything is changed', $good, $seen);
+
+$list  = (string) file_get_contents($listPath);
+$good  = true;
+$seen  = '';
+foreach (['cut short' => substr($list, 0, (int) (strlen($list) / 2)), 'another version' => (string) preg_replace('/^# version \S+/', '# version 0.0.0', $list)] as $kind => $bad) {
+    $marchFour();
+    $onePerson();
+    $before = $held();
+    file_put_contents($listPath, $bad);
+    [, , , $built] = $carryOnFour();
+    $good  = $good && $built['status'] === 200 && str_contains(message($built), 'package-files.sha256') === true
+        && str_contains(message($built), 'Nothing has been changed') === true && $held() === $before;
+    $seen .= $kind . ': ' . said($built) . ' | ';
+}
+$marchFour();
+$onePerson();
+file_put_contents($listPath, $list);
+[, , , $built] = $carryOnFour();
+$good  = $good && $built['location'] === '?step=4';
+gone($listPath);
+ok('W20 a list of files that is cut short or for another version stops the build; with the whole list and whole files it builds', $good, $seen . 'whole: ' . said($built));
 
 // This database "already holds" an address for the portal, as one being carried on with might: it must be kept.
 q($databases['b'], "UPDATE tblSettings SET settingValue = 'https://kept.installer-selftest.invalid' WHERE settingKey = 'site.url' AND siteID IS NULL");

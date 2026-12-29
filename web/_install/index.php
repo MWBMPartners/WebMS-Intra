@@ -1553,14 +1553,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = $buildRefused;
             $step = 2;
             $isChoiceStep = true;
-        } elseif (($incomplete = installIncompleteUpgrade(INSTALL_SQL)) !== '') {
+        } elseif (($incomplete = installUploadProblem(INSTALL_SQL)) !== '') {
             // 📦 Asked before the wipe and before the script: the script records
             //    every upgrade as done, so a file that did not arrive whole
             //    would never be run by anything again.
             $db->close();
-            $error = 'Nothing has been changed. The upgrade file ' . $incomplete . ', in the folder _sql, is missing, empty or '
-                   . 'cannot be read, so these files did not all arrive. Upload the folder _sql again from the package, whole, '
-                   . 'then press the button again.';
+            $error = $incomplete;
             $step = 3;
         } else {
             \Portal\Core\TimeLimit::atLeast(900);
@@ -3034,32 +3032,61 @@ function installReadSql(string $path): string
 }
 
 /**
- * 📦 The first upgrade file that did not arrive whole: one that the install
- * script records as made, or that is in the folder, and is missing, empty or
- * unreadable. '' when all are there (or when the script itself cannot be read,
- * which the build step says for itself).
+ * 📦 Why these database files cannot be used, or '' when they can.
+ *
+ * Every upgrade file that the install script records as made, or that is in the
+ * folder, must be there, readable and not empty. A package also carries a list
+ * of its files with their checksums, and then each listed file in _sql, the
+ * install script included, must be the listed one: a file that stopped part way
+ * through uploading is not empty. A copy from git has no list, so only the
+ * first test applies to it. When the script itself cannot be read and there is
+ * no list, the build step says so for itself.
  */
-function installIncompleteUpgrade(string $sqlDir): string
+function installUploadProblem(string $sqlDir): string
 {
-    $script = installReadSql($sqlDir . DIRECTORY_SEPARATOR . 'full_schema.sql');
-    if ($script === '') {
-        return '';
-    }
-    preg_match_all(
-        '/INTO\s+`?tblMigrations`?\s*\(\s*`?filename`?\s*\)\s*(?:VALUES\s*\(|SELECT)\s*\'(\d{3}_[^\']+\.sql)\'/',
-        $script,
-        $listed
-    );
-    $here  = glob($sqlDir . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql');
-    $names = array_unique(array_merge($listed[1], array_map('basename', is_array($here) === true ? $here : [])));
-    sort($names, SORT_STRING);
-    foreach ($names as $name) {
-        if (installReadSql($sqlDir . DIRECTORY_SEPARATOR . $name) === '') {
-            return $name;
+    // PackageFiles is the portal's one reader of the list. The portal's names
+    // for these folders and this version are given here, where first needed.
+    foreach (['PORTAL_ROOT' => INSTALL_ROOT, 'PORTAL_CORE' => INSTALL_ROOT . DIRECTORY_SEPARATOR . '_core', 'PORTAL_VERSION' => INSTALL_VERSION] as $name => $value) {
+        if (defined($name) === false) {
+            define($name, $value);
         }
     }
+    require_once INSTALL_ROOT . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'PackageFiles.php';
+    $list = \Portal\Core\PackageFiles::read();
+    if ($list['state'] === 'unreadable' || $list['state'] === 'other-version') {
+        return 'Nothing has been changed. The package\'s list of files (_core/' . \Portal\Core\PackageFiles::NAME . ') did not upload '
+             . 'completely, or is from another version. Upload the folders _core and _sql again from the package, whole, '
+             . 'then press the button again.';
+    }
 
-    return '';
+    $names  = [];
+    $script = installReadSql($sqlDir . DIRECTORY_SEPARATOR . 'full_schema.sql');
+    if ($script !== '') {
+        preg_match_all(
+            '/INTO\s+`?tblMigrations`?\s*\(\s*`?filename`?\s*\)\s*(?:VALUES\s*\(|SELECT)\s*\'(\d{3}_[^\']+\.sql)\'/',
+            $script,
+            $listed
+        );
+        $here  = glob($sqlDir . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql');
+        $names = array_unique(array_merge($listed[1], array_map('basename', is_array($here) === true ? $here : [])));
+        sort($names, SORT_STRING);
+    }
+    $bad = '';
+    foreach ($names as $name) {
+        if (installReadSql($sqlDir . DIRECTORY_SEPARATOR . $name) === '') {
+            $bad = $name;
+            break;
+        }
+    }
+    if ($bad === '') {
+        $sqlFiles = array_filter($list['files'], static fn (string $path): bool => str_starts_with($path, '_sql/'), ARRAY_FILTER_USE_KEY);
+        $bad      = basename(\Portal\Core\PackageFiles::notReady($sqlFiles)[0] ?? '');
+    }
+
+    return $bad === '' ? ''
+        : 'Nothing has been changed. The file ' . $bad . ', in the folder _sql, did not upload completely (it is missing, '
+          . 'empty, unreadable or not the same as in the package). Upload the folder _sql again from the package, whole, '
+          . 'then press the button again.';
 }
 
 /**
@@ -4508,14 +4535,14 @@ header('X-Robots-Tag: noindex, nofollow');
             // 🔐 The two boxes for a global administrator's e-mail address and
             //    password (D-234), drawn under whichever choice keeps the data.
             //    The password is never put back into the page.
-            $proofBoxes = static function () use ($esc): string {
+            $proofBoxes = static function () use ($esc, $canWipe): string {
                 return '<div class="mt-2" id="install-existing-sign-in">'
                     . '<p class="small mb-2">To keep this portal&rsquo;s data, sign in as one of its global administrators. The account must be switched on and have a password.</p>'
                     . '<label class="form-label small" for="admin_email">Administrator&rsquo;s e-mail address</label>'
                     . '<input type="email" class="form-control form-control-sm mb-2" id="admin_email" name="admin_email" autocomplete="off" value="' . $esc(trim(installField('admin_email'))) . '">'
                     . '<label class="form-label small" for="admin_password">Administrator&rsquo;s password</label>'
                     . '<input type="password" class="form-control form-control-sm" id="admin_password" name="admin_password" autocomplete="current-password">'
-                    . '<p class="small text-muted mt-2 mb-0" id="install-existing-no-password">If none of its global administrators has a password that works, you have two ways on: copy the folder <code>_auth_keys</code> from the old copy of the portal into this copy (that connects it without this installer), or follow &lsquo;No administrator can get in&rsquo; in the disaster-recovery runbook (<code>docs/disaster-recovery-runbook.md</code>), which gives an administrator a new password from the hosting panel. Or wipe it below.</p>'
+                    . '<p class="small text-muted mt-2 mb-0" id="install-existing-no-password">If none of its global administrators has a password that works, you have two ways on: copy the folder <code>_auth_keys</code> from the old copy of the portal into this copy (that connects it without this installer), or follow &lsquo;No administrator can get in&rsquo; in the disaster-recovery runbook (<code>docs/disaster-recovery-runbook.md</code>), which gives an administrator a new password from the hosting panel.' . ($canWipe === true ? ' Or wipe it below.' : '') . '</p>'
                     . '</div>';
             };
             ?>
@@ -4544,7 +4571,7 @@ header('X-Robots-Tag: noindex, nofollow');
                 ?>
                 <div class="alert alert-warning" id="install-existing-unfinished">
                     <strong>This database already holds <?php echo $tableCount; ?> of the portal&rsquo;s tables, and no finished installation is recorded in it.</strong>
-                    That is what this installer leaves behind when it is interrupted part way: for example when it was left open so long that it forgot where it was. It is also what a working portal looks like if it was installed before the portal began to record its version. The number of accounts below helps to tell which this is: an interrupted installation holds none, or only the administrator it had just made. You can carry on with what is there, or wipe it and start again.
+                    That is what this installer leaves behind when it is interrupted part way: for example when it was left open so long that it forgot where it was. It is also what a working portal looks like if it was installed before the portal began to record its version. <?php if ($canContinue === true): ?>The number of accounts below helps to tell which this is: an interrupted installation holds none, or only the administrator it had just made. You can carry on with what is there, or wipe it and start again.<?php endif; ?>
                 </div>
             <?php elseif ($kind === 'finished-older' || $kind === 'finished-same'): ?>
                 <?php $waiting = (int) ($stateInfo['waiting'] ?? 0); ?>
