@@ -1792,7 +1792,7 @@ $checked = $waitingFor(time() - 3600);
 $answer  = $go();
 brs_check(
     $said($answer) === 'waiting' && ($state()['checked'] ?? 0) === $checked,
-    'NOTHING HAS CHANGED FOR AN HOUR: a minute after the last look the files are not read again',
+    'NOTHING HAS CHANGED FOR AN HOUR: moments after the last look the files are not read again',
     'answer: ' . trim($answer['body']) . '; checked was ' . $checked . '; state: ' . json_encode($state())
 );
 $checked = $waitingFor(time() - 3600);
