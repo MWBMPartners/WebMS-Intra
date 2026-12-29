@@ -1608,161 +1608,139 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $step = 3;
             } else {
                 $sql = file_get_contents($schemaFile);
-                // 🛡️ Wrap multi_query + result-set walking in try/catch.
-                // mysqli is in strict-exception mode (PHP 8.1+ default,
-                // also re-asserted by installGetDb()), so ANY SQL error
-                // in full_schema.sql — DDL conflict, version-specific
-                // syntax, FK ordering issue, privilege denied, etc. —
-                // would otherwise throw an uncaught mysqli_sql_exception
-                // and fatal the request with a bare HTTP 500. Catching
-                // here surfaces the real MySQL message to the user
-                // instead. The $db->errno checks below remain in place
-                // as belt-and-braces for the (now unreachable) silent-
-                // failure mode on legacy PHP <8.1 hosts.
-                try {
-                    $db->multi_query($sql);
+                // 🪜 THE ORDER, WHICH IS THE WHOLE FIX (#1277).
+                //
+                //    The install script builds tables only if they are not
+                //    there. A table left from an older version keeps its old
+                //    shape, so a later statement in the script that names a
+                //    newer column stops it ("Unknown column 'siteID'"). The
+                //    numbered upgrades are what bring such a table up to date,
+                //    and they used to run only AFTER the script had loaded.
+                //    So, for "carry on" (and only for it):
+                //
+                //    - The database HOLDS ACCOUNTS: first the upgrades not yet
+                //      recorded as done, in order, stopping at the first that
+                //      fails; then the script; then whatever is still waiting.
+                //      This is what the portal's own upgrade does, and it
+                //      must be: replaying EVERY upgrade over a working portal
+                //      put every account into organisation 1
+                //      (015_multisite.sql), whichever organisation the person
+                //      belonged to.
+                //    - No accounts, or no table of them: the script first, as
+                //      it always was. Only if that FAILS, run every upgrade
+                //      past its failures (there is nobody to harm), load the
+                //      script once more, then replay all as before.
+                //    - A new or a wiped database: exactly as before.
+                //
+                //    Upgrades-first for everybody was tried and rejected: an
+                //    installation of TODAY's version that stopped part way
+                //    then fails on a missing column, and old seeded values
+                //    come back over the new ones.
+                //
+                //    tools/e2e-migrations/run.sh, phase 8, does the same steps
+                //    in the same order (carry_on_like_the_installer). Keep the
+                //    two in step.
+                $accounts    = installAccountCount($db);
+                $holdsPeople = $buildChoice === 'continue' && $accounts > 0;
 
-                    // Consume all result sets from multi_query
-                    $queryError = '';
-                    do {
-                        $result = $db->store_result();
-                        if ($result !== false) {
-                            $result->free();
-                        }
-                        // 🪞 Keep the FIRST error — a later "Commands out
-                        //    of sync" follow-up would otherwise overwrite
-                        //    the useful root-cause message.
-                        if ($db->errno !== 0 && $queryError === '') {
-                            $queryError = $db->error;
-                        }
-                    } while ($db->more_results() === true && $db->next_result());
-
-                    if ($queryError !== '') {
-                        $error = 'The tables could not all be built. Nothing was removed. What the database said: ' . $queryError
-                               . ' Press the button again; if the same message comes back, send it to whoever supports your portal.';
-                        $step = 3;
-                    } else {
-                        // 🪞 Apply all numbered migrations after full_schema.sql.
-                        //
-                        // Why this matters: full_schema.sql uses CREATE TABLE
-                        // IF NOT EXISTS, which is a no-op when a table already
-                        // exists. So if an earlier install attempt created
-                        // tblLocalAccounts (or any other table) under an
-                        // older shape — say without the `isVerified` column —
-                        // and then the schema was updated, the existing
-                        // table will NOT pick up the new column when the
-                        // user retries the installer. Subsequent steps
-                        // referencing that column fatal with
-                        // "Unknown column 'isVerified' in 'field list'".
-                        //
-                        // Every numbered migration uses idempotent
-                        // constructs (information_schema-guarded DDL,
-                        // INSERT ... ON DUPLICATE KEY UPDATE,
-                        // DELETE FROM ... WHERE ...) — so on a true-fresh
-                        // install they're harmless no-ops (the CREATE
-                        // TABLE in full_schema.sql already contains every
-                        // column the migrations would add), but on a
-                        // stale DB they fill in the gaps and bring the
-                        // schema up to date.
-                        //
-                        // We multi_query each migration file directly
-                        // rather than going through Portal\Core\Migrator
-                        // because (a) Migrator's `pending()` filter is
-                        // tblMigrations-based, and full_schema.sql's seed
-                        // block marks every migration as already-applied
-                        // (so Migrator would see nothing pending on a
-                        // stale DB), and (b) the installer is bootstrap-
-                        // free — it can't autoload \Portal\Core\Migrator
-                        // without pulling in the rest of the framework.
-                        //
-                        // See: https://github.com/MWBMPartners/WebMS-Intra/issues/218
-                        $migrationFiles = glob(
-                            INSTALL_SQL . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql'
-                        );
-                        if ($migrationFiles === false) {
-                            $migrationFiles = [];
-                        }
-                        sort($migrationFiles, SORT_STRING);
-                        $migError = '';
-                        foreach ($migrationFiles as $migFile) {
-                            $migSql = file_get_contents($migFile);
-                            if ($migSql === false || trim($migSql) === '') {
-                                continue;
-                            }
-                            try {
-                                $db->multi_query($migSql);
-                                do {
-                                    $r = $db->store_result();
-                                    if ($r !== false) {
-                                        $r->free();
-                                    }
-                                    if ($db->errno !== 0 && $migError === '') {
-                                        $migError = basename($migFile)
-                                            . ' — ' . $db->error;
-                                    }
-                                } while ($db->more_results() === true && $db->next_result());
-                            } catch (\mysqli_sql_exception $e) {
-                                $migError = basename($migFile)
-                                    . ' — ' . $e->getMessage();
-                                break;
-                            }
-                            if ($migError !== '') {
-                                break;
-                            }
-                        }
-
-                        if ($migError !== '') {
-                            $error = 'The tables were built, but one of the numbered database upgrades that follow could not be '
-                                   . 'applied. Nothing was removed. The file, and what the database said: ' . $migError
-                                   . ' Press the button again; if the same message comes back, send it to whoever supports your portal.';
-                            $step = 3;
-                        } else {
-                            // 🏷️ Seed the product brand preset chosen in Step 1.5
-                            //    (issue #296). Writes the resolved name / tagline
-                            //    / publisher plus portal.industry into tblSettings.
-                            //    For the default (generic) pick we still upsert so
-                            //    the rows exist with sensible values for /admin/settings.
-                            $brandError = '';
-                            try {
-                                $brandSql = 'INSERT INTO `tblSettings` '
-                                          . '(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
-                                          . 'VALUES (NULL, ?, ?, ?, 0) '
-                                          . 'ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`), '
-                                          . '`defaultValue` = VALUES(`defaultValue`)';
-                                $brandStmt = $db->prepare($brandSql);
-                                if ($brandStmt !== false) {
-                                    foreach ([
-                                        'portal.industry'   => $selectedIndustry,
-                                        'product.name'      => $INSTALL_PRODUCT_NAME,
-                                        'product.tagline'   => $INSTALL_PRODUCT_TAGLINE,
-                                        'product.publisher' => $INSTALL_PRODUCT_PUBLISHER,
-                                    ] as $key => $value) {
-                                        $strValue = (string) $value;
-                                        $brandStmt->bind_param('sss', $key, $strValue, $strValue);
-                                        $brandStmt->execute();
-                                    }
-                                    $brandStmt->close();
-                                }
-                            } catch (\mysqli_sql_exception $e) {
-                                // Non-fatal — the rows already have safe defaults
-                                // from migration 108 / 073. Log a soft warning so
-                                // the admin can re-pick via /admin/settings.
-                                $brandError = $e->getMessage();
-                                error_log('[WebMS-Intra] Installer brand seed: ' . $brandError);
-                            }
-
-                            $db->close();
-                            header('Location: ?step=4');
-                            exit();
-                        }
+                $problem = '';
+                if ($holdsPeople === true) {
+                    $stopped = installApplyUpgrades($db, INSTALL_SQL, true);
+                    if ($stopped !== '') {
+                        $problem = 'This database holds accounts, so it is brought up to date one change at a time, and one change stopped. '
+                                 . 'The changes before it have been made; none after it was started. '
+                                 . 'Do not wipe this database: it may hold people\'s records. Send this message to whoever supports your portal. '
+                                 . 'The change that stopped, and what the database said: ' . $stopped;
                     }
-                } catch (\mysqli_sql_exception $e) {
-                    $error = 'The tables could not all be built. Nothing was removed. What the database said: ' . $e->getMessage()
-                           . ' Press the button again; if the same message comes back, send it to whoever supports your portal.';
-                    $step = 3;
+                }
+
+                if ($problem === '') {
+                    $scriptError = installLoadScript($db, $sql);
+                    if ($scriptError !== '' && $buildChoice === 'continue' && $accounts < 1) {
+                        $db->close();
+                        installCatchUpPastFailures(INSTALL_SQL);
+                        $db = installGetDb();
+                        if ($db === null) {
+                            $problem = INSTALL_NO_CONNECTION_MESSAGE;
+                        } else {
+                            $scriptError = installLoadScript($db, $sql);
+                            if ($scriptError !== '') {
+                                $problem = 'The tables could not all be built, because an earlier installation stopped part way and left tables these files cannot use. '
+                                         . 'The installer found no accounts in this database. If you need nothing in it, go Back, type the database details again '
+                                         . 'and choose "Wipe it and start again from nothing". What the database said: ' . $scriptError;
+                            }
+                        }
+                    } elseif ($scriptError !== '') {
+                        $problem = 'The tables could not all be built. Nothing was removed. What the database said: ' . $scriptError
+                                 . ' Press the button again; if the same message comes back, send it to whoever supports your portal.';
+                    }
+                }
+
+                if ($problem === '') {
+                    // 🪞 Then the numbered upgrades. Every one of them may be
+                    //    run again (information_schema-guarded changes,
+                    //    ON DUPLICATE KEY UPDATE), so on a new database they
+                    //    change nothing. The portal's Migrator is not used:
+                    //    the installer cannot load it, and the script records
+                    //    every upgrade as done, so a replay that asked the
+                    //    record would fill no gap in a database with no
+                    //    accounts. See #218.
+                    $migError = installApplyUpgrades($db, INSTALL_SQL, $holdsPeople);
+                    if ($migError !== '') {
+                        $problem = 'The tables were built, but one of the numbered database upgrades that follow could not be '
+                                 . 'applied. Nothing was removed. The file, and what the database said: ' . $migError
+                                 . ' Press the button again; if the same message comes back, send it to whoever supports your portal.';
+                    }
+                }
+
+                if ($problem !== '') {
+                    $error = $problem;
+                    // No connection sends the person to step 2's form, as
+                    // everywhere else here: that is where it is made again.
+                    $step = $db === null ? 2 : 3;
+                } else {
+                    // 🏷️ Seed the product brand preset chosen in Step 1.5
+                    //    (issue #296). Writes the resolved name / tagline
+                    //    / publisher plus portal.industry into tblSettings.
+                    //    For the default (generic) pick we still upsert so
+                    //    the rows exist with sensible values for /admin/settings.
+                    $brandError = '';
+                    try {
+                        $brandSql = 'INSERT INTO `tblSettings` '
+                                  . '(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
+                                  . 'VALUES (NULL, ?, ?, ?, 0) '
+                                  . 'ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`), '
+                                  . '`defaultValue` = VALUES(`defaultValue`)';
+                        $brandStmt = $db->prepare($brandSql);
+                        if ($brandStmt !== false) {
+                            foreach ([
+                                'portal.industry'   => $selectedIndustry,
+                                'product.name'      => $INSTALL_PRODUCT_NAME,
+                                'product.tagline'   => $INSTALL_PRODUCT_TAGLINE,
+                                'product.publisher' => $INSTALL_PRODUCT_PUBLISHER,
+                            ] as $key => $value) {
+                                $strValue = (string) $value;
+                                $brandStmt->bind_param('sss', $key, $strValue, $strValue);
+                                $brandStmt->execute();
+                            }
+                            $brandStmt->close();
+                        }
+                    } catch (\mysqli_sql_exception $e) {
+                        // Non-fatal — the rows already have safe defaults
+                        // from migration 108 / 073. Log a soft warning so
+                        // the admin can re-pick via /admin/settings.
+                        $brandError = $e->getMessage();
+                        error_log('[WebMS-Intra] Installer brand seed: ' . $brandError);
+                    }
+
+                    $db->close();
+                    header('Location: ?step=4');
+                    exit();
                 }
             }
-            $db->close();
+            if ($db !== null) {
+                $db->close();
+            }
         }
     }
 
@@ -2814,6 +2792,150 @@ function installPortalTableCount(\mysqli $db): int
         return $count;
     } catch (\mysqli_sql_exception) {
         return -1;
+    }
+}
+
+/**
+ * 📜 Load the install script, which is many statements in one.
+ *
+ * @return string The first thing the database refused, or '' when it all loaded.
+ */
+function installLoadScript(\mysqli $db, string $sql): string
+{
+    // The connection is strict (see installGetDb()), so a refusal throws; it
+    // is caught here so that the person reads the database's own words and not
+    // a bare "HTTP 500".
+    try {
+        $db->multi_query($sql);
+        $queryError = '';
+        do {
+            $result = $db->store_result();
+            if ($result !== false) {
+                $result->free();
+            }
+            // Keep the FIRST error: a later "Commands out of sync" would
+            // otherwise overwrite the root cause.
+            if ($db->errno !== 0 && $queryError === '') {
+                $queryError = $db->error;
+            }
+        } while ($db->more_results() === true && $db->next_result());
+
+        return $queryError;
+    } catch (\mysqli_sql_exception $e) {
+        return $e->getMessage();
+    }
+}
+
+/**
+ * 🔢 Run the numbered upgrades in order, stopping at the first that fails.
+ *
+ * @param bool $waitingOnly True: leave out those the database records as done
+ *                          (tblMigrations) and record each one that succeeds,
+ *                          as the portal's own upgrade does. False: run them
+ *                          all, whatever is recorded.
+ *
+ * @return string "file — what the database said", or '' when none failed.
+ */
+function installApplyUpgrades(\mysqli $db, string $sqlDir, bool $waitingOnly): string
+{
+    $recorded = [];
+    if ($waitingOnly === true) {
+        try {
+            $rs = $db->query('SELECT `filename` FROM `tblMigrations`');
+            while (is_array($row = $rs->fetch_row()) === true) {
+                $recorded[(string) $row[0]] = true;
+            }
+            $rs->free();
+        } catch (\mysqli_sql_exception $e) {
+            // 1146: there is no such table, so nothing is recorded as done.
+            // Any other failure means "we cannot tell", which must never be
+            // read as "none", or the whole set would run over a working portal.
+            if ($e->getCode() !== 1146) {
+                return 'the list of changes already made (tblMigrations) — ' . $e->getMessage();
+            }
+        }
+    }
+
+    $files = glob($sqlDir . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql');
+    if ($files === false) {
+        $files = [];
+    }
+    sort($files, SORT_STRING);
+    foreach ($files as $file) {
+        $name = basename($file);
+        if (isset($recorded[$name]) === true) {
+            continue;
+        }
+        $sql = file_get_contents($file);
+        if ($sql === false || trim($sql) === '') {
+            continue;
+        }
+        $error = installLoadScript($db, $sql);
+        if ($error !== '') {
+            return $name . ' — ' . $error;
+        }
+        if ($waitingOnly === true) {
+            try {
+                $stmt = $db->prepare('INSERT IGNORE INTO `tblMigrations` (`filename`) VALUES (?)');
+                $stmt->bind_param('s', $name);
+                $stmt->execute();
+                $stmt->close();
+            } catch (\mysqli_sql_exception $e) {
+                return $name . ' — it ran, but could not be recorded as done: ' . $e->getMessage();
+            }
+        }
+    }
+
+    return '';
+}
+
+/**
+ * 🧹 Run EVERY numbered upgrade, carrying on past those that fail.
+ *
+ * Only ever for a database with no accounts, whose install script has just
+ * failed on tables left part built (#1277). Some upgrades cannot succeed over
+ * such a database until the script has run; the script is loaded again after
+ * this, and the upgrades are replayed, so what failed here gets another go.
+ *
+ * It uses connections of its own, and a new one after every failure, so that
+ * nothing is left over from a statement that stopped part way.
+ */
+function installCatchUpPastFailures(string $sqlDir): void
+{
+    $files = glob($sqlDir . DIRECTORY_SEPARATOR . '[0-9][0-9][0-9]_*.sql');
+    if ($files === false) {
+        return;
+    }
+    sort($files, SORT_STRING);
+    $db       = null;
+    $failures = 0;
+    $first    = '';
+    foreach ($files as $file) {
+        $sql = file_get_contents($file);
+        if ($sql === false || trim($sql) === '') {
+            continue;
+        }
+        if ($db === null) {
+            $db = installGetDb();
+            if ($db === null) {
+                break;
+            }
+        }
+        $error = installLoadScript($db, $sql);
+        if ($error !== '') {
+            $failures++;
+            if ($first === '') {
+                $first = basename($file) . ' — ' . $error;
+            }
+            $db->close();
+            $db = null;
+        }
+    }
+    if ($db !== null) {
+        $db->close();
+    }
+    if ($failures > 0) {
+        error_log('[WebMS-Intra] Installer catch-up: ' . $failures . ' upgrade(s) did not apply; the first: ' . $first);
     }
 }
 
@@ -4429,6 +4551,9 @@ header('X-Robots-Tag: noindex, nofollow');
                             <span class="badge bg-success text-dark ms-1">Recommended</span>
                             <span class="d-block text-muted small mt-1">
                                 Any table that is missing is built, and any that is out of date is brought up to date. Nothing in the database is removed.
+                                <?php if ($existingAccounts > 0): ?>
+                                    This database holds accounts. Make a backup in your hosting panel first.
+                                <?php endif; ?>
                             </span>
                         </label>
                         <?php if (($stateInfo['usableAdmins'] ?? -1) !== 0): ?><?php echo $proofBoxes(); ?><?php endif; ?>

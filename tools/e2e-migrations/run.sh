@@ -9,11 +9,11 @@
 # (web/_install/index.php:360-466) — not the historical "apply the
 # migration chain to an empty DB first" order.
 #
-# Seven phases, and three data checks (described after them). 1 to 4 start
-# from TODAY's install script. 5, 6 and 7 are the only ones that start from a
-# database built by an older release: 5 and 6 upgrade one, which is where
-# #553, #554 and #555 hid for months, and 7 runs the installer's "carry on"
-# over one. (This line said "Six phases" above a list of seven from the day
+# Eight phases, and three data checks (described after them). 1 to 4 start
+# from TODAY's install script. 5, 6, 7 and 8 are the only ones that start from
+# a database built by an older release: 5 and 6 upgrade one, which is where
+# #553, #554 and #555 hid for months, and 7 and 8 run the installer's "carry
+# on" over one. (This line said "Six phases" above a list of seven from the day
 # phase 7 was added until 13 October 2026.)
 #   1. full_schema fresh-install — wipe the DB, load web/_sql/full_schema.sql
 #      directly (the consolidated fresh-install path). Any SQL error is a
@@ -118,6 +118,13 @@
 #      27 October 2026: the install script asking whether the LOG is empty,
 #      rather than whether a CODE exists, is right in every other case, so
 #      nothing here or in the self-test could see it.
+#   8. The installer's "carry on" over an older or part-built database
+#      (#1277), in the installer's own order (carry_on_like_the_installer):
+#      the last release's script with no accounts (8a), the same script
+#      stopped part way (8b), and two organisations with a person in the second
+#      only (8c). Each must end equal to a fresh install, and a second carry on
+#      must change nothing. The difference from phase 7 is the order: phase 7
+#      still loads the script first, and proves that stays safe.
 #
 # And three DATA checks, between phases 4 and 5. Migration 210 holds one
 # statement that changes stored data: it empties an attendance session's
@@ -148,7 +155,7 @@
 # MySQL 8 line production itself runs is not confirmed — see #475.
 #
 # Usage:
-#   tools/e2e-migrations/run.sh                # run all seven phases and the data checks on MySQL 8.0.36
+#   tools/e2e-migrations/run.sh                # run all eight phases and the data checks on MySQL 8.0.36
 #   E2E_MYSQL_VERSION=8.4.11 tools/e2e-migrations/run.sh   # the same, on MySQL 8.4.11
 #   E2E_BASE_REF=<commit, tag or branch> tools/e2e-migrations/run.sh   # phase 5 starts from there instead of origin/main
 #     (phase 5's named exceptions, KNOWN_P5_*, are written for origin/main: from
@@ -1053,8 +1060,20 @@ KNOWN_P6_LEFTOVER_SETTINGS=(
     "attendancecount.enabled | every organisation"
 )
 #
-# $1 = the label the upgraded database's inventory is filed under: "p5" or
-#      "p6". It also chooses which pair of lists above applies.
+#   Phase 8 (the installer's "carry on", #1277): 8a and 8b have lists of their
+#   own, below; 8c uses phase 5's. The one value named there: the last
+#   release's script seeded GBP for every customer, and the upgrades carry an
+#   agreed GBP into org.currency (the reason given for phase 5 above). The
+#   same ⚠: delete the line the day this work reaches main.
+KNOWN_P8A_VALUE_DIFFERENCES=(
+    "org.currency | every organisation |  → GBP"
+)
+KNOWN_P8A_LEFTOVER_SETTINGS=()
+KNOWN_P8B_VALUE_DIFFERENCES=()
+KNOWN_P8B_LEFTOVER_SETTINGS=()
+#
+# $1 = the label the upgraded database's inventory is filed under: "p5",
+#      "p6", "p8a", "p8b" or "p8c". It also chooses which lists above apply.
 # Returns 0 when the rule holds, 1 when it does not.
 # -----------------------------------------------------------------------------
 compare_with_fresh_install() {
@@ -1072,10 +1091,20 @@ compare_with_fresh_install() {
         p5) lists="KNOWN_P5"
             known_values=( ${KNOWN_P5_VALUE_DIFFERENCES[@]+"${KNOWN_P5_VALUE_DIFFERENCES[@]}"} )
             known_leftovers=( ${KNOWN_P5_LEFTOVER_SETTINGS[@]+"${KNOWN_P5_LEFTOVER_SETTINGS[@]}"} ) ;;
+        p8a) lists="KNOWN_P8A"
+            known_values=( ${KNOWN_P8A_VALUE_DIFFERENCES[@]+"${KNOWN_P8A_VALUE_DIFFERENCES[@]}"} )
+            known_leftovers=( ${KNOWN_P8A_LEFTOVER_SETTINGS[@]+"${KNOWN_P8A_LEFTOVER_SETTINGS[@]}"} ) ;;
+        p8b) lists="KNOWN_P8B"
+            known_values=( ${KNOWN_P8B_VALUE_DIFFERENCES[@]+"${KNOWN_P8B_VALUE_DIFFERENCES[@]}"} )
+            known_leftovers=( ${KNOWN_P8B_LEFTOVER_SETTINGS[@]+"${KNOWN_P8B_LEFTOVER_SETTINGS[@]}"} ) ;;
+        # 8c is phase 5's starting point and phase 5's order, so it has phase 5's lists.
+        p8c) lists="KNOWN_P5"
+            known_values=( ${KNOWN_P5_VALUE_DIFFERENCES[@]+"${KNOWN_P5_VALUE_DIFFERENCES[@]}"} )
+            known_leftovers=( ${KNOWN_P5_LEFTOVER_SETTINGS[@]+"${KNOWN_P5_LEFTOVER_SETTINGS[@]}"} ) ;;
         p6) lists="KNOWN_P6"
             known_values=( ${KNOWN_P6_VALUE_DIFFERENCES[@]+"${KNOWN_P6_VALUE_DIFFERENCES[@]}"} )
             known_leftovers=( ${KNOWN_P6_LEFTOVER_SETTINGS[@]+"${KNOWN_P6_LEFTOVER_SETTINGS[@]}"} ) ;;
-        *)  echo "  ✗ compare_with_fresh_install was given '${label}', and only p5 and p6 have a list of named exceptions — nothing was compared" >&2
+        *)  echo "  ✗ compare_with_fresh_install was given '${label}', and only p5, p6, p8a, p8b and p8c have a list of named exceptions — nothing was compared" >&2
             return 1 ;;
     esac
     if ! dump_inventory "${label}"; then
@@ -1904,19 +1933,14 @@ if ! check_missing_events_table; then
 fi
 
 # -----------------------------------------------------------------------------
-# Phase 5: upgrade from the last release
+# Find the last release (E2E_BASE_REF) and take its web/_sql/ out of git.
+# Phases 5 and 8 both start from it. Sets BASE_SQL. $1 = the phase, for the
+# messages. Returns 1, having said why: it never skips.
 # -----------------------------------------------------------------------------
-# Every phase above starts from TODAY's install script, so none of them can see
-# what happens to a database that was installed earlier and upgraded. This one
-# builds the last release's database and upgrades it with this checkout.
-#
-# Returns 0 on a pass, 1 on any failure. It never skips: a starting point that
-# cannot be found is a failure with a plain message, because a skipped phase
-# reads exactly like a passed one.
-phase5_upgrade_from_last_release() {
+BASE_SQL=""
+unpack_base_sql() {
+    local phase="$1"
     local base_sha branch base_dir base_sql
-    echo
-    echo "═════ Phase 5: upgrade from the last release (${E2E_BASE_REF}) ═════"
 
     base_sha="$(git -C "${REPO_ROOT}" rev-parse --verify --quiet "${E2E_BASE_REF}^{commit}" || true)"
     if [[ -z "${base_sha}" && "${E2E_BASE_REF}" == origin/* ]]; then
@@ -1936,7 +1960,7 @@ phase5_upgrade_from_last_release() {
         base_sha="$(git -C "${REPO_ROOT}" rev-parse --verify --quiet "${E2E_BASE_REF}^{commit}" || true)"
     fi
     if [[ -z "${base_sha}" ]]; then
-        echo "✗ phase 5 FAILED — '${E2E_BASE_REF}' names no commit in this checkout, and fetching it did not help. Set E2E_BASE_REF to a commit, tag or branch that exists. (Not skipped on purpose: a skipped phase looks like a passed one.)" >&2
+        echo "✗ ${phase} FAILED — '${E2E_BASE_REF}' names no commit in this checkout, and fetching it did not help. Set E2E_BASE_REF to a commit, tag or branch that exists. (Not skipped on purpose: a skipped phase looks like a passed one.)" >&2
         return 1
     fi
     echo "  starting point: ${E2E_BASE_REF} = ${base_sha}"
@@ -1945,9 +1969,31 @@ phase5_upgrade_from_last_release() {
     base_sql="${base_dir}/web/_sql"
     mkdir -p "${base_dir}"
     if ! git -C "${REPO_ROOT}" archive "${base_sha}" web/_sql | tar -x -C "${base_dir}" || [[ ! -f "${base_sql}/full_schema.sql" ]]; then
-        echo "✗ phase 5 FAILED — could not take web/_sql/ out of ${E2E_BASE_REF} (${base_sha})" >&2
+        echo "✗ ${phase} FAILED — could not take web/_sql/ out of ${E2E_BASE_REF} (${base_sha})" >&2
         return 1
     fi
+
+    BASE_SQL="${base_sql}"
+    return 0
+}
+
+# -----------------------------------------------------------------------------
+# Phase 5: upgrade from the last release
+# -----------------------------------------------------------------------------
+# Every phase above starts from TODAY's install script, so none of them can see
+# what happens to a database that was installed earlier and upgraded. This one
+# builds the last release's database and upgrades it with this checkout.
+#
+# Returns 0 on a pass, 1 on any failure. It never skips: a starting point that
+# cannot be found is a failure with a plain message, because a skipped phase
+# reads exactly like a passed one.
+phase5_upgrade_from_last_release() {
+    local base_sql
+    echo
+    echo "═════ Phase 5: upgrade from the last release (${E2E_BASE_REF}) ═════"
+
+    unpack_base_sql "phase 5" || return 1
+    base_sql="${BASE_SQL}"
 
     echo "  Installing the last release the way its own installer does: its install script, then its own migrations …"
     if ! reset_db || ! mysql_file "${base_sql}/full_schema.sql"; then
@@ -2322,22 +2368,173 @@ phase7_installer_carry_on_over_an_older_database() {
     return 0
 }
 
-# All three always run (see "Exit" in the header). `|| P5_RC=1` rather than
+# -----------------------------------------------------------------------------
+# Phase 8 — the installer's "carry on" over an OLDER or PART-BUILT database
+# (#1277). The install script builds a table only if it is not there, so a
+# table left from an older version keeps its old shape and a later statement
+# of the script stops on a missing column. The installer now deals with that
+# by the ORDER it runs things in, and this phase is the guard: a new column in
+# the script needs nothing done by hand unless this order stops working.
+#
+# carry_on_like_the_installer below is the same order as the install_schema
+# step of web/_install/index.php (installLoadScript, installApplyUpgrades,
+# installCatchUpPastFailures). KEEP THE TWO IN STEP.
+#
+#   8a  the last release's install script, no accounts
+#   8b  the same script cut just before its 70th CREATE TABLE (an installation
+#       that stopped part way), no accounts
+#   8c  the last release installed whole (its script and its migrations), two
+#       organisations, and a person who belongs only to organisation 2, with a role and a group. Replaying every upgrade over
+#       that put them into organisation 1 as well (015_multisite.sql).
+#
+# What it cannot show: the installer's own pages (tools/installer-selftest.php
+# drives those), and PHP's multi_query, as for the other phases.
+# -----------------------------------------------------------------------------
+# $1 = 1 when the database holds accounts, 0 when it holds none.
+carry_on_like_the_installer() {
+    local accounts="$1" file
+    local err_file="${SNAP_DIR}/carry_err.txt"
+    if [[ "${accounts}" -eq 1 ]]; then
+        # (The installer treats a missing tblMigrations as "nothing recorded";
+        # every database this phase starts from has one.)
+        upgrade_pending_migrations || return 1
+        mysql_file "${SQL_DIR}/full_schema.sql" || return 1
+        upgrade_pending_migrations || return 1
+        return 0
+    fi
+    if ! mysql_file "${SQL_DIR}/full_schema.sql" 2> "${err_file}"; then
+        echo "  the install script stopped, so every upgrade is run, past its failures, and the script loaded again:"
+        grep -v 'Using a password on the command line' "${err_file}" | sed 's/^/      /' || true
+        # THE CATCH-UP STEP (installCatchUpPastFailures).
+        for file in "${SQL_DIR}"/[0-9]*.sql; do
+            [[ -e "${file}" ]] || continue
+            mysql_file "${file}" > /dev/null 2>&1 || true
+        done
+        mysql_file "${SQL_DIR}/full_schema.sql" || return 1
+    fi
+    replay_all_migrations || return 1
+    return 0
+}
+
+# Load $1 (an older install script) into an empty database, carry on as the
+# installer would, compare with a fresh install, then carry on once more and
+# require that nothing changes. $2 = label (p8a, p8b, p8c), $3 = accounts,
+# $4 = SQL to run after loading, or empty, $5 = a command that checks the
+# rows afterwards, or empty, $6 = a folder of migrations to run after the
+# script (a FINISHED installation of that release), or empty.
+phase8_case() {
+    local script="$1" label="$2" accounts="$3" rows="$4" check="$5" finish="${6:-}" kind
+    if ! reset_db || ! mysql_file "${script}"; then
+        echo "✗ phase 8 FAILED (${label}) — the older script did not load" >&2
+        return 1
+    fi
+    if [[ -n "${finish}" ]] && ! replay_all_migrations "${finish}"; then
+        echo "✗ phase 8 FAILED (${label}) — the older release's own migrations did not run" >&2
+        return 1
+    fi
+    if [[ -n "${rows}" ]] && ! mysql_q "${rows}"; then
+        echo "✗ phase 8 FAILED (${label}) — the older database could not be given its rows" >&2
+        return 1
+    fi
+    echo "  older database: $(count_tables) tables, $(count_columns) columns"
+    if ! carry_on_like_the_installer "${accounts}"; then
+        echo "✗ phase 8 FAILED (${label}) — \"carry on\" stopped (the database's words are above)" >&2
+        return 1
+    fi
+    if ! compare_with_fresh_install "${label}"; then
+        echo "✗ phase 8 FAILED (${label}) — after \"carry on\" the database is not the same as a fresh install" >&2
+        return 1
+    fi
+    if [[ -n "${check}" ]] && ! "${check}"; then
+        return 1
+    fi
+    if ! carry_on_like_the_installer "${accounts}" || ! dump_inventory "${label}again"; then
+        echo "✗ phase 8 FAILED (${label}) — carrying on a second time did not run" >&2
+        return 1
+    fi
+    for kind in columns indexes links routes settings migrations values; do
+        if ! cmp -s "${SNAP_DIR}/${label}_${kind}.txt" "${SNAP_DIR}/${label}again_${kind}.txt"; then
+            echo "✗ phase 8 FAILED (${label}) — carrying on a second time changed the ${kind}:" >&2
+            diff "${SNAP_DIR}/${label}_${kind}.txt" "${SNAP_DIR}/${label}again_${kind}.txt" >&2 || true
+            return 1
+        fi
+    done
+    if [[ -n "${check}" ]] && ! "${check}"; then
+        return 1
+    fi
+    echo "  ✓ ${label}: carried on, equal to a fresh install, and a second time changes nothing"
+    return 0
+}
+
+# 8c's rows: the organisations the second person belongs to, and what they
+# hold in organisation 1.
+phase8_check_memberships() {
+    local state
+    state="$(mysql_q "SELECT CONCAT(
+                 'organisations ', (SELECT GROUP_CONCAT(siteID ORDER BY siteID) FROM tblUserSites WHERE userID = u.userID),
+                 ' | roles in organisation 1: ', (SELECT COUNT(*) FROM tblUserRoles WHERE userID = u.userID AND siteID = 1),
+                 ' | groups in organisation 1: ', (SELECT COUNT(*) FROM tblUserGroups WHERE userID = u.userID AND siteID = 1))
+               FROM tblUsers u WHERE u.emailAddress = 'p8.bob@e2e.invalid';")" || return 1
+    if [[ "${state}" != "organisations 2 | roles in organisation 1: 0 | groups in organisation 1: 0" ]]; then
+        echo "✗ phase 8 FAILED (p8c) — a person of organisation 2 only must stay there, with nothing in organisation 1. Found: ${state}" >&2
+        return 1
+    fi
+    echo "  ✓ the person of organisation 2 is still in organisation 2 only (${state})"
+    return 0
+}
+
+phase8_installer_carry_on_over_an_unfinished_or_older_database() {
+    local cut bob rc=0
+    echo
+    echo "═════ Phase 8: the installer's \"carry on\" over an older or part-built database (#1277) ═════"
+    unpack_base_sql "phase 8" || return 1
+
+    echo "  8a: the last release's install script, no accounts"
+    phase8_case "${BASE_SQL}/full_schema.sql" p8a 0 "" "" || rc=1
+
+    echo "  8b: the same script, stopped just before its 70th CREATE TABLE"
+    cut="${SNAP_DIR}/cut.sql"
+    awk '/^CREATE TABLE/ { n++ } n == 70 { exit } { print }' "${BASE_SQL}/full_schema.sql" > "${cut}"
+    if [[ "$(grep -c '^CREATE TABLE' "${cut}")" -ne 69 ]]; then
+        echo "✗ phase 8 FAILED (p8b) — the last release's script could not be cut before its 70th table" >&2
+        rc=1
+    else
+        phase8_case "${cut}" p8b 0 "" "" || rc=1
+    fi
+
+    echo "  8c: two organisations, and a person who belongs only to the second"
+    bob="(SELECT userID FROM tblUsers WHERE emailAddress = 'p8.bob@e2e.invalid')"
+    phase8_case "${BASE_SQL}/full_schema.sql" p8c 1 "
+        INSERT INTO tblSites (siteID, siteName, siteKey) VALUES (2, 'Second Organisation', 'second');
+        INSERT INTO tblUsers (fullName, emailAddress, isActive) VALUES ('Bob', 'p8.bob@e2e.invalid', 1);
+        INSERT INTO tblUserSites (userID, siteID) VALUES (${bob}, 2);
+        INSERT INTO tblRoles (roleKey, roleName) VALUES ('p8_role', 'Phase 8 role');
+        INSERT INTO tblUserRoles (userID, roleID) SELECT ${bob}, roleID FROM tblRoles WHERE roleKey = 'p8_role';
+        INSERT INTO tblGroups (groupName) VALUES ('Phase 8 group');
+        INSERT INTO tblUserGroups (userID, groupID) SELECT ${bob}, groupID FROM tblGroups WHERE groupName = 'Phase 8 group';" \
+        phase8_check_memberships "${BASE_SQL}" || rc=1
+    return "${rc}"
+}
+
+# All four always run (see "Exit" in the header). `|| P5_RC=1` rather than
 # reading $? afterwards: under `set -e` a failing call would end the script
 # before the next line could look at it.
 P5_RC=0
 P6_RC=0
 P7_RC=0
+P8_RC=0
 phase5_upgrade_from_last_release || P5_RC=1
 phase6_upgrade_from_oldest_install_script || P6_RC=1
 phase7_installer_carry_on_over_an_older_database || P7_RC=1
+phase8_installer_carry_on_over_an_unfinished_or_older_database || P8_RC=1
 
-if [[ "${P5_RC}" -ne 0 || "${P6_RC}" -ne 0 || "${P7_RC}" -ne 0 ]]; then
+if [[ "${P5_RC}" -ne 0 || "${P6_RC}" -ne 0 || "${P7_RC}" -ne 0 || "${P8_RC}" -ne 0 ]]; then
     echo
     echo "═════ FAILED ═════" >&2
     [[ "${P5_RC}" -ne 0 ]] && echo "  ✗ phase 5 (upgrade from the last release) failed" >&2
     [[ "${P6_RC}" -ne 0 ]] && echo "  ✗ phase 6 (upgrade from the oldest install script) failed" >&2
     [[ "${P7_RC}" -ne 0 ]] && echo "  ✗ phase 7 (the installer's \"carry on\" over an older database) failed" >&2
+    [[ "${P8_RC}" -ne 0 ]] && echo "  ✗ phase 8 (the installer's \"carry on\" over an older or part-built database) failed" >&2
     exit 1
 fi
 

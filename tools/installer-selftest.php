@@ -101,8 +101,8 @@
  * ------
  * - It needs a database server it may create databases on, so run it only
  *   against a THROWAWAY server. The databases it uses are its own: it makes
- *   three (S20 uses the third first, and drops it again), named `selftest_inst_<random>_a`, `_b` and `_c`, refuses to start
- *   if any exists, and drops exactly those three at the end. When a SECOND
+ *   four (S20 uses the third first, and drops it again), named `selftest_inst_<random>_a`, `_b`, `_c` and `_d`, refuses to
+ *   start if any exists, and drops exactly those four at the end. When a SECOND
  *   throwaway server is named (SELFTEST_DB_PORT_2) it makes one more there,
  *   with the same name as `_c`, and drops it there.
  * - The repository's files are only read. Everything is done in a NEW
@@ -195,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 199; // + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 203; // + W10-W13 (#1277: "carry on" over an older or part-built database, and over accounts of one organisation). 199 = + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -256,7 +256,7 @@ try {
 }
 $server->set_charset('utf8mb4');
 $run       = bin2hex(random_bytes(4));
-$databases = ['a' => 'selftest_inst_' . $run . '_a', 'b' => 'selftest_inst_' . $run . '_b', 'c' => 'selftest_inst_' . $run . '_c'];
+$databases = ['a' => 'selftest_inst_' . $run . '_a', 'b' => 'selftest_inst_' . $run . '_b', 'c' => 'selftest_inst_' . $run . '_c', 'd' => 'selftest_inst_' . $run . '_d'];
 
 // A SECOND throwaway server, only for "the same database name on another
 // server" (W09). Optional: most people who run this have one server. When it
@@ -578,7 +578,7 @@ function cleanup(): void
     stopServer('wrong');
     // Only the databases this run named, and only by that exact name.
     foreach ($state['made'] as $name) {
-        if (preg_match('/^selftest_inst_[0-9a-f]{8}_[abc]$/', $name) === 1) {
+        if (preg_match('/^selftest_inst_[0-9a-f]{8}_[abcd]$/', $name) === 1) {
             try {
                 $server->query('DROP DATABASE IF EXISTS `' . $name . '`');
             } catch (Throwable $e) {
@@ -2352,6 +2352,97 @@ if ($otherServer !== null) {
     echo 'after W09, the database on the second server: ' . inWords(asItIs($one, $otherServer)) . "\n";
 }
 
+// =============================================================================
+// "CARRY ON" OVER AN OLDER OR PART-BUILT DATABASE (#1277)
+//
+// A fourth database of its own. The older tables are March 2026's install
+// script, the same frozen file phase 6 of the migration test starts from.
+// =============================================================================
+$four  = $databases['d'];
+$march = $repo . $sep . 'tools' . $sep . 'e2e-migrations' . $sep . 'fixtures' . $sep . 'full_schema-2026-03-06.sql';
+$state['made'][] = $four;
+$emptyFour = static function () use ($server, $four): void {
+    $server->query('DROP DATABASE IF EXISTS `' . $four . '`');
+    $server->query('CREATE DATABASE `' . $four . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
+};
+$marchFour = static function () use ($server, $four, $march, $emptyFour): void {
+    global $fail;
+    try {
+        $emptyFour();
+        $server->select_db($four);
+        $server->multi_query((string) file_get_contents($march));
+        do {
+            $result = $server->store_result();
+            if ($result !== false) {
+                $result->free();
+            }
+        } while ($server->more_results() === true && $server->next_result());
+    } catch (mysqli_sql_exception $e) {
+        echo 'FAIL — the March 2026 database could not be made: ' . $e->getMessage() . "\n";
+        $fail++;
+    }
+};
+// A new visitor who types database FOUR and chooses "carry on". Returns [jar, the choice page, the choice's answer, the build's answer].
+$carryOnFour = static function () use ($rootB, $typeIn, $four, $press): array {
+    $who = jar('older');
+    req($who, 'GET', '/');
+    giveCode($who, $rootB);
+    $typeIn($who, $four);
+    $choicePage = req($who, 'GET', '/?step=2.5');
+    $chose      = post($who, '/?step=2.5', ['action' => 'install_action', 'install_action_choice' => 'continue']);
+
+    return [$who, $choicePage, $chose, post($who, '/?step=3', $press)];
+};
+$rolesHaveSite = static fn (): int => n($four, "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'tblRoles' AND COLUMN_NAME = 'siteID'", 's', [$four]);
+$onePerson     = static function () use ($four): void {
+    q($four, "INSERT INTO tblUsers (fullName, emailAddress, isActive) VALUES ('Kept Person', 'kept.person@installer-selftest.invalid', 1)");
+};
+
+$marchFour();
+$before = $rolesHaveSite();
+[, $choice10, $chose10, $built10] = $carryOnFour();
+ok('W10 "carry on" over a March 2026 database with no accounts builds it: the roles table has its organisation column afterwards, and the choice page says nothing about a backup',
+    $before === 0 && $chose10['location'] === '?step=3' && $built10['status'] === 302 && $built10['location'] === '?step=4' && $rolesHaveSite() === 1
+    && str_contains(words($choice10), 'Make a backup in your hosting panel first.') === false, said($chose10) . ' | ' . said($built10));
+
+// A portal of TODAY's version, with no version recorded, where one person belongs only to organisation 2.
+$emptyFour();
+$maker = jar('maker');
+req($maker, 'GET', '/');
+giveCode($maker, $rootB);
+$typeIn($maker, $four);
+$made11 = post($maker, '/?step=3', $press);
+q($four, "INSERT INTO tblSites (siteID, siteName, siteKey) VALUES (2, 'Second Organisation', 'second')");
+q($four, "INSERT INTO tblUsers (fullName, emailAddress, isActive) VALUES ('Bob', 'bob@installer-selftest.invalid', 1)");
+q($four, "INSERT INTO tblUserSites (userID, siteID) SELECT userID, 2 FROM tblUsers WHERE emailAddress = 'bob@installer-selftest.invalid'");
+$bobs = static fn (): string => implode(',', array_column(q($four, 'SELECT siteID FROM tblUserSites ORDER BY siteID'), 'siteID'));
+$was  = $bobs();
+[, $choice11, , $built11] = $carryOnFour();
+ok('W11 "carry on" over a portal with accounts and no recorded version leaves a person who belongs only to organisation 2 in organisation 2 only (the choice page asks for a backup first)',
+    $made11['location'] === '?step=4' && $was === '2' && $built11['status'] === 302 && $built11['location'] === '?step=4' && $bobs() === '2'
+    && str_contains(words($choice11), 'This database holds accounts. Make a backup in your hosting panel first.') === true, 'organisations before: ' . $was . ', after: ' . $bobs() . ' | ' . said($built11));
+
+$marchFour();
+$onePerson();
+[, , , $built12] = $carryOnFour();
+ok('W12 "carry on" over a March 2026 database that holds an account brings it up to date and keeps the person',
+    $built12['status'] === 302 && $built12['location'] === '?step=4' && $rolesHaveSite() === 1
+    && n($four, "SELECT COUNT(*) AS n FROM tblUsers WHERE emailAddress = 'kept.person@installer-selftest.invalid'") === 1, said($built12));
+
+$marchFour();
+$onePerson();
+$stops = $rootB . $sep . '_sql' . $sep . '900_selftest_stops.sql';
+$later = $rootB . $sep . '_sql' . $sep . '901_selftest_later.sql';
+file_put_contents($stops, 'SELECT * FROM `tblSelftestNoSuchTable`;');
+file_put_contents($later, 'CREATE TABLE `selftest_later_change` (`id` INT PRIMARY KEY) ENGINE=InnoDB;');
+[, , , $built13] = $carryOnFour();
+gone($stops);
+gone($later);
+ok('W13 over a database that holds an account, a change that fails stops everything: the message names it and says not to wipe, the change after it is not run, and the person is still there',
+    $built13['status'] === 200 && str_contains(message($built13), 'Do not wipe this database') === true && str_contains(message($built13), '900_selftest_stops.sql') === true
+    && n($four, "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'selftest_later_change'", 's', [$four]) === 0
+    && n($four, 'SELECT COUNT(*) AS n FROM tblUsers') === 1, said($built13));
+
 // This database "already holds" an address for the portal, as one being carried on with might: it must be kept.
 q($databases['b'], "UPDATE tblSettings SET settingValue = 'https://kept.installer-selftest.invalid' WHERE settingKey = 'site.url' AND siteID IS NULL");
 // #942: and it already holds a country and a time zone of its own, which a database carried on with must keep.
@@ -3039,8 +3130,8 @@ if ($otherServer !== null) {
         $otherGone = false;
     }
 }
-ok('Z01 the databases this run made are gone again (three, and the one on the second server when there was one), and so is its scratch folder',
-    databaseExists($databases['a']) === false && databaseExists($databases['b']) === false && databaseExists($databases['c']) === false && $otherGone === true && file_exists($child) === false);
+ok('Z01 the databases this run made are gone again (four, and the one on the second server when there was one), and so is its scratch folder',
+    databaseExists($databases['a']) === false && databaseExists($databases['b']) === false && databaseExists($databases['c']) === false && databaseExists($databases['d']) === false && $otherGone === true && file_exists($child) === false);
 
 $total  = $pass + $fail;
 $notRun = $otherServer === null ? ' One check was NOT run (W09, the same database name on another server): no second server was named with SELFTEST_DB_PORT_2.' : '';

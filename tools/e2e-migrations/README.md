@@ -22,6 +22,12 @@ Runs `web/_sql/` against a real, throwaway MySQL and checks four things:
    today's install script over the database and then every migration,
    whichever have run. Phases 1 to 6 could not see a fault on that path: none
    of them takes it over a database whose two time-zone places differ.
+5. **The installer's "carry on" works over an older or part-built database,
+   and leaves people in their own organisation** (phase 8, #1277). The install
+   script builds a table only if it is not there, so a table left from an
+   older version keeps its old shape and the script can stop on a missing
+   column. The installer handles that by the order it runs things in, and
+   phase 8 runs that order.
 
 Which server it runs on comes from two settings. `E2E_DB_ENGINE` picks the
 engine — `mysql` (the default) or `mariadb` — and `E2E_MYSQL_VERSION` picks the
@@ -63,14 +69,21 @@ variable and `wait_for_mysql` would fail first anyway.
 | **6. Upgrade from the oldest install script** | Checks the frozen install script of 6 March 2026 in `fixtures/` against its checksum, loads it, and upgrades it the same way. That file holds March's 19 base tables only, so this is "March's base tables, then today's copies of migrations 007 onwards". | The file's body is untouched, and then the same as phase 5. |
 
 | **7. The installer's "carry on" over an older database** | Builds an older database: the frozen install script of 6 March 2026, then this checkout's migrations up to 216, so it has the old `site.timezone` setting and the old `eventTimezone` column and has never seen migration 217. Sets its two time-zone places apart (the installation's setting says Auckland while its organisation's row says UTC; a second organisation's row says New York and its own setting Paris). Then loads today's install script over it and replays every migration, as the installer's "carry on" does. | Each organisation's row holds the zone its pages were showing (Auckland, then Paris); the old setting and the old column are gone; the mark is there; and the same path a second time changes nothing. |
+| **8. The installer's "carry on" over an older or part-built database** | Three cases, each run in the installer's own order (`carry_on_like_the_installer`): 8a, the last release's install script with no accounts; 8b, the same script cut just before its 70th `CREATE TABLE`; 8c, that release installed whole (script and migrations) with two organisations and a person who belongs only to the second, with a role and a group. With no accounts the script is loaded first, and only if it stops is every migration run past its failures and the script loaded again; with accounts the migrations not yet recorded run first, then the script. | Each case ends equal to a fresh install (apart from the named differences), carrying on a second time changes nothing, and in 8c the person is in organisation 2 only, with no role or group in organisation 1. |
 
-Phases 1 to 4 and the data checks stop the run at the first failure. Phases 5,
-6 and 7 all always run, because they start from different databases and one
+Phases 1 to 4 and the data checks stop the run at the first failure. Phases 5
+to 8 all always run, because they start from different databases and one
 failing says nothing about the others; the run fails if any of them does.
 
 **What phase 7 cannot show:** the installer's own pages. It runs the SQL
 their "carry on" step runs, through the `mysql` command-line client, as the
 other phases do.
+
+**What phase 8 cannot show:** the installer's own pages
+(`tools/installer-selftest.php` drives those), or a failure only PHP's
+`multi_query` would see. `carry_on_like_the_installer` and the `install_schema`
+step of `web/_install/index.php` hold the same order and must be changed
+together.
 
 ### What "the last release" means
 
@@ -257,7 +270,7 @@ delete: an exception that is no longer true must not stay in the list.
 Needs `docker`, `docker compose`, `git` and bash 4 or newer.
 
 ```bash
-tools/e2e-migrations/run.sh                # all seven phases and the data checks, on MySQL 8.0.36
+tools/e2e-migrations/run.sh                # all eight phases and the data checks, on MySQL 8.0.36
 E2E_MYSQL_VERSION=8.4.11 tools/e2e-migrations/run.sh   # the same, on MySQL 8.4.11
 E2E_DB_ENGINE=mariadb E2E_MYSQL_VERSION=11.4.13 tools/e2e-migrations/run.sh   # the same, on MariaDB 11.4.13
 E2E_BASE_REF=<commit, tag or branch> tools/e2e-migrations/run.sh   # phase 5 starts from there
@@ -417,6 +430,9 @@ script plus the replay.
 - **Phase 7** builds its older database with the `mysql` client, one
   migration file at a time, stopping before 217; then it loads
   `full_schema.sql` and calls `replay_all_migrations()`, twice over.
+- **Phase 8** uses `carry_on_like_the_installer()`, which calls
+  `upgrade_pending_migrations()` before and after the script for a database
+  with accounts, and `replay_all_migrations()` otherwise.
 - **Phase 5** takes the last release's `web/_sql/` out of git with
   `git archive` into a temporary folder. Nothing in the checkout is changed.
 - The comparison in phase 2 is `compare_replay_with_install_script_alone()`
@@ -454,8 +470,8 @@ missing podcast addresses were found.
 ## On GitHub
 
 `.github/workflows/e2e-migrations.yml` runs this test on pull requests, and on
-pushes to alpha, beta and main, in both cases only when `web/_sql/`, this
-folder or the workflow itself changes. It can also be started by hand. It runs
+pushes to alpha, beta and main, in both cases only when `web/_sql/`,
+`web/_install/`, this folder or the workflow itself changes. It can also be started by hand. It runs
 the test three times, as three jobs side by side: MySQL 8.0.36, MySQL 8.4.11
 and MariaDB 11.4.13.
 

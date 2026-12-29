@@ -1421,7 +1421,7 @@ jobs:
           mkdir -p "$SELFTEST_WEB_DIR"
           php -d memory_limit=512M tools/upgrade-pages-selftest.php
 
-      # 🏗️ The installer's test makes three databases of its own on the main
+      # 🏗️ The installer's test makes four databases of its own on the main
       #    server and one on the second, and drops exactly those. It takes
       #    the web port and the next one. It must not run as the system's
       #    administrator (three checks make a folder read-only, which does

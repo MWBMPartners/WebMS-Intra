@@ -349,7 +349,10 @@ in `.claude/CLAUDE.md` under the heading named in brackets.
     is quiet, and two installations of the same version end up behaving
     differently until somebody hits the gap. Migrations must be safe to run
     twice, because the installer replays every numbered migration after the
-    full schema, regardless of which have already run. `tools/audit-checks/
+    full schema, regardless of which have already run (the one exception,
+    #1277: carrying on over a database that holds accounts runs only those
+    not yet recorded, before and after the script; phase 8 of the migration
+    test runs that order). `tools/audit-checks/
     check_schema_seed_parity.py` checks the two agree; run it before
     committing anything touching `web/_sql/`. **The storage engine is InnoDB
     and must stay that way** — it is what makes transactions, table links
@@ -465,7 +468,10 @@ in `.claude/CLAUDE.md` under the heading named in brackets.
     prepared statement, when it is not (worked examples: migrations 037,
     112, 138; full templates in `DEV_NOTES.md`). `CREATE TABLE IF NOT
     EXISTS` / `DROP TABLE IF EXISTS`
-    are standard MySQL and are fine as they stand. *(`.claude/rules/database.md` →
+    are standard MySQL and are fine as they stand. A migration must do nothing
+    on an up-to-date database, because the installer replays them all after
+    the full schema (except when carrying on over a database that holds
+    accounts, #1277). *(`.claude/rules/database.md` →
     "SQL dialect trap".)*
 
     **One place opens every database connection (#593, 12 October 2026):**

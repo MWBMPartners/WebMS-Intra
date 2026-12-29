@@ -14,7 +14,7 @@
 # MariaDB was added on 28 October 2026 (#487) once the harness was taught to
 # call MariaDB's own client programs; all 42 checks pass on it, the same 42
 # that pass on both MySQL lines. Which MySQL 8 line production itself runs is
-# not confirmed — that is #475. The harness has seven phases and three
+# not confirmed — that is #475. The harness has eight phases and three
 # data checks: (1) load web/_sql/full_schema.sql fresh; (2) replay every
 # numbered migration over that DB ignoring tblMigrations, as the
 # installer does, and check the replay leaves the database as the
@@ -35,12 +35,15 @@
 # whose two time-zone places differ (#604): March's install script taken
 # up to migration 216, then today's install script and every migration
 # over it. Each organisation must keep the time zone its pages were
-# showing, and a second pass must change nothing. Phases 5 and 6 must end
+# showing, and a second pass must change nothing; (8) the same choice over
+# an older or part-built database, in the installer's own order (#1277):
+# the last release's script, the same one stopped part way, and a person who
+# belongs only to a second organisation. Phases 5, 6 and 8 must end
 # up equal to a fresh install, apart from the differences named in
 # run.sh. The header of run.sh has the full breakdown.
 #
 # Phases 1 to 4 and the data checks stop the run at the first failure.
-# Phases 5, 6 and 7 all always run, because each starts from a different
+# Phases 5 to 8 all always run, because each starts from a different
 # database and one failing says nothing about the others; the run then
 # fails if any of them did.
 #
@@ -57,7 +60,7 @@
 # phases 5 and 6 compare an upgraded database with a fresh install: every
 # column, index, link, address and setting value, by name.
 #
-# Phase 5 needs the main branch, and the checkout below fetches one
+# Phases 5 and 8 need the main branch, and the checkout below fetches one
 # commit only, so run.sh fetches origin/main itself. If that fails the
 # phase FAILS; it never skips.
 # =============================================================================
@@ -79,11 +82,17 @@ on:
     branches: [main, release-candidate, beta, alpha]
     paths:
       - 'web/_sql/**'
+      # Phase 8 runs the installer's "carry on" order, so a change to the
+      # installer is a reason to run it (#1277).
+      - 'web/_install/**'
       - 'tools/e2e-migrations/**'
       - '.github/workflows/e2e-migrations.yml'
   pull_request:
     paths:
       - 'web/_sql/**'
+      # Phase 8 runs the installer's "carry on" order, so a change to the
+      # installer is a reason to run it (#1277).
+      - 'web/_install/**'
       - 'tools/e2e-migrations/**'
       - '.github/workflows/e2e-migrations.yml'
   workflow_dispatch:
@@ -153,7 +162,7 @@ jobs:
 
       # ubuntu-latest ships Docker + the docker compose plugin pre-installed,
       # so no separate setup step is needed before running the harness.
-      - name: Run E2E migration harness (all seven phases) on ${{ matrix.engine }} ${{ matrix.version }}
+      - name: Run E2E migration harness (all eight phases) on ${{ matrix.engine }} ${{ matrix.version }}
         env:
           E2E_DB_ENGINE: ${{ matrix.engine }}
           E2E_MYSQL_VERSION: ${{ matrix.version }}

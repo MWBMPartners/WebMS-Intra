@@ -33,9 +33,13 @@ the fresh-install script and every existing customer never gets it. Either way
 two installations of the same version behave differently, and nobody finds out
 until somebody hits it — by which time the difference is old and hard to trace.
 
-Migrations must be safe to run twice, because the installer replays
-`full_schema.sql` and then EVERY numbered migration, ignoring which ones have
-already run.
+Migrations must be safe to run twice, because the installer loads
+`full_schema.sql` and then runs EVERY numbered migration, ignoring which ones
+have already run. The one exception is "carry on" over a database that holds
+accounts (#1277): there it runs only the migrations not yet recorded, before
+and after the script, as the portal's own upgrade does. Phase 8 of the
+migration test (`tools/e2e-migrations/run.sh`) runs that order; change the two
+together.
 
 `tools/audit-checks/check_schema_seed_parity.py` compares the two and fails when
 they disagree, so this is enforced rather than remembered. Run it before
@@ -51,7 +55,7 @@ and the safety of every multi-step database change in the portal.
 
 - **Production runs MySQL 8** (DreamHost shared hosting offers no other engine and no version choice). **Which** MySQL 8 is not confirmed — 8.0's support ended April 2026, 8.4 LTS runs to 2029; see #475. Either way it is MySQL, so MariaDB-only `IF [NOT] EXISTS` on `ADD`/`DROP COLUMN`, `ADD`/`CREATE`/`DROP INDEX`/`KEY`, or `CHANGE`/`MODIFY COLUMN` is rejected with **ERROR 1064** — `CREATE TABLE IF NOT EXISTS` / `DROP TABLE IF EXISTS` are standard MySQL and stay fine.
 - **Use the `information_schema` + `PREPARE`/`EXECUTE` guard idiom** instead (see DEV_NOTES.md → "Portable DDL convention (MySQL 8.0 ∩ MariaDB)" for the full templates). House examples already shipped this way: migrations **037**, **112**, **138**.
-- **Migrations must replay as no-ops** on an up-to-date schema — the installer replays every numbered migration after `full_schema.sql`, ignoring `tblMigrations`.
+- **Migrations must replay as no-ops** on an up-to-date schema — the installer replays every numbered migration after `full_schema.sql`, ignoring `tblMigrations` (except when carrying on over a database that holds accounts, #1277).
 - **CI**: `tools/audit-checks/check_mariadb_only_ddl.py` + the `e2e-migrations` harness enforce this.
 - Since 12 October 2026 the migration test (`tools/e2e-migrations/run.sh`) also upgrades two older databases, one built from the last release and one from the install script of 6 March 2026, and requires each to end up equal to a fresh install. Run it whenever a change touches `web/_sql/`.
 ## Backtick every identifier in SQL you write or change
