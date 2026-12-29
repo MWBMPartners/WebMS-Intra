@@ -23,6 +23,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\Memberships;
+use Portal\Core\Roles;
 use Portal\Core\Site;
 
 // 🛡️ Umbrella admin only
@@ -153,9 +154,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $addStmt->execute();
                 $addStmt->close();
                 // #1129: a membership that is switched off is still a row, so the
-                //    INSERT above did nothing. Switch it on. Adding gives no
-                //    administrator rights, so old ones are not brought back;
-                //    a membership that is already on is left as it is.
+                //    INSERT above did nothing. Switch it on. Administrator rights
+                //    of this organisation are cleared first. Everything else the
+                //    person held here (roles, departments, user groups and what
+                //    those allow) was never removed, so it APPLIES AGAIN the
+                //    moment the membership is on; it is not deleted here, and the
+                //    message says so. A membership already on is left as it is.
                 $offStmt = $db->prepare(
                     'UPDATE tblUserSites SET isSiteAdmin = 0, isSiteRootAdmin = 0 WHERE userID = ? AND siteID = ? AND isActive = 0'
                 );
@@ -165,10 +169,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $onStmt = $db->prepare(Memberships::SWITCH_ON_ONE_SQL);
                 $onStmt->bind_param('ii', $addUserId, $siteId);
                 $onStmt->execute();
+                // Only a membership that was switched off changes here: a new one
+                // is already on with no leaving date.
+                $cameBack = $onStmt->affected_rows === 1;
                 $onStmt->close();
                 Logger::activity('SiteUserAdd', 'Added user #' . $addUserId . ' to site #' . $siteId);
                 $_SESSION['flash_msg'] = 'User added to the organisation.';
                 $_SESSION['flash_type'] = 'success';
+                if ($cameBack === true) {
+                    $roleNames = array_values(Roles::holdingsForSite($db, $siteId)[$addUserId] ?? []);
+                    sort($roleNames);
+                    $heldStmt = $db->prepare(
+                        'SELECT (SELECT COUNT(*) FROM tblUserDepts WHERE userID = ? AND siteID = ?) '
+                        . '+ (SELECT COUNT(*) FROM tblUserGroups WHERE userID = ? AND siteID = ?) AS held'
+                    );
+                    $heldStmt->bind_param('iiii', $addUserId, $siteId, $addUserId, $siteId);
+                    $heldStmt->execute();
+                    $heldOthers = (int) ($heldStmt->get_result()->fetch_assoc()['held'] ?? 0);
+                    $heldStmt->close();
+
+                    $words = 'Added again.';
+                    if ($roleNames !== []) {
+                        $words .= ' Their earlier roles in this organisation apply again: ' . implode(', ', $roleNames) . '.';
+                    }
+                    if ($heldOthers > 0) {
+                        $words .= ' Their earlier departments and user groups here apply again too.';
+                    }
+                    if ($roleNames !== [] || $heldOthers > 0) {
+                        $words .= ' Remove any they should no longer have.';
+                    }
+                    $_SESSION['flash_msg'] = $words;
+                }
             }
         }
     } elseif ($action === 'remove') {

@@ -712,8 +712,10 @@ if ($hidePoweredBy === false) {
 if (headers_sent() === false) {
     // 🔒 Strict-Transport-Security — only on HTTPS requests. NOT preloaded;
     //    we want to retain the option to revert (see issue #160 caveats).
-    $isHttps = (isset($_SERVER['HTTPS']) === true && $_SERVER['HTTPS'] === 'on')
-            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    //    Hosts write this differently ("on", "1", "ON"): any value but empty or
+    //    "off" counts, as the session cookie and the live chat already take it.
+    $isHttps = in_array(strtolower((string) ($_SERVER['HTTPS'] ?? '')), ['', 'off'], true) === false
+            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
     if ($isHttps === true) {
         $hsts = (string) ($SETTINGS['portal']['headers']['strict_transport_security']
                        ?? 'max-age=31536000; includeSubDomains');

@@ -941,7 +941,18 @@ foreach ([
         && ($code === 'W3' ? str_contains($answer['text'], 'Nothing was saved') === true : $answer['status'] === 500),
         'files ' . $had . ' then ' . $stored() . '; HTTP ' . $answer['status']);
 }
-// W4 and W5 are deliberate faults, so what PHP logged for it is not a failure of this run.
+// W6: 2013 is what the client reports when the connection is lost before the
+// database answers. The event may have been saved, so the picture stays (#649).
+$db->query('DROP TRIGGER IF EXISTS `selftest_1074`');
+$db->query("CREATE TRIGGER `selftest_1074` BEFORE INSERT ON `tblEvents` FOR EACH ROW BEGIN "
+    . "IF NEW.`eventName` = '" . PR_MARK . " lost picture' THEN SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 2013, "
+    . "MESSAGE_TEXT = 'selftest: the save fails'; END IF; END");
+$had    = $stored();
+$answer = $postPicture('lost picture', []);
+$db->query('DROP TRIGGER IF EXISTS `selftest_1074`');
+check('W6 when the connection is lost before the save answers, the picture is kept',
+    $stored() === $had + 1 && $answer['status'] === 500, 'files ' . $had . ' then ' . $stored() . '; HTTP ' . $answer['status']);
+// W4, W5 and W6 are deliberate faults, so what PHP logged for it is not a failure of this run.
 $errorLog = $child . $sep . 'php-errors.log';
 if (is_file($errorLog) === true) {
     file_put_contents($errorLog, implode('', array_filter(file($errorLog) ?: [],
@@ -1083,7 +1094,7 @@ foreach ($plants3 as [$code, $what, $file, $kind, $data, $name]) {
 }
 
 // ── Summary ─────────────────────────────────────────────────────────────────
-$expected = 5 + 2 + 12 * 4 + 7 + count($landlordCases) + 1 + count($modelCases) + 2 + count($plants) + count($plants2) + count($plants3);
+$expected = 6 + 2 + 12 * 4 + 7 + count($landlordCases) + 1 + count($modelCases) + 2 + count($plants) + count($plants2) + count($plants3);
 printf("\n%d passed, %d failed, %d ran of %d expected\n", $passed, $failed, $passed + $failed, $expected);
 $log = (string) @file_get_contents($child . $sep . 'php-errors.log');
 if (trim($log) !== '') {

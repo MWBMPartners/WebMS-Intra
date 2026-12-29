@@ -877,11 +877,20 @@ $posterImage  = $processUpload('posterImage');
 $profileImage = $processUpload('profileImage');
 
 // 🧹 #1074: the pictures are stored before the event is. Unless an event row
-//    takes them (`$picturesKept`, set straight after the INSERT or the commit),
-//    they are removed when the request ends, however it ends: every refusal
-//    below and an error alike. Each name was built by `$processUpload`, never
+//    takes them (`$picturesKept`), they are removed when the request ends,
+//    however it ends: every refusal below and an error alike.
+//
+//    ⚠️ #649's rule: `$picturesKept` is set BEFORE the INSERT or the COMMIT is
+//       sent, and unset only when the database itself says no. A connection
+//       lost before the answer arrives may hide a save that happened, and a
+//       file left over is better than a saved event whose picture is gone. Each name was built by `$processUpload`, never
 //    taken from the request.
 $picturesKept = false;
+$databaseRefused = static function (int $errorNumber): bool {
+    // Numbers 2000-2999 are the client's own (server gone, connection lost) and
+    // 1053 is the server shutting down: none of them says what happened.
+    return $errorNumber > 0 && ($errorNumber < 2000 || $errorNumber >= 3000) && $errorNumber !== 1053;
+};
 register_shutdown_function(static function () use (&$picturesKept, $uploadsDir, $heroImage, $posterImage, $profileImage): void {
     if ($picturesKept === true) {
         return;
@@ -1164,12 +1173,21 @@ if ($action === 'create') {
             $mysqli,
             $siteId,
             $slugStem,
-            static function (string $candidate) use ($stmt, $insertTypes, $insertValues, $slugAt): void {
+            static function (string $candidate) use ($stmt, $insertTypes, $insertValues, $slugAt, &$picturesKept, $databaseRefused): void {
                 $values           = $insertValues;
                 $values[$slugAt]  = $candidate;
                 $stmt->bind_param($insertTypes, ...$values);
-                if ($stmt->execute() !== true) {
-                    throw new \mysqli_sql_exception((string) $stmt->error, (int) $stmt->errno);
+                // #1074 / #649: kept before the INSERT is sent.
+                $picturesKept = true;
+                try {
+                    if ($stmt->execute() !== true) {
+                        throw new \mysqli_sql_exception((string) $stmt->error, (int) $stmt->errno);
+                    }
+                } catch (\mysqli_sql_exception $failed) {
+                    if ($databaseRefused((int) $failed->getCode()) === true) {
+                        $picturesKept = false;
+                    }
+                    throw $failed;
                 }
             }
         );
@@ -1188,7 +1206,6 @@ if ($action === 'create') {
         header('Location: ' . Site::url('calendar/manage'));
         exit();
     }
-    $picturesKept = true;
     $newEventId = $stmt->insert_id;
     $stmt->close();
     unset($_SESSION['event_form_draft']);
@@ -2041,8 +2058,18 @@ if ($action === 'update') {
             //    is true from it; a hand-made post without the field keeps a
             //    kept reason.
             $reasonCleared = EventCancelReason::write($mysqli, $siteId, [$eventID], $cancelReasonArrived, $cancelReason)['cleared'];
-            $mysqli->commit();
+            // #1074 / #649: kept before the COMMIT is sent.
             $picturesKept = true;
+            try {
+                if ($mysqli->commit() === false) {
+                    throw new \mysqli_sql_exception((string) $mysqli->error, (int) $mysqli->errno);
+                }
+            } catch (\mysqli_sql_exception $failed) {
+                if ($databaseRefused((int) $failed->getCode()) === true) {
+                    $picturesKept = false;
+                }
+                throw $failed;
+            }
         } else {
             $mysqli->rollback();
         }

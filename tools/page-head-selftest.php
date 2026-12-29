@@ -224,6 +224,8 @@ $router = <<<'ROUTER'
 // Written by tools/page-head-selftest.php for ONE run (deleted with its folder). Test only.
 declare(strict_types=1);
 $root = (string) realpath(__DIR__ . '/web/public_html');
+// Stands in for a host that reports HTTPS its own way (section J).
+if (isset($_SERVER['HTTP_X_SELFTEST_HTTPS']) === true) { $_SERVER['HTTPS'] = $_SERVER['HTTP_X_SELFTEST_HTTPS']; }
 $uri  = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 if (preg_match('#(^|/)\.(?!well-known)#', $uri) === 1) { http_response_code(403); exit('403'); }
 if (preg_match('#\.(php\d?|phtml|phar)$#i', $uri) === 1 && in_array($uri, ['/index.php', '/api-docs/index.php', '/error.php'], true) === false) { http_response_code(404); exit('404'); }
@@ -1483,6 +1485,20 @@ if (str_contains($jOut, '<link rel="icon" type="image/svg+xml" href="/assets/ima
     ok('J07', 'the plain error page, drawn with no portal or database, links an icon that exists');
 } else {
     bad('J07', 'the plain error page links no icon', substr($jOut, 0, 300));
+}
+
+// A host that says HTTPS=1 (not "on") keeps HSTS; HTTPS=off gets none.
+foreach (['J08' => ['1', true], 'J09' => ['off', false]] as $jCase => [$jHttps, $jWant]) {
+    $ch = curl_init('http://127.0.0.1:' . $port . '/login');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['X-Selftest-Https: ' . $jHttps]]);
+    $jRaw = (string) curl_exec($ch);
+    $jHead = substr($jRaw, 0, (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE));
+    if ($jHead !== '' && ($sent($jHead, 'Strict-Transport-Security') !== []) === $jWant) {
+        ok($jCase, "HTTPS={$jHttps}: Strict-Transport-Security is " . ($jWant ? 'sent' : 'not sent'));
+    } else {
+        bad($jCase, "HTTPS={$jHttps}: Strict-Transport-Security is wrongly " . ($jWant ? 'missing' : 'sent'), $jHead);
+    }
 }
 
 $i8Tidy();
