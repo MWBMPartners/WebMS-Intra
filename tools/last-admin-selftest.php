@@ -445,9 +445,13 @@ run($db, "INSERT INTO `tblUserRoles` (`userID`, `roleID`, `siteID`) SELECT ?, `r
 run($db, 'UPDATE `tblUserSites` SET `isActive` = 0, `isSiteAdmin` = 1, `leftAtUtc` = UTC_TIMESTAMP() WHERE `userID` = ? AND `siteID` = ?', 'ii', [LA_EVE, $otherSite]);
 $offered = $http('GET', '/admin/sites/users?site=' . $otherSite)['body'];
 check('D5 a person whose membership is switched off is offered in the Add list', str_contains($offered, '<option value="' . LA_EVE . '"'));
+run($db, "INSERT INTO `tblCapabilityUserGrant` (`siteID`, `capabilityKey`, `userID`, `grantedAtUtc`) VALUES (?, 'settings.topic.church', ?, UTC_TIMESTAMP())", 'ii', [$otherSite, LA_EVE]);
+run($db, "INSERT INTO `tblNoticeboards` (`siteID`, `name`) VALUES (?, 'Selftest board')", 'i', [$otherSite]);
+run($db, "INSERT INTO `tblNoticeboardManagers` (`boardID`, `siteID`, `userID`, `grantedAtUtc`) SELECT `boardID`, `siteID`, ?, UTC_TIMESTAMP() FROM `tblNoticeboards` WHERE `siteID` = ? AND `name` = 'Selftest board'", 'ii', [LA_EVE, $otherSite]);
 $said = $orgPage('add', LA_EVE);
 check('D7 adding a switched-off member back says which earlier roles apply again', str_contains($said,
-    'Added again. Their earlier roles in this organisation apply again: Revived Treasurer. Remove any they should no longer have.'));
+    'Added again. Their earlier roles in this organisation apply again: Revived Treasurer. '
+    . 'Also back in this organisation: pages of Settings given to them by name; noticeboards they manage. Remove any they should no longer have.'));
 $eveRow = rows($db, 'SELECT `isActive`, `isSiteAdmin`, `leftAtUtc` FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ?', 'ii', [LA_EVE, $otherSite])[0] ?? [];
 check('D6 Add switches it on, empties the leaving date and gives no administrator rights',
     (int) ($eveRow['isActive'] ?? 0) === 1 && (int) ($eveRow['isSiteAdmin'] ?? 1) === 0 && $eveRow['leftAtUtc'] === null, json_encode($eveRow) ?: '');

@@ -813,6 +813,22 @@ check('H1 an e-mail address as the username is refused, and no account is made',
 check('H2 the refusal says what a username may use', str_contains($postH['body'], 'letters, numbers, dots, dashes and underscores'));
 
 // =============================================================================
+// X. #1129: an invitation to a member whose membership is switched off
+// =============================================================================
+head('X. Accepting switches the membership on without its old administrator ticks');
+[$token, $email] = $seedInvite('user', IR_ORG);
+$xUid = $accept($token, $email)['uid'];   // makes the account and leaves it signed in
+run($db, 'UPDATE `tblUserSites` SET `isActive` = 0, `isSiteAdmin` = 1, `isSiteRootAdmin` = 1, `leftAtUtc` = UTC_TIMESTAMP() WHERE `userID` = ? AND `siteID` = ?', 'ii', [$xUid, $site]);
+[$token] = $seedInvite('user', IR_ORG);
+run($db, 'UPDATE `tblInvitation` SET `email` = ? WHERE `tokenHash` = ?', 'ss', [$email, hash('sha256', $token)]);
+$xForm = $http('GET', '/auth/invite?token=' . $token);
+$http('POST', '/auth/invite?token=' . $token, ['csrf_token' => $tokenOn($xForm['body']), 'token' => $token]);
+$xRow = rows($db, 'SELECT `isActive`, `isSiteAdmin`, `isSiteRootAdmin` FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ?', 'ii', [$xUid, $site])[0] ?? [];
+check('X the invited member is back, and is not an administrator again',
+    $xUid > 0 && (int) ($xRow['isActive'] ?? 0) === 1 && (int) ($xRow['isSiteAdmin'] ?? 1) === 0 && (int) ($xRow['isSiteRootAdmin'] ?? 1) === 0,
+    json_encode($xRow) ?: '');
+
+// =============================================================================
 // W. #1115: an invitation withdrawn or used WHILE it is being accepted
 // =============================================================================
 head('W. A withdrawal or another acceptance that lands mid-accept is honoured (#1115)');

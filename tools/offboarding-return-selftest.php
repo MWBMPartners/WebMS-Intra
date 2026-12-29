@@ -530,6 +530,17 @@ ok('A10 Rehire: account on, request cancelled, row marked', (int) one('SELECT is
     && ($requestOf(BBB)['status'] ?? '') === 'cancelled' && $offRow(BBB)['rehiredAt'] !== null && (int) $offRow(BBB)['rehiredByID'] === ADM);
 ok('A11 Rehire does not bring the old browser back either', $isSignedIn('bbb') === false);
 
+// Old administrator ticks do not come back with the person, by either route.
+foreach (['A12 Rehire' => true, 'A13 the Active tick' => false] as $label => $byRehire) {
+    [$id] = $newMember(false);
+    q('UPDATE tblUserSites SET isSiteAdmin = 1, isSiteRootAdmin = 1 WHERE userID = ?', 'i', [$id]);
+    $offboard($id);
+    $byRehire === true ? $rehire((int) $offRow($id)['offboardingID']) : $tick($id);
+    $m = one('SELECT isActive, isSiteAdmin, isSiteRootAdmin FROM tblUserSites WHERE userID = ?', 'i', [$id]);
+    ok($label . ' brings them back without their old administrator ticks', $m !== null && (int) $m['isActive'] === 1
+        && (int) $m['isSiteAdmin'] === 0 && (int) $m['isSiteRootAdmin'] === 0, json_encode($m));
+}
+
 // =============================================================================
 head('B. A suspended member who was never offboarded keeps their own request');
 // =============================================================================

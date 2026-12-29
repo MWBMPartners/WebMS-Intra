@@ -155,14 +155,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $addStmt->close();
                 // #1129: a membership that is switched off is still a row, so the
                 //    INSERT above did nothing. Switch it on. Administrator rights
-                //    of this organisation are cleared first. Everything else the
-                //    person held here (roles, departments, user groups and what
-                //    those allow) was never removed, so it APPLIES AGAIN the
-                //    moment the membership is on; it is not deleted here, and the
-                //    message says so. A membership already on is left as it is.
-                $offStmt = $db->prepare(
-                    'UPDATE tblUserSites SET isSiteAdmin = 0, isSiteRootAdmin = 0 WHERE userID = ? AND siteID = ? AND isActive = 0'
-                );
+                //    of this organisation are cleared first. Whatever else is
+                //    still recorded for the person here APPLIES AGAIN the moment
+                //    the membership is on: roles, departments, user groups, pages
+                //    of Settings given to them by name, noticeboards they manage.
+                //    (Offboarding deletes these; other ways of switching a
+                //    membership off, such as the directory sync, do not.) Nothing
+                //    is deleted here, and the message names what came back. A
+                //    membership already on is left as it is.
+                $offStmt = $db->prepare(Memberships::CLEAR_ADMIN_ONE_SQL);
                 $offStmt->bind_param('ii', $addUserId, $siteId);
                 $offStmt->execute();
                 $offStmt->close();
@@ -179,23 +180,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($cameBack === true) {
                     $roleNames = array_values(Roles::holdingsForSite($db, $siteId)[$addUserId] ?? []);
                     sort($roleNames);
-                    $heldStmt = $db->prepare(
-                        'SELECT (SELECT COUNT(*) FROM tblUserDepts WHERE userID = ? AND siteID = ?) '
-                        . '+ (SELECT COUNT(*) FROM tblUserGroups WHERE userID = ? AND siteID = ?) AS held'
-                    );
-                    $heldStmt->bind_param('iiii', $addUserId, $siteId, $addUserId, $siteId);
-                    $heldStmt->execute();
-                    $heldOthers = (int) ($heldStmt->get_result()->fetch_assoc()['held'] ?? 0);
-                    $heldStmt->close();
+                    // Everything else a switched-off membership can still hold.
+                    $alsoBack = [];
+                    foreach ([
+                        'departments'                             => 'SELECT COUNT(*) FROM tblUserDepts WHERE userID = ? AND siteID = ?',
+                        'user groups'                             => 'SELECT COUNT(*) FROM tblUserGroups WHERE userID = ? AND siteID = ?',
+                        'pages of Settings given to them by name' => 'SELECT COUNT(*) FROM tblCapabilityUserGrant WHERE userID = ? AND siteID = ?',
+                        'noticeboards they manage'                => 'SELECT COUNT(*) FROM tblNoticeboardManagers WHERE userID = ? AND siteID = ?',
+                    ] as $what => $heldSql) {
+                        $heldStmt = $db->prepare($heldSql);
+                        $heldStmt->bind_param('ii', $addUserId, $siteId);
+                        $heldStmt->execute();
+                        if ((int) ($heldStmt->get_result()->fetch_row()[0] ?? 0) > 0) {
+                            $alsoBack[] = $what;
+                        }
+                        $heldStmt->close();
+                    }
 
                     $words = 'Added again.';
                     if ($roleNames !== []) {
                         $words .= ' Their earlier roles in this organisation apply again: ' . implode(', ', $roleNames) . '.';
                     }
-                    if ($heldOthers > 0) {
-                        $words .= ' Their earlier departments and user groups here apply again too.';
+                    if ($alsoBack !== []) {
+                        $words .= ' Also back in this organisation: ' . implode('; ', $alsoBack) . '.';
                     }
-                    if ($roleNames !== [] || $heldOthers > 0) {
+                    if ($roleNames !== [] || $alsoBack !== []) {
                         $words .= ' Remove any they should no longer have.';
                     }
                     $_SESSION['flash_msg'] = $words;

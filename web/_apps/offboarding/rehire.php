@@ -161,7 +161,13 @@ try {
     //    scoped to it — bringing someone back should not silently revive
     //    a membership in an organisation this administrator has never
     //    been given any say over.
+    // 🔐 Old administrator ticks on a membership do not come back either, for the
+    //    same reason as the roles above: an administrator gives them again.
     if (AccountGuard::actorIsGlobal() === true) {
+        $stmt = $db->prepare(Memberships::CLEAR_ADMIN_ALL_SQL);
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $stmt->close();
         $stmt = $db->prepare(Memberships::SWITCH_ON_ALL_SQL);
         if ($stmt !== false) {
             $stmt->bind_param('i', $userId);
@@ -170,6 +176,10 @@ try {
         }
     } else {
         $openSiteId = Site::id();
+        $stmt = $db->prepare(Memberships::CLEAR_ADMIN_ONE_SQL);
+        $stmt->bind_param('ii', $userId, $openSiteId);
+        $stmt->execute();
+        $stmt->close();
         $stmt = $db->prepare(Memberships::SWITCH_ON_ONE_SQL);
         if ($stmt !== false) {
             $stmt->bind_param('ii', $userId, $openSiteId);

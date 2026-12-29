@@ -168,6 +168,11 @@ if ($existing !== null && $signedInAs > 0 && $signedInAs === (int) $existing['us
                     $stmt->execute();
                     $stmt->close();
                 } elseif ((int) $membership['isActive'] !== 1) {
+                    // Old administrator ticks stay gone: only the invitation decides (below).
+                    $stmt = $db->prepare(Memberships::CLEAR_ADMIN_ONE_SQL);
+                    $stmt->bind_param('ii', $existingId, $inviteSiteId);
+                    $stmt->execute();
+                    $stmt->close();
                     $stmt = $db->prepare(Memberships::SWITCH_ON_ONE_SQL);
                     $stmt->bind_param('ii', $existingId, $inviteSiteId);
                     $stmt->execute();

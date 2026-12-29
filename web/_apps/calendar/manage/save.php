@@ -883,8 +883,9 @@ $profileImage = $processUpload('profileImage');
 //    ⚠️ #649's rule: `$picturesKept` is set BEFORE the INSERT or the COMMIT is
 //       sent, and unset only when the database itself says no. A connection
 //       lost before the answer arrives may hide a save that happened, and a
-//       file left over is better than a saved event whose picture is gone. Each name was built by `$processUpload`, never
-//    taken from the request.
+//       file left over is better than a saved event whose picture is gone.
+//
+//    Each name was built by `$processUpload`, never taken from the request.
 $picturesKept = false;
 $databaseRefused = static function (int $errorNumber): bool {
     // Numbers 2000-2999 are the client's own (server gone, connection lost) and

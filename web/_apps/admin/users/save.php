@@ -833,6 +833,15 @@ if ($action === 'update') {
         //    The mode is read inside the statement, and only the organisation open here is
         //    considered. Inside this transaction: a failure rolls the whole save back.
         if ($isActive === 1 && $storedIsActive === 0) {
+            // 🔐 First: an old administrator tick does not come back with the person.
+            $back = $mysqli->prepare(Memberships::CLEAR_ADMIN_ONE_IF_SINGLE_SQL);
+            if ($back === false) {
+                throw new \RuntimeException('Failed to prepare the membership return: ' . $mysqli->error);
+            }
+            $openSiteId = Site::id();
+            $back->bind_param('ii', $userID, $openSiteId);
+            $back->execute();
+            $back->close();
             $back = $mysqli->prepare(Memberships::SWITCH_ON_ONE_IF_SINGLE_SQL);
             if ($back === false) {
                 throw new \RuntimeException('Failed to prepare the membership return: ' . $mysqli->error);

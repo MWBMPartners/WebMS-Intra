@@ -72,6 +72,26 @@ final class Memberships
     public const SWITCH_ON_ONE_SQL = 'UPDATE `tblUserSites` SET `isActive` = 1, `leftAtUtc` = NULL '
         . 'WHERE `userID` = ? AND `siteID` = ?';
 
+    // 🔐 SWITCHING A MEMBERSHIP BACK ON NEVER BRINGS BACK AN ADMINISTRATOR TICK.
+    //    A switched-off row keeps `isSiteAdmin` and `isSiteRootAdmin`, so every
+    //    caller of a SWITCH_ON statement runs the matching CLEAR_ADMIN one FIRST
+    //    (each touches only rows that are still off). Somebody who should be an
+    //    administrator again is made one again, on purpose.
+
+    /** Before SWITCH_ON_ONE_SQL. Two `?`: the account number, then the organisation. */
+    public const CLEAR_ADMIN_ONE_SQL = 'UPDATE `tblUserSites` SET `isSiteAdmin` = 0, `isSiteRootAdmin` = 0 '
+        . 'WHERE `userID` = ? AND `siteID` = ? AND `isActive` = 0';
+
+    /** Before SWITCH_ON_ALL_SQL. One `?`: the account number. */
+    public const CLEAR_ADMIN_ALL_SQL = 'UPDATE `tblUserSites` SET `isSiteAdmin` = 0, `isSiteRootAdmin` = 0 '
+        . 'WHERE `userID` = ? AND `isActive` = 0';
+
+    /** Before SWITCH_ON_ONE_IF_SINGLE_SQL, on the same conditions. Two `?`: the account number, then the organisation. */
+    public const CLEAR_ADMIN_ONE_IF_SINGLE_SQL = 'UPDATE `tblUserSites` SET `isSiteAdmin` = 0, `isSiteRootAdmin` = 0 '
+        . 'WHERE `isActive` = 0 AND `userID` = ? AND `siteID` = ? AND NOT EXISTS (SELECT 1 FROM `tblSettings` `msx` '
+        . 'WHERE `msx`.`settingKey` = \'multisite.enabled\' AND `msx`.`siteID` IS NULL '
+        . 'AND CAST(`msx`.`settingValue` AS BINARY) = CAST(\'true\' AS BINARY))';
+
     /**
      * Bring one person back by SWITCHING THE ACCOUNT ON (Admin, Users), on a ONE-organisation
      * portal only: switch that organisation's membership on and empty its date. Two
