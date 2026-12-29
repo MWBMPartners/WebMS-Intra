@@ -88,6 +88,8 @@ final class PackageFiles
             return ['state' => 'none', 'files' => []];
         }
         $text = @file_get_contents($file);
+        // An FTP program in "text" mode changes line endings on the way (#1277).
+        $text = is_string($text) === true ? str_replace("\r\n", "\n", $text) : $text;
         if (is_string($text) === false || str_ends_with($text, "\n") === false) {
             return ['state' => 'unreadable', 'files' => []];
         }
@@ -126,6 +128,27 @@ final class PackageFiles
     }
 
     /**
+     * Is what is on disk the listed file? A text file whose line endings were
+     * changed in the upload (FTP "text" mode) still is: it runs the same, and
+     * uploading it again the same way could never make it match. A file cut
+     * short still does not match.
+     */
+    private static function isListedFile(string $path, string $listed, string $sha): bool
+    {
+        if (is_file($path) === false) {
+            return false;
+        }
+        if (@hash_file('sha256', $path) === $sha) {
+            return true;
+        }
+        if (preg_match('/\.(php|sql|js|mjs|css|html|json|md|txt|xml|svg|htaccess)$/i', $listed) !== 1) {
+            return false;
+        }
+        $text = @file_get_contents($path);
+        return is_string($text) === true && hash('sha256', str_replace("\r\n", "\n", $text)) === $sha;
+    }
+
+    /**
      * The listed files that are missing, or are not the listed file yet.
      * Reads and hashes every one, so it is asked only while an upgrade is owed,
      * by the one request holding the upgrade lock or by the Upgrade page.
@@ -139,8 +162,7 @@ final class PackageFiles
         foreach ($files as $listed => $sha) {
             $path = self::onDisk((string) $listed);
             clearstatcache(true, $path);
-            $hash = is_file($path) === true ? @hash_file('sha256', $path) : false;
-            if ($hash !== $sha) {
+            if (self::isListedFile($path, (string) $listed, $sha) === false) {
                 $notReady[] = (string) $listed;
             }
         }

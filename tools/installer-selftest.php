@@ -195,7 +195,7 @@ declare(strict_types=1);
  * number means a block was skipped or ran twice. With a second server named
  * (SELFTEST_DB_PORT_2) one more is made: see `$expectedChecks`.
  */
-const EXPECTED_CHECKS = 211; // + W18b, W19, W20. 208 = + W14-W18 (upload faults and unreadable tables). 203 = + W10-W13 (#1277: "carry on" over an older or part-built database, and over accounts of one organisation). 199 = + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
+const EXPECTED_CHECKS = 212; // + W21 (line endings). 211 = + W18b, W19, W20. 208 = + W14-W18 (upload faults and unreadable tables). 203 = + W10-W13 (#1277: "carry on" over an older or part-built database, and over accounts of one organisation). 199 = + S02b (the From name, #1157). 198 = 193 + A18-A21, S21 (D-244, the package web folder public_html). 193 = 180 + S01-S13 (the organisation's name, #1193). Before that: 180 // + S20, L26-L29 (#1187: what a database holds); + P01-P03 (#863, D-160); 136 + N01, N01b, N02, N03-N06, N06b, N07-N14 (#942; N02b's traps were replaced by the installer's browser rule, a text pin and a browser test)
 // 💷 + M01-M06 (#966, the currency): 158.
 
 /** The made-up addresses this run types. `.invalid` never reaches anybody. */
@@ -2626,6 +2626,23 @@ file_put_contents($listPath, $list);
 $good  = $good && $built['location'] === '?step=4';
 gone($listPath);
 ok('W20 a list of files that is cut short or for another version stops the build; with the whole list and whole files it builds', $good, $seen . 'whole: ' . said($built));
+
+// An FTP program in "text" mode changes every line ending. The files are whole and must not be refused.
+$writeList();
+$lf = [];
+foreach (array_merge(glob($rootB . $sep . '_sql' . $sep . '*.sql'), [$listPath]) as $file) {
+    $lf[$file] = (string) file_get_contents($file);
+    file_put_contents($file, str_replace("\n", "\r\n", $lf[$file]));
+}
+clearstatcache();
+$marchFour();
+$onePerson();
+[, , , $built] = $carryOnFour();
+foreach ($lf as $file => $text) {
+    file_put_contents($file, $text);
+}
+gone($listPath);
+ok('W21 files and list whose line endings were changed on the way are whole, and build', $built['location'] === '?step=4', said($built));
 
 // This database "already holds" an address for the portal, as one being carried on with might: it must be kept.
 q($databases['b'], "UPDATE tblSettings SET settingValue = 'https://kept.installer-selftest.invalid' WHERE settingKey = 'site.url' AND siteID IS NULL");
