@@ -1911,8 +1911,18 @@ class Auth
     public static function requireLogin(): void
     {
         if (self::check() === false) {
-            $redirect = urlencode($_SERVER['REQUEST_URI'] ?? '/');
-            header('Location: ' . Site::url('login') . '?redirect=' . $redirect, true, 302);
+            $asked = $_SERVER['REQUEST_URI'] ?? '/';
+            // 🔐 #1148: a scheduled job sent here carries its token in the
+            //    address, and "come back to" would put it in the sign-in
+            //    page's address too: browser histories and server logs. Only
+            //    the job addresses are cut; an ordinary page may carry its
+            //    own `key` or `token` that the person needs on the way back
+            //    (the e-mail template editor's `?key=`).
+            $path = Router::extractPath();
+            if ($path === 'cron' || str_starts_with($path, 'cron/') === true || str_starts_with($path, 'admin/maintenance/') === true) {
+                $asked = Logger::withoutJobToken($asked);
+            }
+            header('Location: ' . Site::url('login') . '?redirect=' . urlencode($asked), true, 302);
             exit();
         }
     }
@@ -2085,15 +2095,18 @@ class Auth
      *
      * @see https://owasp.org/www-community/attacks/csrf
      *
-     * @param string $token The submitted token to verify
+     * @param mixed $token The submitted token to verify. Typed `mixed`
+     *                     because a request chooses the SHAPE of what it sends:
+     *                     `csrf_token[]=x` used to throw and answer 500 (#624).
+     *                     Anything that is not text is refused.
      *
      * @return bool True if the token is valid
      */
-    public static function verifyCsrf(string $token): bool
+    public static function verifyCsrf(mixed $token): bool
     {
         self::ensureSession();
 
-        if (isset($_SESSION['csrf_token']) === false) {
+        if (is_string($token) === false || isset($_SESSION['csrf_token']) === false) {
             return false;
         }
 
@@ -2163,15 +2176,15 @@ class Auth
      * you are reaching for this on a POST, the answer you want is
      * `ApiAuth::noteCsrfRotation()` and handing the replacement back.
      *
-     * @param string $token The submitted token to check
+     * @param mixed $token The submitted token to check (not text: refused)
      *
      * @return bool True if the token is valid; the stored token is left alone
      */
-    public static function verifyCsrfWithoutSpending(string $token): bool
+    public static function verifyCsrfWithoutSpending(mixed $token): bool
     {
         self::ensureSession();
 
-        if (isset($_SESSION['csrf_token']) === false) {
+        if (is_string($token) === false || isset($_SESSION['csrf_token']) === false) {
             return false;
         }
 
@@ -2854,11 +2867,22 @@ class Auth
         //    nobody is switched. Every refusal sits BEFORE any update, link,
         //    creation or sign-in, so the other account is left untouched.
         $linkingFor = self::linkingFor();
+        // #1121: set when the identity's link row turned out to be another account's.
+        $linkNotMade = false;
 
         // 🔍 Check if there's already a linked account for this MS365 sub
         $userId = self::findUserByLink('ms365', $sub !== '' ? $sub : $email, $mysqli);
 
         if ($userId !== null && $linkingFor !== 0 && $userId !== $linkingFor) {
+            self::recordLinkingRefused('Microsoft', $linkingFor, 'is already linked to a different account');
+            self::oauthError(SsoSignInProblem::LINKED_ELSEWHERE, 'Microsoft', 403);
+        }
+
+        // 🔗 #1121: the same refusal when the other account is switched off
+        //    (the look-up above does not see it). Refused here, before any
+        //    update, and without saying whose it is.
+        if ($userId === null && $linkingFor !== 0
+            && !in_array(self::identityLinkedTo('ms365', $sub !== '' ? $sub : $email, $mysqli), [null, $linkingFor], true)) {
             self::recordLinkingRefused('Microsoft', $linkingFor, 'is already linked to a different account');
             self::oauthError(SsoSignInProblem::LINKED_ELSEWHERE, 'Microsoft', 403);
         }
@@ -2890,11 +2914,14 @@ class Auth
                 }
 
                 // ♻️ Update existing user's name and avatar
+                // D-305: a sign-in never switches an account back on. The look-up
+                //    found it switched on; writing `isActive` here only undid a
+                //    switch-off made in between.
                 // 🔒 #1064 round 8: never on an account a merge has closed. The look-up
                 //    above found it switched on, but a merge committing in between
                 //    would otherwise be undone here. The condition is re-read
                 //    after any wait for the merge's lock (`AccountMerge::stillClosedSql()`'s marker).
-                $upd = $mysqli->prepare('UPDATE `tblUsers` SET `fullName` = ?, `avatarPath` = ?, `isActive` = 1 WHERE `userID` = ? '
+                $upd = $mysqli->prepare('UPDATE `tblUsers` SET `fullName` = ?, `avatarPath` = ? WHERE `userID` = ? '
                     . "AND `emailAddress` <> CONCAT('merged-', `userID`, '@merged.invalid')");
                 if ($upd !== false) {
                     $upd->bind_param('ssi', $name, $avatar, $userId);
@@ -2903,7 +2930,12 @@ class Auth
                 }
 
                 // 🔗 Auto-link the MS365 account
-                self::linkAccount($userId, 'ms365', $sub !== '' ? $sub : $email, $email, $mysqli);
+                if (self::linkAccount($userId, 'ms365', $sub !== '' ? $sub : $email, $email, $mysqli) === false) {
+                    if ($linkingFor !== 0) {
+                        self::oauthError(SsoSignInProblem::LINKED_ELSEWHERE, 'Microsoft', 403);
+                    }
+                    $linkNotMade = true;
+                }
             } else {
                 // 🚫 Deactivated-account guard (#B7b). See
                 // findInactiveUserByEmail()'s docblock for the full
@@ -2938,7 +2970,9 @@ class Auth
 
                 // ➕ Create new user + link
                 $userId = self::createUser($name, $email, $avatar, $mysqli);
-                self::linkAccount($userId, 'ms365', $sub !== '' ? $sub : $email, $email, $mysqli);
+                if (self::linkAccount($userId, 'ms365', $sub !== '' ? $sub : $email, $email, $mysqli) === false) {
+                    $linkNotMade = true;
+                }
             }
         } else {
             // ♻️ Update name/avatar on existing linked user
@@ -2965,6 +2999,13 @@ class Auth
         $_SESSION['user_id']    = $userId;
         $_SESSION['user_name']  = $name;
         $_SESSION['user_email'] = $email;
+
+        if ($linkNotMade === true) {
+            // After beginSessionFor(), which clears waiting messages. Says
+            // nothing about whose link it is.
+            $_SESSION['flash_msg']  = 'You are signed in, but your Microsoft account could not be linked to this account. An administrator can help.';
+            $_SESSION['flash_type'] = 'warning';
+        }
 
         // 🌐 Set active site ID for multi-site context
         self::setSessionSiteId($userId, $mysqli);
@@ -3280,11 +3321,22 @@ class Auth
         //    nobody is switched. Every refusal sits BEFORE any update, link,
         //    creation or sign-in, so the other account is left untouched.
         $linkingFor = self::linkingFor();
+        // #1121: set when the identity's link row turned out to be another account's.
+        $linkNotMade = false;
 
         // 🔍 Check if there's already a linked account for this Google sub
         $userId = self::findUserByLink('google', $sub, $mysqli);
 
         if ($userId !== null && $linkingFor !== 0 && $userId !== $linkingFor) {
+            self::recordLinkingRefused('Google', $linkingFor, 'is already linked to a different account');
+            self::oauthError(SsoSignInProblem::LINKED_ELSEWHERE, 'Google', 403);
+        }
+
+        // 🔗 #1121: the same refusal when the other account is switched off
+        //    (the look-up above does not see it). Refused here, before any
+        //    update, and without saying whose it is.
+        if ($userId === null && $linkingFor !== 0
+            && !in_array(self::identityLinkedTo('google', $sub, $mysqli), [null, $linkingFor], true)) {
             self::recordLinkingRefused('Google', $linkingFor, 'is already linked to a different account');
             self::oauthError(SsoSignInProblem::LINKED_ELSEWHERE, 'Google', 403);
         }
@@ -3316,11 +3368,12 @@ class Auth
                 }
 
                 // ♻️ Update name/avatar from Google profile
+                // D-305: never switches an account back on (see callbackMS365()).
                 // 🔒 #1064 round 8: never on an account a merge has closed. The look-up
                 //    above found it switched on, but a merge committing in between
                 //    would otherwise be undone here. The condition is re-read
                 //    after any wait for the merge's lock (`AccountMerge::stillClosedSql()`'s marker).
-                $upd = $mysqli->prepare('UPDATE `tblUsers` SET `fullName` = ?, `avatarPath` = ?, `isActive` = 1 WHERE `userID` = ? '
+                $upd = $mysqli->prepare('UPDATE `tblUsers` SET `fullName` = ?, `avatarPath` = ? WHERE `userID` = ? '
                     . "AND `emailAddress` <> CONCAT('merged-', `userID`, '@merged.invalid')");
                 if ($upd !== false) {
                     $upd->bind_param('ssi', $name, $avatar, $userId);
@@ -3329,7 +3382,12 @@ class Auth
                 }
 
                 // 🔗 Auto-link the Google account
-                self::linkAccount($userId, 'google', $sub, $email, $mysqli);
+                if (self::linkAccount($userId, 'google', $sub, $email, $mysqli) === false) {
+                    if ($linkingFor !== 0) {
+                        self::oauthError(SsoSignInProblem::LINKED_ELSEWHERE, 'Google', 403);
+                    }
+                    $linkNotMade = true;
+                }
             } else {
                 // 🚫 Deactivated-account guard (#B7b) — same rationale as
                 // callbackMS365() above.
@@ -3355,7 +3413,9 @@ class Auth
 
                 // ➕ Create new user + link
                 $userId = self::createUser($name, $email, $avatar, $mysqli);
-                self::linkAccount($userId, 'google', $sub, $email, $mysqli);
+                if (self::linkAccount($userId, 'google', $sub, $email, $mysqli) === false) {
+                    $linkNotMade = true;
+                }
             }
         } else {
             // ♻️ Update name/avatar on existing linked user
@@ -3375,6 +3435,13 @@ class Auth
         $_SESSION['user_id']    = $userId;
         $_SESSION['user_name']  = $name;
         $_SESSION['user_email'] = $email;
+
+        if ($linkNotMade === true) {
+            // After beginSessionFor(), which clears waiting messages. Says
+            // nothing about whose link it is.
+            $_SESSION['flash_msg']  = 'You are signed in, but your Google account could not be linked to this account. An administrator can help.';
+            $_SESSION['flash_type'] = 'warning';
+        }
 
         // 🌐 Set active site ID for multi-site context
         self::setSessionSiteId($userId, $mysqli);
@@ -4964,6 +5031,67 @@ class Auth
     }
 
     /**
+     * 🔢 An authenticator code works ONCE (#624). THE ONE PLACE a code is
+     * accepted as proof.
+     *
+     * Answers 'ok' (the code is right and is now used up), 'used' (right, but
+     * this step or a later one has been accepted already: the person waits for
+     * the app's next code; a slow clock can do this too) or 'wrong'.
+     *
+     * The claim is ONE conditional statement, so of two requests carrying the
+     * same code at the same moment only one changes the row. Neither the code
+     * nor the step is logged.
+     *
+     * A DATABASE WITHOUT THE COLUMN (files arrived, migration 521 not yet run)
+     * answers as before #624, so that nobody, the administrator who must run
+     * the upgrade included, is locked out.
+     */
+    public static function claimAuthenticatorCode(\mysqli $db, int $userId, string $secret, string $code): string
+    {
+        if ($userId <= 0 || $secret === '' || preg_match('/^[0-9]{6}$/', $code) !== 1) {
+            return 'wrong';
+        }
+        $step = Totp::matchedStep($secret, $code);
+        if ($step === null) {
+            return 'wrong';
+        }
+        try {
+            $stmt = $db->prepare('UPDATE `tblUsers` SET `totpLastStep` = ? WHERE `userID` = ? AND (`totpLastStep` IS NULL OR `totpLastStep` < ?)');
+            $stmt->bind_param('iii', $step, $userId, $step);
+            $stmt->execute();
+            $claimed = $stmt->affected_rows === 1;
+            $stmt->close();
+        } catch (\mysqli_sql_exception $unknownColumn) {
+            if ($unknownColumn->getCode() !== 1054) {
+                throw $unknownColumn;
+            }
+
+            return 'ok';
+        }
+
+        return $claimed === true ? 'ok' : 'used';
+    }
+
+    /**
+     * Set the last accepted step for an account: the step of the code that
+     * switched a NEW key on, or null when two-step is switched off. Nothing
+     * else may write `totpLastStep`, apart from the claim above.
+     */
+    public static function rememberAuthenticatorStep(\mysqli $db, int $userId, ?int $step): void
+    {
+        try {
+            $stmt = $db->prepare('UPDATE `tblUsers` SET `totpLastStep` = ? WHERE `userID` = ?');
+            $stmt->bind_param('ii', $step, $userId);
+            $stmt->execute();
+            $stmt->close();
+        } catch (\mysqli_sql_exception $unknownColumn) {
+            if ($unknownColumn->getCode() !== 1054) {
+                throw $unknownColumn;
+            }
+        }
+    }
+
+    /**
      * Issue a trusted-device cookie + DB record for the given user.
      * Called right after a successful 2FA verify, only if the user ticked
      * "Trust this device for X days".
@@ -5167,10 +5295,14 @@ class Auth
      */
     public static function linkAccount(int $userId, string $provider, string $providerSub, string $providerEmail, \mysqli $db): bool
     {
+        // 🔗 #1121: the identity may already have a row for ANOTHER account
+        //    (the look-up skips switched-off ones). That row must not be
+        //    touched, and nothing may be reported as linked: so the update is
+        //    conditional and the row is read back below.
         $stmt = $db->prepare(
             'INSERT INTO tblLinkedAccounts (userID, provider, providerSub, providerEmail) '
             . 'VALUES (?, ?, ?, ?) '
-            . 'ON DUPLICATE KEY UPDATE providerEmail = VALUES(providerEmail)'
+            . 'ON DUPLICATE KEY UPDATE providerEmail = IF(`userID` = VALUES(`userID`), VALUES(`providerEmail`), `providerEmail`)'
         );
         if ($stmt === false) {
             Logger::errorPlatform('Auth', 'Error', 'LINK_PREP', 'Failed to prepare link insert: ' . $db->error, '');
@@ -5180,6 +5312,10 @@ class Auth
         $stmt->bind_param('isss', $userId, $provider, $providerSub, $providerEmail);
         $result = $stmt->execute();
         $stmt->close();
+
+        if ($result === true && self::identityLinkedTo($provider, $providerSub, $db) !== $userId) {
+            $result = false;
+        }
 
         if ($result === true) {
             // #933: the provider and the account's NUMBER, never the
@@ -5193,6 +5329,22 @@ class Auth
         }
 
         return $result;
+    }
+
+    /**
+     * Which account holds the link row for this identity, switched on or not,
+     * or null when there is none. For linking only: who may SIGN IN by a link
+     * is `findUserByLink()`, which also asks for an account that is on.
+     */
+    private static function identityLinkedTo(string $provider, string $providerSub, \mysqli $db): ?int
+    {
+        $stmt = $db->prepare('SELECT `userID` FROM `tblLinkedAccounts` WHERE `provider` = ? AND `providerSub` = ? LIMIT 1');
+        $stmt->bind_param('ss', $provider, $providerSub);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row === null ? null : (int) $row['userID'];
     }
 
     /**

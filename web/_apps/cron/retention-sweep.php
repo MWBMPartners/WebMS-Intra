@@ -93,7 +93,8 @@ header('Cache-Control: no-store');
 // 🔑 Token check. No session is involved at all.
 // -----------------------------------------------------------------------------
 $configured = (string) (App::settings('maintenance.cronToken') ?? '');
-$provided   = (string) ($_GET['token'] ?? '');
+// A list (?token[]=x) counts as no token: turning it into text prints a PHP warning.
+$provided   = is_string($_GET['token'] ?? null) === true ? $_GET['token'] : '';
 
 if ($configured === '' || hash_equals($configured, $provided) === false) {
     http_response_code(403);

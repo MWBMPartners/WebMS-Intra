@@ -5,6 +5,8 @@
  * isActive flags but NOT credentials: offboarding removed the password,
  * passkeys and Microsoft or Google links, and nothing here puts them
  * back. The message afterwards says what the account has now (#982).
+ * Administrator powers are not put back either, for an organisation or for
+ * the whole portal (D-305).
  *
  * #518 FIX (17 September 2026): App::isAdmin() alone let an administrator
  * of ANY organisation undo ANY offboarding record and reactivate ANY
@@ -44,7 +46,7 @@ $db      = App::db();
 $adminId = (int) ($_SESSION['user_id'] ?? 0);
 $id      = (int) ($_POST['offboardingID'] ?? 0);
 
-$undoWindowDays = (int) (App::settings()['offboarding']['undo_window_days'] ?? 7);
+$undoWindowDays = ReturnedMember::undoWindowDays();
 
 // 🛡️ #518: a record number of 0 or less redirects silently, with NO log
 //    at all — there is nothing to log; the page has been sent no number.
@@ -65,7 +67,7 @@ AccountGuard::isSingleOrganisation();
 // Locate the offboarding row.
 $o = null;
 $stmt = $db->prepare(
-    'SELECT offboardingID, userID, offboardedAt, rehiredAt FROM tblOffboarding WHERE offboardingID = ? LIMIT 1'
+    'SELECT offboardingID, userID, offboardedAt, rehiredAt, stepsLog FROM tblOffboarding WHERE offboardingID = ? LIMIT 1'
 );
 if ($stmt !== false) {
     $stmt->bind_param('i', $id);
@@ -116,12 +118,8 @@ if ($o['rehiredAt'] !== null) {
     header('Location: ' . Site::url('offboarding'));
     exit();
 }
-// #549 mistake 3: a day is 23 or 25 hours twice a year, so dividing a span
-// by 86,400 counts EXACT days where this wants CALENDAR days. `diff()->days`
-// is zone-aware and counts whole days between two moments.
-$ageDays = (int) (new DateTimeImmutable('@' . (int) \Portal\Core\I18n::momentTimestamp((string) $o['offboardedAt'])))
-    ->diff(new DateTimeImmutable('@' . time()))->days;
-if ($ageDays > $undoWindowDays) {
+// ⏳ #1054: the SAME rule the list, the person's page and the nightly sweep ask.
+if (ReturnedMember::undoWindowOpen((string) $o['offboardedAt'], $undoWindowDays) === false) {
     $_SESSION['flash_msg']  = 'Undo window has passed.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . Site::url('offboarding'));
@@ -196,7 +194,7 @@ try {
             $stmt->close();
         }
     }
-    // 🛑 Mark the offboarding undone AND cancel the erasure request it filed
+    // 🛑 Mark the offboarding undone AND cancel any waiting erasure request
     //    (#569), through Portal\Core\ReturnedMember, the ONE place that does
     //    both (#1152: the Active tick on Admin, Users calls the same, so the
     //    two routes back cannot disagree). The reasoning that used to sit here
@@ -205,14 +203,17 @@ try {
     //    bringing somebody back is a decision that their data stays - now
     //    lives in that class. It is inside the same transaction as the rest of
     //    the undo, so a rehire that fails leaves the request exactly as it was.
-    $returned          = ReturnedMember::record($db, $userId, $adminId, $id);
+    //    D-305: it also removes administrator rights over the whole portal.
+    $returned          = ReturnedMember::comeBack($db, $userId, $adminId, $id);
     $cancelledRequests = $returned['cancelled'];
+    $portalNotGivenBack = $returned['portalCleared'] === true ? ReturnedMember::PORTAL_WORDS : '';
 
     $db->commit();
     // #933: the account's NUMBER only, never its name.
     Logger::activity(
         'UserRehired',
-        'Rehired user #' . $userId . ($adminNotGivenBack !== '' ? ' (' . lcfirst(rtrim($adminNotGivenBack, '.')) . ')' : ''),
+        'Rehired user #' . $userId . ($adminNotGivenBack !== '' ? ' (' . lcfirst(rtrim($adminNotGivenBack, '.')) . ')' : '')
+            . ($portalNotGivenBack !== '' ? ' (' . lcfirst(rtrim($portalNotGivenBack, '.')) . ')' : ''),
         $adminId
     );
     // 🔑 WHAT THE ACCOUNT HAS NOW, as FACTS that promise nothing (#982
@@ -272,8 +273,19 @@ try {
             if ($passwordState === Auth::PASSWORD_USABLE) {
                 $facts[] = 'They have a password on this portal.';
             } elseif ($passwordState === Auth::PASSWORD_EMPTIED) {
-                $facts[] = 'Offboarding removed their password; they can set a new one with "Forgot your password?" on the '
-                    . 'sign-in page, if this portal can send e-mail.';
+                // #1054: an empty password row is not proof offboarding emptied
+                //    it (users/api/create.php writes one for an account that
+                //    never had a password). Only this offboarding's own log is:
+                //    the step ran, and changed a row.
+                $removedByThis = false;
+                foreach ((array) json_decode((string) ($o['stepsLog'] ?? '[]'), true) as $step) {
+                    if (($step['step'] ?? '') === 'clear_password_hash' && ($step['ok'] ?? false) === true
+                        && (int) ($step['affected'] ?? 0) > 0) {
+                        $removedByThis = true;
+                    }
+                }
+                $facts[] = ($removedByThis === true ? 'Offboarding removed their password; they' : 'They have no password; they')
+                    . ' can set a new one with "Forgot your password?" on the sign-in page, if this portal can send e-mail.';
             }
             if ($passkeys > 0) {
                 $facts[] = $passkeys === 1
@@ -309,6 +321,7 @@ try {
     }
     $_SESSION['flash_msg']  = 'User rehired: their account is switched on again.' . $howTheySignIn
         . ($adminNotGivenBack !== '' ? ' ' . $adminNotGivenBack : '')
+        . ($portalNotGivenBack !== '' ? ' ' . $portalNotGivenBack : '')
         . ($cancelledRequests > 0
             ? ' A waiting request to erase their personal details has been cancelled.'
             : '');

@@ -77,7 +77,7 @@
  *   SELFTEST_DB_NAME (required; must start with selftest_; built from
  *                     web/_sql/full_schema.sql and used by nothing else)
  *   SELFTEST_WEB_DIR (default the system's temporary folder)
- *   SELFTEST_WEB_PORT (default 9893)
+ *   SELFTEST_WEB_PORT (default 9893; the next port up is used too)
  *
  * @package WebMS\Portal\Tools
  * @author  MWBM Partners Ltd (t/a MWservices)
@@ -1303,6 +1303,57 @@ check(
     $drivenOk,
     count(ScheduledJobs::JOBS)
 );
+
+echo "\n=== I-BETA. On a beta copy every job's address reaches its own token check (#1148) ===\n";
+// The staff gate on a pre-release copy sent a scheduler to the sign-in page, so
+// no job but the mail queue ever ran there. A second server, on the next port
+// up, serving the same files as a copy the setting says is beta.
+$betaEnv = $env;
+$betaEnv['PORTAL_ENV'] = 'beta';
+$betaPort = $port + 1;
+$state['procs'][] = proc_open(
+    [
+        PHP_BINARY,
+        '-d', 'session.save_path=' . $child . $sep . 'sessions',
+        '-d', 'error_log=' . $child . $sep . 'php-errors.log',
+        '-d', 'log_errors=1', '-d', 'display_errors=0', '-d', 'opcache.enable=0',
+        '-d', 'max_execution_time=120',
+        '-S', '127.0.0.1:' . $betaPort,
+        '-t', $child . $sep . 'web' . $sep . 'public_html',
+        $child . $sep . 'router.php',
+    ],
+    [0 => ['file', '/dev/null', 'r'],
+     1 => ['file', $child . $sep . 'server.log', 'a'],
+     2 => ['file', $child . $sep . 'server.log', 'a']],
+    $betaPipes,
+    $child,
+    $betaEnv
+);
+$getBeta = static function (string $path) use ($betaPort): int {
+    $curl = curl_init('http://127.0.0.1:' . $betaPort . $path);
+    curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60]);
+    curl_exec($curl);
+
+    return (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+};
+for ($i = 0; $i < 100 && $getBeta('/') === 0; $i++) {
+    usleep(100000);
+}
+// The control: this server really is gated, or the checks below prove nothing.
+check('IB the beta copy sends a visitor at the front page to sign in', $getBeta('/'), 302);
+foreach (ScheduledJobs::JOBS as $jobKey => $facts) {
+    $setSetting($facts['token'], $token);
+    check(
+        'IB ' . $jobKey . ' on a beta copy answers a wrong token itself (403), not the sign-in page',
+        $getBeta('/' . $jobKey . '?' . $tokenParamFor($jobKey) . '=' . bin2hex(random_bytes(16))),
+        403
+    );
+}
+$setSetting('webhooks.cron_token', $token);
+$setSetting('webhooks.enabled', 'true');
+$db->query("DELETE FROM `tblScheduledJobRun` WHERE `jobKey` = 'cron/webhook-retry'");
+check('IB and the right token runs a job there', $getBeta('/cron/webhook-retry?key=' . $token), 200);
+check('IB which records its run', ($row('cron/webhook-retry')['finishedAtUtc'] ?? null) !== null, true);
 
 echo "\n=== H0. What the page SAYS in the states the independent check found ===\n";
 // Every one of these is a sentence an administrator reads, printed by calling

@@ -76,6 +76,14 @@
  * `Qr::resolveContent()`, which can send what it is given to an outside
  * service.
  *
+ * ONE CODE, ONCE, AND TWO WINDOWS (#624)
+ * --------------------------------------
+ * An authenticator code is claimed (`Auth::claimAuthenticatorCode()`), so the
+ * one used to sign in cannot also make codes. The form on Account also says
+ * which set was stored when it was drawn (`codes_mark`); if a different set is
+ * stored by the time the request has the account's row lock, another window or
+ * browser has made codes since, nothing is changed and the person is told.
+ *
  * WHAT THIS CANNOT DO
  * -------------------
  * - It cannot make an authenticator app accept the picture. The picture is
@@ -148,20 +156,23 @@ use Portal\Core\Totp;
  * its turn, the read would miss a set stored meanwhile by the person's other
  * window, and that set would be left behind beside the new one.
  *
- * WHAT IT CANNOT DO: tell the person's other window that its codes have just
- * been replaced. Of two windows that ask at the same moment, both are shown
- * eight codes and only the later set is stored.
+ * THE FINGERPRINTS ARE WORKED OUT BY THE CALLER, BEFORE THE TRANSACTION
+ * (#624 item 6): eight bcrypt fingerprints take seconds, and the account's row
+ * was locked for all of them.
  *
- * @param \mysqli $db     The portal's connection, handed in by the page.
- * @param int     $userId The signed-in person. Never a number from the form.
+ * `$expectedMax` is the highest code number stored when the form was drawn
+ * (0 for none), or null not to ask. When it no longer matches, nothing is
+ * changed and the answer is false.
  *
- * @return list<string> The eight codes in readable form, for showing ONCE in
- *                      this answer. Nothing else may keep them.
+ * @param \mysqli      $db          The portal's connection, handed in by the page.
+ * @param int          $userId      The signed-in person. Never a number from the form.
+ * @param list<string> $hashes      The fingerprints of the new codes.
+ * @param ?int         $expectedMax See above.
+ *
+ * @return bool False when another set was made since the form was drawn.
  */
-function twoStepReplaceBackupCodes(\mysqli $db, int $userId): array
+function twoStepReplaceBackupCodes(\mysqli $db, int $userId, array $hashes, ?int $expectedMax = null): bool
 {
-    $codes = Totp::generateBackupCodes(8);
-
     // 1. The person's own row. (When switching on, the caller's UPDATE of
     //    this row already holds it; asking again costs nothing.)
     $own = $db->prepare('SELECT userID FROM tblUsers WHERE userID = ? FOR UPDATE');
@@ -177,6 +188,17 @@ function twoStepReplaceBackupCodes(\mysqli $db, int $userId): array
     $oldRows = array_column($find->get_result()->fetch_all(MYSQLI_ASSOC), 'codeID');
     $find->close();
 
+    // Asked under the lock of step 1, so it cannot change before the commit.
+    if ($expectedMax !== null) {
+        $stored = 0;
+        foreach ($oldRows as $oldRow) {
+            $stored = max($stored, (int) $oldRow);
+        }
+        if ($stored !== $expectedMax) {
+            return false;
+        }
+    }
+
     // 3. Each one by its own number. (The account number is in the statement
     //    as well so that it can never remove another person's row.)
     $remove = $db->prepare('DELETE FROM tblTotpBackupCodes WHERE codeID = ? AND userID = ?');
@@ -188,14 +210,29 @@ function twoStepReplaceBackupCodes(\mysqli $db, int $userId): array
     $remove->close();
 
     $store = $db->prepare('INSERT INTO tblTotpBackupCodes (userID, codeHash) VALUES (?, ?)');
-    foreach ($codes as $code) {
-        $hash = password_hash($code, PASSWORD_BCRYPT);
+    foreach ($hashes as $hash) {
         $store->bind_param('is', $userId, $hash);
         $store->execute();
     }
     $store->close();
 
-    return $codes;
+    return true;
+}
+
+/**
+ * Eight new codes and their fingerprints, worked out BEFORE any lock is taken.
+ *
+ * @return array{0: list<string>, 1: list<string>}
+ */
+function twoStepNewCodes(): array
+{
+    $codes  = Totp::generateBackupCodes(8);
+    $hashes = [];
+    foreach ($codes as $code) {
+        $hashes[] = password_hash($code, PASSWORD_BCRYPT);
+    }
+
+    return [$codes, $hashes];
 }
 
 Auth::ensureSession();
@@ -221,6 +258,23 @@ $user = $userStmt->get_result()->fetch_assoc();
 $userStmt->close();
 
 $twoStepOn = ((int) ($user['totpEnabled'] ?? 0) === 1);
+
+// 🔑 #624: with no key file the key for an authenticator app cannot be stored
+//    or read back, and encrypt() would stop the page with an error. Say so in
+//    ordinary words instead. (Visiting when it is already on still goes to
+//    Account below, which needs no key.)
+if (portal_key_file_contents() === null && ($twoStepOn === false || $_SERVER['REQUEST_METHOD'] === 'POST')) {
+    $pageTitle   = 'Set Up Two-Factor Authentication';
+    $pageSection = 'account';
+    $breadcrumbs = ['Dashboard' => Site::url(''), 'Account' => Site::url('account'), 'Two-Factor Authentication' => ''];
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
+    echo '<div class="alert alert-warning" role="alert">Two-step sign-in cannot be set up or changed on this portal yet, '
+        . 'because a file it needs to keep your key safe is missing. Please ask your administrator to put it back. '
+        . 'Nothing was changed.</div>';
+    echo '<p><a href="' . htmlspecialchars(Site::url('account'), ENT_QUOTES, 'UTF-8') . '">Back to your account</a></p>';
+    require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'footer.php';
+    exit();
+}
 
 // 📋 The codes to draw in THIS answer. They live in this one variable and in
 //    the page sent back, and nowhere else.
@@ -285,10 +339,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         //    two-factor authentication on has an authenticator.
         $typed  = (is_string($_POST['code'] ?? null) === true) ? preg_replace('/\s+/', '', $_POST['code']) : '';
         $stored = Auth::decrypt((string) ($user['totpSecret'] ?? ''));
-        // Six digits and nothing else is tested first, so nothing odd ever
-        // reaches the comparison. An empty $stored means the key could not
-        // be read back; no code can be right then.
-        if ($stored === '' || preg_match('/^[0-9]{6}$/', (string) $typed) !== 1 || Totp::verify($stored, (string) $typed) === false) {
+        // An empty $stored means the key could not be read back; no code can
+        // be right then. The claim tests the six digits itself and uses the
+        // code up (#624).
+        $claim = Auth::claimAuthenticatorCode($mysqli, $userId, $stored, (string) $typed);
+        if ($claim === 'used') {
+            header('Location: ' . Site::url('account') . '?error=totp_used');
+            exit();
+        }
+        if ($claim !== 'ok') {
             // 🧹 The family prefix (#712). Making a new set of backup codes is
             //    a once-a-year act, so without it the row never gets tidied.
             RateLimiter::recordHit($limitBucket, $limitWindow, 'totp_newcodes:');
@@ -297,10 +356,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
         }
 
+        // Which set was stored when the form was drawn (#624). A form that did
+        // not send it (drawn before this version) is not asked.
+        $mark        = $_POST['codes_mark'] ?? null;
+        $expectedMax = (is_string($mark) === true && ctype_digit($mark) === true) ? (int) $mark : null;
+        [$newCodes, $newHashes] = twoStepNewCodes();
+
         try {
             $mysqli->begin_transaction();
-            $shownCodes = twoStepReplaceBackupCodes($mysqli, $userId);
+            if (twoStepReplaceBackupCodes($mysqli, $userId, $newHashes, $expectedMax) === false) {
+                $mysqli->rollback();
+                header('Location: ' . Site::url('account') . '?error=totp_codes_elsewhere');
+                exit();
+            }
             $mysqli->commit();
+            $shownCodes = $newCodes;
         } catch (\Throwable $problem) {
             // Rolled back, so the old set is still there and still works.
             try {
@@ -359,7 +429,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: ' . Site::url('auth/2fa/setup'));
             exit();
         }
-        if (preg_match('/^[0-9]{6}$/', (string) $typed) !== 1 || Totp::verify($pending, (string) $typed) === false) {
+        $step = preg_match('/^[0-9]{6}$/', (string) $typed) === 1 ? Totp::matchedStep($pending, (string) $typed) : null;
+        if ($step === null) {
             $_SESSION['flash_msg']  = 'That code is not right. Enter the 6-digit code your authenticator app shows now.';
             $_SESSION['flash_type'] = 'danger';
             header('Location: ' . Site::url('auth/2fa/setup'));
@@ -381,6 +452,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         //    way back in, and the page still said "Save your backup codes".
         //    "AND totpEnabled = 0" lets only ONE request switch it on, so two
         //    requests at the same moment cannot each make a set.
+        [$newCodes, $newHashes] = twoStepNewCodes();
         try {
             $mysqli->begin_transaction();
             $encSecret = Auth::encrypt($pending);
@@ -399,8 +471,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ' . Site::url('account') . '?totp_on=1');
                 exit();
             }
-            $shownCodes = twoStepReplaceBackupCodes($mysqli, $userId);
+            // #624: the new key starts with this code already used, so it
+            // cannot also sign in or make codes. It also forgets any step
+            // kept for an older key.
+            Auth::rememberAuthenticatorStep($mysqli, $userId, $step);
+            twoStepReplaceBackupCodes($mysqli, $userId, $newHashes);
             $mysqli->commit();
+            $shownCodes = $newCodes;
         } catch (\Throwable $problem) {
             try {
                 $mysqli->rollback();

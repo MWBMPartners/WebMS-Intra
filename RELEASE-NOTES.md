@@ -56,6 +56,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- An authenticator code can now be used only once, people who sign in with Microsoft or Google can switch two-step verification off themselves, and scheduled jobs run on beta and alpha copies.
+- Somebody switched back on after leaving no longer gets old administrator powers over the whole portal back by themselves. Give them back by hand if wanted.
+- When somebody's account is switched off, their home address is hidden from their small group until the account is switched on again.
+
 - You can add a receipt to an expense claim after sending it, until somebody decides on it, and you now get an e-mail confirming your claim arrived.
 - Unless an event's place is marked as not being anybody's home, visitors no longer see its exact map pin or what3words on the event page (signed-in members still do), and the pin is left out of calendar files and search-engine data. Events never marked "a public place" lose the exact pin in calendar programs; to put it back, edit the event and choose "This is a public place".
 - Two people can no longer borrow the same piece of equipment at the same moment, and a kit can no longer be put inside its own part.

@@ -1399,8 +1399,10 @@ class GdprEraser
             //    (Portal\Core\Ical). Left in place, that address went on
             //    answering after the erasure. `notifyPrefs` is the person's
             //    own choices about what they are sent.
+            // `totpLastStep` (#624) is the time step of the last authenticator
+            // code this account used. It is emptied with `totpSecret`.
             ['table' => 'tblUsers', 'userCol' => 'userID', 'action' => 'anonymise',
-             'nullCols' => ['emailAddress','phoneNumber','displayAddress','displayPhone','displayBio','latitude','longitude','what3words','locale','totpSecret','calendarToken','notifyPrefs'],
+             'nullCols' => ['emailAddress','phoneNumber','displayAddress','displayPhone','displayBio','latitude','longitude','what3words','locale','totpSecret','totpLastStep','calendarToken','notifyPrefs'],
              'overrides' => ['fullName' => self::TOMBSTONE_NAME, 'isActive' => 0, 'isAdmin' => 0, 'isRootAdmin' => 0, 'totpEnabled' => 0],
              // 🗣️ #703, D-113: this is the sentence a member reads about their own
              //    account on My data and Request erasure (a hand-written entry is

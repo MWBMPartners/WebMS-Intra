@@ -168,7 +168,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">3</span>
-            <div><strong>Type the 6-digit code the app shows now, and press Enable</strong><p class="mb-0 small text-secondary">The code changes every 30 seconds or so, so type the current one.</p></div>
+            <div><strong>Type the 6-digit code the app shows now, and press Enable</strong><p class="mb-0 small text-secondary">The code changes every 30 seconds or so, so type the current one. Each code from your app works once. If you have just used one, wait for the next.</p></div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
@@ -204,12 +204,13 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Settings and choices you have</h3>
     <div class="portal-data-list mb-3">
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Backup codes</strong></div><div class="col-12 col-md-8">Your Account page shows how many unused codes are left. If you have none, make a new set before you need one.</div></div>
-        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Switching it off</strong></div><div class="col-12 col-md-8">On your Account page, type your password and press "Disable Two-Factor Authentication". If your account has no password, you cannot switch it off yourself: ask an administrator.</div></div>
+        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Switching it off</strong></div><div class="col-12 col-md-8">On your Account page, type your password and press "Disable Two-Factor Authentication". If your account has no password (you sign in with Microsoft, Google or a passkey), sign out and sign in again first, then type the 6-digit code your app shows and press the same button, within five minutes of signing in.</div></div>
     </div>
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>Your organisation may require two-step sign-in for some people.</li>
         <li>Too many wrong codes make you wait up to 15 minutes.</li>
+        <li>Each code from your app works once. If you have just used one, to sign in for example, wait for the next before using it for anything else.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>
     <ul class="mb-3">

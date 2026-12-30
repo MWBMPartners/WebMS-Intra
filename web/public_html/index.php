@@ -316,14 +316,13 @@ if ($upgradeLanding !== '') {
 // -----------------------------------------------------------------------------
 // KNOWN CONSEQUENCE, WRITTEN DOWN RATHER THAN DISCOVERED
 // -----------------------------------------------------------------------------
-// On the alpha and beta channels this now also refuses the addresses that
-// machines rather than people use: the scheduled-job addresses under /cron/,
-// the payment and Zoom notification addresses, and the newsletter open/click
-// trackers. Each of those already carries its own secret or signature, so they
-// were never the open door this gate is about. If a scheduled job or a payment
-// notification is genuinely wanted on a pre-release channel, add 'cron' to
-// Gatekeeper::OPEN_PREFIXES (and the individual addresses to OPEN_PATHS)
-// rather than switching the whole gate off.
+// On the alpha and beta channels this also refuses some addresses that machines
+// rather than people use: the payment and Zoom notification addresses, and the
+// newsletter open/click trackers. Each carries its own secret or signature. The
+// scheduled jobs under /cron/ are let through since 1.7.0 (#1148): the whole
+// folder is in Gatekeeper::OPEN_PREFIXES, and every page in it checks its own
+// token. To let another such address through, add it to Gatekeeper's open
+// lists rather than switching the whole gate off.
 $portalChannelSource = defined('PORTAL_ENV_SOURCE') === true ? (string) PORTAL_ENV_SOURCE : '';
 if (Gatekeeper::shouldEnforce(PORTAL_ENV, $portalChannelSource) === true) {
     Gatekeeper::enforce(PORTAL_ENV);

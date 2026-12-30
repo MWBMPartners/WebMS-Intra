@@ -26160,3 +26160,11 @@ Technical record. Plan: `.claude-work/plan-uk-gov-services.md`; package notes `.
 - PHP 8.6's built-in server answers a post over `post_max_size` with its own 413, so that path is driven in the test through `php-cgi`.
 - A field that decides whether another field is published must join any "are these rows the same?" comparison, or one row's yes speaks for the others' no.
 - A `FOR UPDATE` read that finds no row locks the gap in the index, so two requests for two different items deadlock on insert (measured, MySQL 8.0.36). `AssetRegister::hasOpenLoan()` is a plain read on purpose: the asset's row lock, taken first, is what serialises, and it must be the transaction's first ordinary read after that lock.
+
+## 1.7.0, batch 2 (30 December 2026)
+
+- Opening a folder to visitors makes every old fault in it public: `(string) $_GET['key']` printed a warning with the folder path once no sign-in stood in front.
+- A one-time rule changes what tests may do: a test that asks for several authenticator codes inside 30 seconds must clear `tblUsers.totpLastStep` first. The claim needs both `IS NULL` and `<`.
+- A read-back after a write can hide a missing pre-check: look at what else the request changed, not only at the row checked.
+- A completed erasure deletes the person's offboarding rows and takes the account number off the request: a test follows the request by `requestID`.
+- Blanking a row on read is only safe if no form is filled from it and saved back: the small-group save handlers read the stored row under a lock and keep its place columns.

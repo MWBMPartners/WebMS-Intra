@@ -66,18 +66,35 @@ class Totp
      */
     public static function verify(string $base32Secret, string $code, ?int $timestamp = null): bool
     {
+        return self::matchedStep($base32Secret, $code, $timestamp) !== null;
+    }
+
+    /**
+     * Which 30-second step the code belongs to, or null when it is none of
+     * the steps in the window.
+     *
+     * WHY (#624): a yes/no answer cannot stop the same code being used twice.
+     * The caller keeps the step it accepted (`tblUsers.totpLastStep`) and
+     * refuses that step and every earlier one. See
+     * `Auth::claimAuthenticatorCode()`, the one place that does it. Where two
+     * steps happen to give the same digits the LATEST is answered, so a code
+     * that is still good is not refused for an older namesake.
+     */
+    public static function matchedStep(string $base32Secret, string $code, ?int $timestamp = null): ?int
+    {
         $time    = $timestamp ?? time();
         $counter = (int) floor($time / self::PERIOD);
         $secret  = self::base32Decode($base32Secret);
 
+        $matched = null;
         for ($i = -self::WINDOW; $i <= self::WINDOW; $i++) {
             $expected = self::hotp($secret, $counter + $i);
             if (hash_equals($expected, $code) === true) {
-                return true;
+                $matched = $counter + $i;
             }
         }
 
-        return false;
+        return $matched;
     }
 
     /* ---------------------------------------------------------------------- */

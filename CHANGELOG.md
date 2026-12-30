@@ -3,6 +3,19 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.7.0, batch 2 (30 December 2026; D-304)
+
+- **Sign-in:** an authenticator code works once (#624); two windows can no longer each make backup codes; people with
+  no password can switch two-step verification off themselves; linking somebody else's Microsoft or Google account is
+  no longer reported as done (#1121); scheduled jobs run on beta and alpha copies, and no longer print a warning for a
+  list sent as their token (#1148).
+- **People who return:** switching an account back on (Rehire, the Active tick, or the users API) no longer gives back
+  administrator rights over the whole portal (#1283, D-305); the users API now also cancels a waiting erasure request.
+  One undo-window rule (#1054), a truthful password hint (#729), and merged-away accounts left out of the unplaced
+  list (#1145).
+- **Small groups:** a meeting place or listed home whose host's account is switched off is hidden, not deleted (#1086,
+  D-306); removing such a member from the group now warns that their home will be deleted.
+
 ### Version 1.7.0, batch 1 (30 December 2026; D-304)
 
 - Expenses: a receipt can be added to your own claim after sending it, until somebody approves or declines it (#868);

@@ -835,8 +835,7 @@ if ($action === 'update') {
         $adminTickCleared = false;
         if ($isActive === 1 && $storedIsActive === 0) {
             // 🔐 First: this organisation's administrator ticks on the membership do not
-            //    come back with the person. The account-wide ticks (the "Admin" tick on
-            //    this page, and global administrator) are not touched: they DO come back.
+            //    come back with the person. The whole-portal ticks are removed below (D-305).
             $back = $mysqli->prepare(Memberships::CLEAR_ADMIN_ONE_IF_SINGLE_SQL);
             if ($back === false) {
                 throw new \RuntimeException('Failed to prepare the membership return: ' . $mysqli->error);
@@ -856,19 +855,22 @@ if ($action === 'update') {
             $back->close();
         }
 
-        // 🔙 #1152: switching the account back on is also a RETURN from any offboarding it
-        //    had, and has to be treated exactly as Rehire treats one: the offboarding row is
-        //    marked rehired (so the offboarding list stops offering Rehire) and an erasure
-        //    request still waiting is cancelled (so nobody can erase a returned member, by
-        //    hand or by the nightly sweep). Portal\Core\ReturnedMember is the ONE place
-        //    both routes do it. It does nothing for an account that was never offboarded.
-        //    This is NOT limited to a one-organisation portal, unlike the membership step
-        //    above: whether the person has come back does not depend on that.
-        //    It THROWS when an erasure run is already under way for the person (#1152
-        //    round 1), so this whole save is rolled back and nothing is switched on.
+        // 🔙 Switching an account back on is a RETURN, and ReturnedMember::comeBack()
+        //    says what that means, for this tick, Rehire and the users API alike:
+        //      - D-305: administrator rights over the whole portal are removed.
+        //        Run AFTER the update above, so whatever this same save posted in
+        //        the Admin or Root Admin boxes is overruled;
+        //      - #1152: any open offboarding is marked undone and a waiting erasure
+        //        request is cancelled. It THROWS while an erasure run is under way,
+        //        so the whole save is rolled back and nothing is switched on.
+        //    Unlike the membership step above this is not limited to a
+        //    one-organisation portal.
+        $portalCleared    = false;
         $erasureCancelled = 0;
         if ($isActive === 1 && $storedIsActive === 0) {
-            $erasureCancelled = \Portal\Core\ReturnedMember::record($mysqli, (int) $userID, (int) ($_SESSION['user_id'] ?? 0))['cancelled'];
+            $returned = \Portal\Core\ReturnedMember::comeBack($mysqli, (int) $userID, (int) ($_SESSION['user_id'] ?? 0));
+            $portalCleared    = $returned['portalCleared'];
+            $erasureCancelled = $returned['cancelled'];
         }
 
         // 🔑 #586: the password is stored whichever of the two cases step
@@ -1023,6 +1025,10 @@ if ($action === 'update') {
         }
     }
 
+    if (($portalCleared ?? false) === true) {
+        $recordNote .= ' (' . lcfirst(rtrim(\Portal\Core\ReturnedMember::PORTAL_WORDS, '.')) . ')';
+        $flashNote  .= ' ' . \Portal\Core\ReturnedMember::PORTAL_WORDS;
+    }
     if (($adminTickCleared ?? false) === true) {
         $recordNote .= ' (they were an administrator of this organisation before; that has not been given back)';
         $flashNote  .= ' They were an administrator of this organisation before; that has not been given back.';

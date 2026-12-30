@@ -293,6 +293,9 @@ if ($isManageAll === true) {
 }
 
 $db = App::db();
+// 🙈 #1086: set on the locked row below when the stored home is hidden and is
+//    being left exactly as it is.
+$hiddenPlaceKept = false;
 
 if ($isCreate === true) {
     // -------------------------------------------------------------------
@@ -389,7 +392,42 @@ if ($isCreate === true) {
         exit();
     }
     $storedHost = $lockedRow['hostUserID'] !== null ? (int) $lockedRow['hostUserID'] : null;
-    $hostPick   = SmallGroups::hostFromPost($siteId, $groupId, $storedHost, true, $userId, $_POST);
+    // 🙈 #1086, D-306: A HIDDEN HOME IS NEVER OVERWRITTEN BY ACCIDENT. While
+    //    the stored host's account is switched off, the form drew no address,
+    //    so every location column, its host and their agreement stay exactly as
+    //    stored. The one way past is the "Use a different place" form
+    //    (`replaceHiddenPlace`) with something entered in it: that is a new
+    //    place in the old one's stead, so it is judged as a new one (the same
+    //    result as clearing the place and entering it afresh).
+    //    THAT FORM LEFT EMPTY KEEPS THE HOME WHATEVER THE HOST'S STATE IS NOW:
+    //    it says so on the page, and the account may have been switched back on
+    //    between drawing it and saving it. Judged as an ordinary edit, its empty
+    //    boxes would delete the address, the host and their agreement.
+    $hostOff         = SmallGroups::hostIsSwitchedOff((int) ($storedHost ?? 0));
+    $replaceAsked    = ($_POST['replaceHiddenPlace'] ?? '') === '1';
+    $nothingEntered  = SmallGroups::placeIsEmpty(SmallGroups::placeOf($postedPlace));
+    $replacing       = $hostOff === true && $replaceAsked === true && $nothingEntered === false;
+    $hiddenPlaceKept = ($hostOff === true && $replacing === false) || ($replaceAsked === true && $nothingEntered === true);
+    // A box that was not sent keeps what is stored (#677): only a field that
+    // ARRIVED may change the place.
+    foreach (SmallGroups::PLACE_COLUMNS as $column) {
+        if ($hiddenPlaceKept === true || ($replacing === false && array_key_exists($column, $_POST) === false)) {
+            $postedPlace[$column] = $lockedRow[$column];
+        }
+    }
+    [
+        'addressLine1' => $addressLine1, 'addressLine2' => $addressLine2, 'city' => $city, 'region' => $region,
+        'postcode' => $postcode, 'countryCode' => $countryCode, 'latitude' => $latitude, 'longitude' => $longitude,
+        'what3words' => $w3w,
+    ] = $postedPlace;
+    if ($replacing === true) {
+        $storedHost = null;
+        $lockedRow  = null;
+    }
+    $hostPick   = SmallGroups::hostFromPost($siteId, $groupId, $storedHost, true, $userId, $hiddenPlaceKept === true ? [] : $_POST);
+    if ($hiddenPlaceKept === true) {
+        $markTicked = false;
+    }
     if ($hostPick['ok'] === false) {
         $db->rollback();
         $_SESSION['flash_msg']  = 'The host must be an active member of this group. Nothing was saved.';
@@ -422,7 +460,7 @@ if ($isCreate === true) {
     //    (Naming as host the very person leaving at the same instant takes
     //    the two locks in opposite orders, so MySQL may refuse one of the two
     //    as a deadlock: that one is rolled back whole, nothing half-written.)
-    if ($hostPick['host'] !== null && $hostPick['host'] !== $storedHost
+    if ($hiddenPlaceKept === false && $hostPick['host'] !== null && $hostPick['host'] !== $storedHost
         && SmallGroups::hostStillBelongs($db, $siteId, $groupId, $hostPick['host']) === false) {
         $db->rollback();
         $_SESSION['flash_msg']  = 'The host must be an active member of this group. Nothing was saved.';
@@ -430,7 +468,14 @@ if ($isCreate === true) {
         header('Location: ' . $backUrl);
         exit();
     }
-    $place = SmallGroups::placeAgreementAfterSave($lockedRow, $postedPlace, $hostPick['host'], $userId, $placeBoxDrawn, $placeTicked, $markDrawn, $markTicked);
+    $place = $hiddenPlaceKept === true
+        ? [
+            'enteredBy' => $lockedRow['placeEnteredByID'] !== null ? (int) $lockedRow['placeEnteredByID'] : null,
+            'host'      => $storedHost,
+            'agreed'    => (int) $lockedRow['placeMapAgreed'],
+            'notAHome'  => (int) $lockedRow['notAHome'],
+        ]
+        : SmallGroups::placeAgreementAfterSave($lockedRow, $postedPlace, $hostPick['host'], $userId, $placeBoxDrawn, $placeTicked, $markDrawn, $markTicked);
     $placeEnteredBy = $place['enteredBy'];
     $placeHost      = $place['host'];
     $placeAgreed    = $place['agreed'];
@@ -515,7 +560,12 @@ if ($isCreate === false && $isManageAll === true) {
 // was given, and the site has opted in (existing geo.autoGeocode global;
 // no new geocode settings). Never blocks the save.
 // -----------------------------------------------------------------------------
-if ($latitude === null && $addressLine1 !== null && Geocoder::autoEnabled() === true) {
+//
+// 🙈 #1086: only an address that ARRIVED is looked up. A stored address being
+// kept — a switched-off member's home above all — is never sent to the
+// outside look-up company by somebody saving the group's name.
+if ($latitude === null && $addressLine1 !== null && $hiddenPlaceKept === false
+    && array_key_exists('addressLine1', $_POST) === true && Geocoder::autoEnabled() === true) {
     try {
         $addressLine = GeoLocation::formatAddress([
             'line1' => $addressLine1, 'line2' => $addressLine2, 'city' => $city,

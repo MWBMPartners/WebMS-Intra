@@ -4551,8 +4551,8 @@ ok('M13l7 when what the account has cannot be READ, it says only that a link or 
 // set a new password", untrue for an account with no password row ("Forgot
 // your password?" needs one) and for a Microsoft- or Google-only account.
 $offList = req($jar['root'], 'GET', '/offboarding')['body'];
-ok('M13p the Rehire button on the offboarding list asks "Rehire this user? Their account becomes active again, unless it has been erased by then. The next page says how they can sign in." and never says they will need to set a new password (#982 round 11)',
-    str_contains($offList, 'data-confirm="Rehire this user? Their account becomes active again, unless it has been erased by then. The next page says how they can sign in."') === true
+ok('M13p the Rehire button on the offboarding list asks "Rehire this user? Their account becomes active again, unless it has been erased by then. Administrator powers they had, for an organisation or the whole portal, are not given back. The next page says how they can sign in." and never says they will need to set a new password (#982 round 11)',
+    str_contains($offList, 'data-confirm="Rehire this user? Their account becomes active again, unless it has been erased by then. Administrator powers they had, for an organisation or the whole portal, are not given back. The next page says how they can sign in."') === true
     && stripos($offList, 'set a new password') === false && stripos($offList, 'reset password') === false,
     'confirmations on the page: ' . implode(' | ', preg_match_all('/data-confirm="([^"]*)"/', $offList, $offConfirm) > 0 ? $offConfirm[1] : ['(none)']));
 $ottRehire  = $rehireM(M13_OTT);
@@ -4583,6 +4583,7 @@ ok('M13o an account with no way in and an e-mail address over 50 characters is p
 $eliPage = req($jar['root'], 'GET', '/offboarding/user?id=' . M13_ELI)['body'];
 ok('M13q the Offboard page for a live account says the removed password, passkeys and Microsoft or Google links are not put back, and that the account can be switched on again unless it has been erased by then - in the note AND the Offboard confirmation - and never "reset password" or "re-enrol" (#982 round 12; #952)',
     str_contains($eliPage, 'unless the account has been erased by then. A rehire switches the account back on, restores its organisation memberships (every organisation for a global administrator, only this one for anybody else) and cancels any erasure request for them still waiting for review, even one they made themselves; NOTHING ELSE is put back: the password, passkeys, Microsoft or Google links,') === true
+    && str_contains($eliPage, 'Administrator powers, for an organisation or the whole portal, are not given back either.') === true
     && str_contains($eliPage, 'The page shown after a rehire says what the account still has.') === true
     && str_contains($eliPage, '? This removes their password, passkeys, Microsoft or Google links, roles and group memberships, and deletes their home from every small group that meets there. Within the undo window the account and its organisation memberships can be switched on again, unless it has been erased by then, but nothing else is put back."') === true
     && stripos($eliPage, 'reset password') === false && stripos($eliPage, 're-enrol') === false

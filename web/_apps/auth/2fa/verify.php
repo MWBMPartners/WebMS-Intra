@@ -10,6 +10,8 @@
  * CHANGED FOR #613 (13 October 2026)
  * - A backup code works ONCE, and that is now enforced by the database, not
  *   assumed (see "Mark it used" below).
+ * - Since #624 an authenticator code also works once
+ *   (`Auth::claimAuthenticatorCode()`).
  * - A backup code typed in small letters is accepted. The codes are shown in
  *   capitals, and a phone's keyboard types small letters.
  * - The page loads its styles the way the sign-in page does. It used to
@@ -36,7 +38,6 @@ use Portal\Core\Auth;
 use Portal\Core\Logger;
 use Portal\Core\RateLimiter;
 use Portal\Core\Site;
-use Portal\Core\Totp;
 
 Auth::ensureSession();
 
@@ -160,6 +161,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $verified = false;
+    $codeUsed = false; // #624: a right authenticator code that has been used already
 
     if ($useBackup === true) {
         // 🔍 Check backup codes
@@ -203,8 +205,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // guard below checks for the empty string, not `false` (#B1).
         $secret = Auth::decrypt($uRow['totpSecret']);
         if ($secret !== '') {
-            $verified = Totp::verify($secret, $code);
+            // #624: a code is accepted ONCE (the claim is the one place).
+            $claim    = Auth::claimAuthenticatorCode($mysqli, $pendingUserId, $secret, $code);
+            $verified = ($claim === 'ok');
+            $codeUsed = ($claim === 'used');
         }
+    }
+
+    if ($codeUsed === true) {
+        // Not counted against the guess limit: the digits are right, they are
+        // just spent. The person waits up to 30 seconds for the next ones.
+        Logger::activity('TotpVerifyFailed', 'Failed 2FA verification: code already used', $pendingUserId);
+        $_SESSION['flash_msg']  = 'That code has already been used. Wait for your app to show the next one, then enter it.';
+        $_SESSION['flash_type'] = 'danger';
+        header('Location: ' . Site::url('auth/2fa/verify'));
+        exit();
     }
 
     if ($verified === false) {

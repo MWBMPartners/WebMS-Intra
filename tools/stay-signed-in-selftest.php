@@ -1056,6 +1056,10 @@ function secC(): void
 // =============================================================================
 function appCodeFor(string $key): string
 {
+    // Since #624 an authenticator code works once. This test asks for several
+    // codes inside one 30-second step, so the record of the step last used is
+    // cleared first; whether a code is refused twice is tools/two-step-selftest.php's.
+    q('UPDATE `tblUsers` SET `totpLastStep` = NULL WHERE `userID` BETWEEN ' . LOW . ' AND ' . HIGH);
     return \Portal\Core\Totp::getCode($key);
 }
 

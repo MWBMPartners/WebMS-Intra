@@ -651,6 +651,7 @@ const ACCOUNT_AFTER_ERASURE = [
     'fullName' => '[Deleted User]', 'emailAddress' => '@request',
     'isActive' => 0, 'isAdmin' => 0, 'isRootAdmin' => 0, 'totpEnabled' => 0,
     'phoneNumber' => null, 'avatarPath' => null, 'locale' => null, 'notifyPrefs' => null, 'totpSecret' => null,
+    'totpLastStep' => null,
     'calendarToken' => null, 'displayBio' => null, 'displayPhoto' => null, 'displayPhone' => null,
     'displayAddress' => null, 'latitude' => null, 'longitude' => null, 'what3words' => null,
     // #1064 (D-200): the address the account held before somebody else changed it.
@@ -1800,7 +1801,7 @@ function ge_buildWorld(int $person, string $email, string $name): array
     $photo = ge_file('_uploads/directory/' . $person . '.jpg');
     ge_q(
         "UPDATE tblUsers SET displayPhoto = ?, avatarPath = ?, displayBio = 'I have helped with the youth club since 2019.', "
-        . 'isAdmin = 1, isRootAdmin = 1, totpEnabled = 1 WHERE userID = ?',
+        . 'isAdmin = 1, isRootAdmin = 1, totpEnabled = 1, totpLastStep = 59000000 WHERE userID = ?',
         'ssi',
         ['directory/' . $person . '.jpg', 'https://sso.selftest.invalid/photo/' . $person, $person]
     );

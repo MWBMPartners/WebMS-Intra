@@ -101,6 +101,7 @@ use Portal\Core\ConsentRetention;
 use Portal\Core\Pdf;
 use Portal\Core\RegistrationRetention;
 use Portal\Core\RememberedSignIn;
+use Portal\Core\ReturnedMember;
 use Portal\Core\SettingLimit;
 use Portal\Core\TranscriptRetention;
 use Portal\Core\WebhookRetention;
@@ -124,6 +125,10 @@ if (class_exists(Memberships::class, false) === false) {
 }
 if (class_exists(AccountMerge::class, false) === false) {
     require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'AccountMerge.php';
+}
+// ⏳ #1054: the one rule for the undo window (the offboarding erasure step).
+if (class_exists(ReturnedMember::class, false) === false) {
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'ReturnedMember.php';
 }
 // 🗺️ #1037: the same, for the address look-up cache's period.
 if (class_exists(GeocodeCacheRetention::class, false) === false) {
@@ -1292,10 +1297,7 @@ function run_offboarding_erasure_sweep(): array
         return ['mode' => $mode, 'ran' => 0, 'failed' => 0, 'waiting' => 0];
     }
 
-    $days = (int) (App::settings('offboarding.undo_window_days') ?? 7);
-    if ($days < 0) {
-        $days = 7;
-    }
+    $days = ReturnedMember::undoWindowDays();
 
     $db   = App::db();
     $due  = [];
@@ -1318,7 +1320,7 @@ function run_offboarding_erasure_sweep(): array
     //    "has the window on THIS person's current departure passed, and are
     //    they still gone?" A person who has since been brought back has
     //    `rehiredAt` filled on that newest row and is excluded.
-    $sql = 'SELECT r.requestID, r.userID, r.status '
+    $sql = 'SELECT r.requestID, r.userID, r.status, o.offboardedAt '
          . 'FROM tblErasureRequest r '
          . 'INNER JOIN tblOffboarding o ON o.offboardingID = ('
          . '    SELECT o2.offboardingID FROM tblOffboarding o2 '
@@ -1330,7 +1332,6 @@ function run_offboarding_erasure_sweep(): array
          . "  AND o.dataDisposition IN ('erase', 'anonymise', 'delete') "
          . '  AND o.rehiredAt IS NULL '
          . '  AND ru.isActive = 0 '
-         . '  AND o.offboardedAt <= DATE_SUB(NOW(), INTERVAL ? DAY) '
          . 'ORDER BY r.requestID';
 
     $stmt = $db->prepare($sql);
@@ -1338,10 +1339,14 @@ function run_offboarding_erasure_sweep(): array
         Logger::errorPlatform('Cron', 'Error', 'OFFBOARD_ERASE_READ', 'could not read offboarding erasures that are due', $db->error);
         return ['mode' => $mode, 'ran' => 0, 'failed' => 0, 'waiting' => 0];
     }
-    $stmt->bind_param('i', $days);
     $stmt->execute();
     $rows = $stmt->get_result();
     while (($row = $rows->fetch_assoc()) !== null) {
+        // ⏳ #1054: asked of the SAME rule the offboarding pages ask, on the
+        //    same clock, not a second test in SQL.
+        if (ReturnedMember::undoWindowOpen((string) $row['offboardedAt'], $days) === true) {
+            continue;
+        }
         if ((string) $row['status'] !== 'pending_review') {
             $wait++;
             continue;

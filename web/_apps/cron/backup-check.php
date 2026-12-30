@@ -67,7 +67,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . '_backup-freshness.php';
 // 🔑 Token check. No session is involved at all.
 // -----------------------------------------------------------------------------
 $expected = (string) (App::settings()['maintenance']['cronToken'] ?? '');
-$supplied = (string) ($_GET['token'] ?? '');
+// A list (?token[]=x) counts as no token: turning it into text prints a PHP warning.
+$supplied = is_string($_GET['token'] ?? null) === true ? $_GET['token'] : '';
 if ($expected === '' || hash_equals($expected, $supplied) === false) {
     http_response_code(403);
     header('Content-Type: application/json');

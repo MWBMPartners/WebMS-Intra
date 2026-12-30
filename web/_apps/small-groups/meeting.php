@@ -195,12 +195,22 @@ $esc = static fn (mixed $s): string => htmlspecialchars((string) $s, ENT_QUOTES,
                     <label for="placeID" class="form-label">Where it was held</label>
                     <select name="placeID" id="placeID" class="form-select">
                         <option value="">The usual place</option>
+                        <?php $hiddenCount = 0; ?>
                         <?php foreach ($placeChoices as $choice): ?>
-                            <?php $choiceId = (int) $choice['placeID']; ?>
-                            <option value="<?php echo $choiceId; ?>" <?php echo $choiceId === $meetingPlaceId ? 'selected' : ''; ?>><?php echo $esc(SmallGroups::placeName($choice)); ?></option>
+                            <?php
+                            $choiceId   = (int) $choice['placeID'];
+                            $choiceName = SmallGroups::placeName($choice);
+                            // Numbered, so two hidden homes can still be told apart in the list (#1086).
+                            if (($choice['placeHidden'] ?? false) === true && ++$hiddenCount > 1) {
+                                $choiceName .= ' (' . $hiddenCount . ')';
+                            }
+                            ?>
+                            <option value="<?php echo $choiceId; ?>" <?php echo $choiceId === $meetingPlaceId ? 'selected' : ''; ?>><?php echo $esc($choiceName); ?></option>
                         <?php endforeach; ?>
                     </select>
-                    <?php if ($editMeeting !== null && $shownPlace !== null): ?>
+                    <?php if ($editMeeting !== null && $shownPlace !== null && ($shownPlace['placeHidden'] ?? false) === true): ?>
+                        <p class="text-muted small mt-2 mb-0 portal-place-hidden"><?php echo $esc(SmallGroups::HIDDEN_PLACE_WORDS); ?></p>
+                    <?php elseif ($editMeeting !== null && $shownPlace !== null): ?>
                         <div class="mt-2 portal-meeting-shown-place">
                             <?php portal_location_display([
                                 'address' => [

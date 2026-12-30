@@ -110,6 +110,13 @@ $values = $place ?? [];
     group's own setting, "Who can see the meeting address?".
 </p>
 
+<?php // 🙈 #1086, D-306: a hidden home has no form at all. Its row arrives
+      //    blanked, and saving that back would delete the stored address. ?>
+<?php if (($place['placeHidden'] ?? false) === true): ?>
+    <p class="portal-place-hidden"><?php echo $esc(SmallGroups::HIDDEN_PLACE_WORDS); ?></p>
+    <p class="small text-secondary">It is kept, and comes back if that member's account is switched on again.</p>
+    <a class="btn btn-sm btn-outline-primary" href="<?php echo $esc(Site::url('small-groups/place') . '?id=' . $groupId); ?>">Use a different place: add another home</a>
+<?php else: ?>
 <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/place-save'), ENT_QUOTES, 'UTF-8'); ?>">
     <input type="hidden" name="csrf_token" value="<?php echo $esc(Auth::csrfToken()); ?>">
     <input type="hidden" name="action" value="<?php echo $isNew === true ? 'create' : 'update'; ?>">
@@ -181,6 +188,7 @@ $values = $place ?? [];
         <a href="<?php echo htmlspecialchars(Site::url('small-groups/group'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $groupId; ?>" class="btn btn-secondary">Cancel</a>
     </div>
 </form>
+<?php endif; ?>
 
 <?php if ($isNew === false): ?>
     <form method="post" action="<?php echo htmlspecialchars(Site::url('small-groups/place-save'), ENT_QUOTES, 'UTF-8'); ?>" class="mt-4">

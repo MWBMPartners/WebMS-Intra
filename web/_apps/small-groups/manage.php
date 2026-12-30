@@ -107,6 +107,22 @@ $placeHostName = $placeHost > 0 ? SmallGroups::personName($placeHost) : '';
 $placeNotAHome = $editGroup !== null && (int) ($editGroup['notAHome'] ?? 0) === 1;
 $groupMembersForHost = $editGroup !== null ? SmallGroups::membersOf($siteId, $groupId, 'active') : [];
 
+// 🙈 #1086, D-306: the usual place is the home of a member whose account is
+//    switched off. Its row arrives blanked, and a form filled from it would
+//    overwrite the stored address on Save, so no address boxes are drawn at
+//    all. Only somebody who asks for a different place (?newPlace=1) gets
+//    empty boxes, with a warning that saving them replaces the hidden home.
+$placeHidden    = ($editGroup['placeHidden'] ?? false) === true;
+$replacingPlace = $placeHidden === true && (string) ($_GET['newPlace'] ?? '') === '1';
+if ($replacingPlace === true) {
+    $hiddenHost          = $placeHost;
+    $groupMembersForHost = array_values(array_filter($groupMembersForHost, static fn (array $m): bool => (int) $m['userID'] !== $hiddenHost));
+    $placeHost     = 0;
+    $placeHostName = '';
+    $placeAgreed   = false;
+    $placeNotAHome = false;
+}
+
 
 // ⛪ A template offered by the organisation's denomination (D-294): a link, never
 //    applied by itself. Pressing it (?template=1) fills the type and description
@@ -269,6 +285,17 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
                     <small class="text-muted">Groups meeting in a member's home should keep this at "Group members". There is no public option.</small>
                 </div>
             </div>
+            <?php if ($placeHidden === true && $replacingPlace === false): ?>
+                <p class="portal-place-hidden"><?php echo $esc(SmallGroups::HIDDEN_PLACE_WORDS); ?></p>
+                <p class="small text-secondary">It is kept, and comes back if that member's account is switched on again.
+                    Saving this form leaves it as it is.</p>
+                <p class="small mb-0"><a href="<?php echo $esc(Site::url('small-groups/manage') . '?id=' . $groupId . '&newPlace=1'); ?>">Use a different place</a></p>
+            <?php else: ?>
+            <?php if ($replacingPlace === true): ?>
+                <input type="hidden" name="replaceHiddenPlace" value="1">
+                <div class="alert alert-warning small">Saving a new place here replaces the home that is not shown, and
+                    deletes its address for good. Leave every box below empty to keep it.</div>
+            <?php endif; ?>
             <?php
             // 🔑 portal_location_input()'s `values` array is keyed by its
             // CANONICAL field names (line1/line2/city/region/postcode/
@@ -278,7 +305,7 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
             // attributes stay on the canonical DEFAULTS (addressLine1,
             // latitude, longitude, what3words, …) — byte-identical to the
             // tblSmallGroups columns save.php reads back from $_POST.
-            $locValues = $editGroup ?? [];
+            $locValues = $replacingPlace === true ? [] : ($editGroup ?? []);
             portal_location_input([
                 'values' => [
                     'line1'       => $locValues['addressLine1'] ?? '',
@@ -301,7 +328,7 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
                 //    existing group shows what it holds, even when that is
                 //    nothing, so correcting its name does not give it a
                 //    country. It used to start every group on 'GB'.
-                'countryStart' => $editGroup === null ? Countries::ofOrganisation($siteId) : '',
+                'countryStart' => $editGroup === null || $replacingPlace === true ? Countries::ofOrganisation($siteId) : '',
             ]); ?>
 
             <?php
@@ -328,6 +355,7 @@ $val = static fn (string $k, string $default = ''): string => $editGroup !== nul
                 'notAHome' => $placeNotAHome,
             ]);
             ?>
+            <?php endif; ?>
         </div>
     </div>
 

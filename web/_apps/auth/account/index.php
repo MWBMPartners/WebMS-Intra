@@ -145,7 +145,23 @@ if ($totpStmt !== false) {
 //    they have never seen. That is why the wording below tells them to make
 //    a new set if they did not save theirs.
 $totpCodesLeft = 0;
+// The highest code number stored now, sent back by the "new codes" form so the
+// set-up page can tell that another window has made codes since (#624).
+$totpCodesMark = 0;
+// An account with no usable password switches two-step off with a fresh
+// sign-in and a code instead (#624). Unreadable means "has one": the handler
+// decides, and asks the same question.
+$totpOffByPassword = true;
 if ($totpEnabled === true) {
+    $totpOffByPassword = !in_array(Auth::passwordState($mysqli, $userId), [Auth::PASSWORD_NONE, Auth::PASSWORD_EMPTIED], true);
+    $markStmt = $mysqli->prepare('SELECT COALESCE(MAX(codeID), 0) AS mark FROM tblTotpBackupCodes WHERE userID = ?');
+    if ($markStmt !== false) {
+        $markStmt->bind_param('i', $userId);
+        $markStmt->execute();
+        $totpCodesMark = (int) ($markStmt->get_result()->fetch_assoc()['mark'] ?? 0);
+        $markStmt->close();
+    }
+
     $codesStmt = $mysqli->prepare('SELECT COUNT(*) AS codesLeft FROM tblTotpBackupCodes WHERE userID = ? AND isUsed = 0');
     if ($codesStmt !== false) {
         $codesStmt->bind_param('i', $userId);
@@ -286,7 +302,10 @@ if (isset($_GET['error']) === true) {
         // D-289: a sensitive change was refused for want of a sign-in in the last five minutes.
         'needs_sign_in' => 'Nothing was changed. ' . \Portal\Core\SelfServicePassword::MSG_SENSITIVE_NEEDS_SIGN_IN,
         'wa_csrf'      => 'Invalid session token. Please try again.',
-        'totp_nopw'    => 'Your account has no password set, so 2FA cannot be disabled this way. Contact an administrator.',
+        // #624: switching off without a password.
+        'totp_disable_code' => 'That code is not right, so two-factor authentication is still on. Enter the 6-digit code your authenticator app shows now.',
+        'totp_used'    => 'That code has already been used, so nothing was changed. Wait for your app to show the next one.',
+        'totp_codes_elsewhere' => 'New backup codes were already made in another window after this page was opened, so nothing was changed. Use those, or wait for your app to show a new code and press the button again.',
         // "Make new backup codes" (#613); auth/2fa/setup.php sends each of these.
         'totp_code'    => 'That code is not right, so no new backup codes were made. Enter the 6-digit code your authenticator app shows now.',
         'totp_wait'    => 'Too many wrong codes. Please wait up to 15 minutes, then try again.',
@@ -772,6 +791,7 @@ ob_start();
                           data-confirm="Make a new set of backup codes? Any backup codes you already have will stop working.">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="action" value="new_backup_codes">
+                        <input type="hidden" name="codes_mark" value="<?php echo (int) $totpCodesMark; ?>">
                         <div class="mb-3">
                             <label for="totp_new_codes_code" class="form-label">Enter the 6-digit code from your authenticator app</label>
                             <input type="text" class="form-control" id="totp_new_codes_code" name="code"
@@ -858,17 +878,26 @@ ob_start();
 
                     <hr>
 
-                    <!-- 🔓 Disable — requires password re-confirmation (#B5b) -->
+                    <!-- 🔓 Disable — a password (#B5b), or with none a fresh sign-in and a code (#624) -->
                     <form method="post" action="<?php echo htmlspecialchars(Site::url('auth/2fa/disable'), ENT_QUOTES, 'UTF-8'); ?>"
                           data-confirm="Disable two-factor authentication? This removes an important layer of protection from your account."
                           data-confirm-destructive="true">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <?php if ($totpOffByPassword === true): ?>
                         <div class="mb-3">
                             <label for="totp_current_password" class="form-label">Confirm your password to disable</label>
                             <input type="password" class="form-control" id="totp_current_password" name="current_password"
                                    autocomplete="current-password" required>
                         </div>
-                        <button type="submit" class="btn btn-outline-danger w-100">
+                        <?php else: ?>
+                        <div class="mb-3">
+                            <label for="totp_disable_code" class="form-label">Enter the 6-digit code from your authenticator app</label>
+                            <input type="text" class="form-control" id="totp_disable_code" name="code"
+                                   maxlength="6" pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required>
+                            <p class="form-text">Your account has no password, so you also need to have signed in within the last five minutes.</p>
+                        </div>
+                        <?php endif; ?>
+                        <button type="submit" class="btn btn-outline-danger w-100"<?php echo $totpOffByPassword === true ? '' : $disabledUnlessFresh; ?>>
                             <i class="fa-solid fa-shield-halved me-1"></i> Disable Two-Factor Authentication
                         </button>
                     </form>

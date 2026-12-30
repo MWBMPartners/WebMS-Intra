@@ -72,7 +72,8 @@ use Portal\Core\WebPush;
 // -----------------------------------------------------------------------------
 // 🔑 Token gate (constant-time compare). Empty stored token ALWAYS 403s.
 // -----------------------------------------------------------------------------
-$incoming = (string) ($_GET['key'] ?? '');
+// A list (?key[]=x) counts as no token: turning it into text prints a PHP warning.
+$incoming = is_string($_GET['key'] ?? null) === true ? $_GET['key'] : '';
 $expected = (string) (Settings::get('push.cron_token', '') ?? '');
 if ($expected === '' || hash_equals($expected, $incoming) === false) {
     http_response_code(403);

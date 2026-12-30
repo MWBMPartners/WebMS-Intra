@@ -19,6 +19,7 @@ declare(strict_types=1);
 use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\ReturnedMember;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -80,6 +81,10 @@ $csrf = Auth::csrfToken();
 
 <h1 class="mb-3"><i class="fa-solid fa-door-open me-2 text-danger"></i>Offboard <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?></h1>
 
+<?php
+// ⏳ #1054: with no undo window (0 days) nothing on this page may say it can be undone.
+$undoDays = ReturnedMember::undoWindowDays();
+?>
 <?php if ($canOffboard === true): ?>
 <div class="alert alert-warning">
     <?php
@@ -109,7 +114,11 @@ $csrf = Auth::csrfToken();
         <li>Record what each step did, and file an erasure request if you choose to erase their details</li>
     </ul>
     <p class="small mb-0">Their records of agreeing to the privacy notice and of their cookie choices in an organisation are deleted once that organisation&rsquo;s privacy keeping period has passed after this. Switching an account off with the Active tick on Admin, Users does not end a membership; use Offboarding to record that somebody has left.</p>
-    <p class="mt-2 mb-0">Within the configured undo window, an admin can rehire the user from <a href="<?php echo htmlspecialchars(Site::url('offboarding'), ENT_QUOTES, 'UTF-8'); ?>">/offboarding</a>, unless the account has been erased by then. A rehire switches the account back on, restores its organisation memberships (every organisation for a global administrator, only this one for anybody else) and cancels any erasure request for them still waiting for review, even one they made themselves; NOTHING ELSE is put back: the password, passkeys, Microsoft or Google links, roles, user groups, departments, leadership roles, small-group memberships, trusted devices and notification subscriptions stay removed, and a small-group home address that was deleted is gone for good. The page shown after a rehire says what the account still has.</p>
+    <?php if ($undoDays === 0): ?>
+    <p class="mt-2 mb-0">No undo window is set, so this offboarding cannot be undone with Rehire.</p>
+    <?php else: ?>
+    <p class="mt-2 mb-0">Within the configured undo window, an admin can rehire the user from <a href="<?php echo htmlspecialchars(Site::url('offboarding'), ENT_QUOTES, 'UTF-8'); ?>">/offboarding</a>, unless the account has been erased by then. A rehire switches the account back on, restores its organisation memberships (every organisation for a global administrator, only this one for anybody else) and cancels any erasure request for them still waiting for review, even one they made themselves; NOTHING ELSE is put back: the password, passkeys, Microsoft or Google links, roles, user groups, departments, leadership roles, small-group memberships, trusted devices and notification subscriptions stay removed, and a small-group home address that was deleted is gone for good. Administrator powers, for an organisation or the whole portal, are not given back either. The page shown after a rehire says what the account still has.</p>
+    <?php endif; ?>
 </div>
 
 <form method="post" action="<?php echo htmlspecialchars(Site::url('offboarding/do'), ENT_QUOTES, 'UTF-8'); ?>">
@@ -143,7 +152,6 @@ $csrf = Auth::csrfToken();
             //    shown below so the administrator knows before pressing the
             //    button rather than afterwards.
             $erasureMode = (string) (App::settings('offboarding.erasureMode') ?? 'on_request');
-            $undoDays    = (int) (App::settings('offboarding.undo_window_days') ?? 7);
             ?>
             <div class="mb-3">
                 <label class="form-label" for="dataDisposition">What happens to their personal details</label>
@@ -155,7 +163,10 @@ $csrf = Auth::csrfToken();
                     Choosing to erase files a formal erasure request for this person.
                     Attendance and giving totals are kept but stop naming them, so past
                     figures stay correct.
-                    <?php if ($erasureMode === 'after_undo_window'): ?>
+                    <?php if ($erasureMode === 'after_undo_window' && $undoDays === 0): ?>
+                        It will be carried out automatically at the next nightly run: no undo
+                        window is set.
+                    <?php elseif ($erasureMode === 'after_undo_window'): ?>
                         It will be carried out automatically once the
                         <?php echo (int) $undoDays; ?>-day window for undoing this
                         offboarding has passed, so they can still be brought back until then.
@@ -172,7 +183,7 @@ $csrf = Auth::csrfToken();
                 <input type="date" name="effectiveDate" class="form-control" value="<?php echo date('Y-m-d'); ?>" required>
             </div>
             <button type="submit" class="btn btn-danger"
-                    data-confirm="Offboard <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?>? This removes their password, passkeys, Microsoft or Google links, roles and group memberships, and deletes their home from every small group that meets there. Within the undo window the account and its organisation memberships can be switched on again, unless it has been erased by then, but nothing else is put back." data-confirm-destructive="true"
+                    data-confirm="Offboard <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?>? This removes their password, passkeys, Microsoft or Google links, roles and group memberships, and deletes their home from every small group that meets there.<?php echo $undoDays > 0 ? ' Within the undo window the account and its organisation memberships can be switched on again, unless it has been erased by then, but nothing else is put back.' : ''; ?>" data-confirm-destructive="true"
                     data-confirm-confirm-label="Offboard">
                 Offboard user
             </button>

@@ -18,6 +18,15 @@
  * (`isActive` → 0 on the caller's own userID is rejected with 400) — this
  * only guards session self-lockout; a bearer key has no session to protect.
  *
+ * Switching an account ON is a RETURN (D-305, #1283): administrator rights over
+ * the whole portal are removed, whatever `isAdmin` says in the same request,
+ * any open offboarding is marked undone and, where there was one, any erasure
+ * request still waiting is cancelled, even one the person made themselves, through
+ * Portal\Core\ReturnedMember, exactly as Rehire and the Active tick do. A person
+ * never offboarded keeps their own request. Before this the API switched a person
+ * on and left an offboarding's request alive, so the nightly job could still
+ * erase them.
+ *
  * -----------------------------------------------------------------------------
  * #518 FIX (17 September 2026): the membership fetch below already scopes
  * `userID` to THIS site (so a cross-organisation id already got 404), but
@@ -46,6 +55,7 @@ use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
 use Portal\Core\Logger;
+use Portal\Core\ReturnedMember;
 use Portal\Core\Site;
 
 ApiAuth::requireMethod('POST');
@@ -268,6 +278,7 @@ if ($thisOrgChange === true) {
 App::beginTransaction();
 $mergedAway = false;
 $whyNotLeft = null;
+$returned   = null;
 try {
     // 🔐 People sweep P1: first in the transaction, before the merge lock.
     $lessening = [];
@@ -332,9 +343,19 @@ try {
         $usStmt->close();
     }
 
+    // 🔙 D-305: AFTER every write above, so it overrules an isAdmin sent with
+    //    the same request. It throws while an erasure run is under way.
+    if ($activeChange === true && $isActive === 1) {
+        $returned       = ReturnedMember::comeBack($db, $userId, ApiAuth::actorUserId());
+        $new['isAdmin'] = 0;
+    }
+
     App::commit();
 } catch (\Throwable $ex) {
     App::rollback();
+    if ($ex->getMessage() === ReturnedMember::BUSY) {
+        ApiResponse::error('An erasure of this account is being carried out, so it was not switched on. Nothing was changed.', 409);
+    }
     if ($whyNotLeft !== null) {
         ApiResponse::error($whyNotLeft, 409);
     }
@@ -346,6 +367,14 @@ try {
 }
 
 Logger::audit('tblUsers', $userId, 'update', ApiResponse::filterSensitive($old), ApiResponse::filterSensitive($new));
-Logger::activity('ApiUserUpdate', 'API: updated user #' . $userId);
+// #933: numbers and fixed words only.
+$note = '';
+if (($returned['portalCleared'] ?? false) === true) {
+    $note .= ' (' . lcfirst(rtrim(ReturnedMember::PORTAL_WORDS, '.')) . ')';
+}
+if (($returned['cancelled'] ?? 0) > 0) {
+    $note .= ' (a waiting request to erase their personal details was cancelled because they were brought back)';
+}
+Logger::activity('ApiUserUpdate', 'API: updated user #' . $userId . $note);
 
 ApiResponse::success(ApiResponse::filterSensitive($new), 200);

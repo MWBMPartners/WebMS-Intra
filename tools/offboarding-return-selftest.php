@@ -30,6 +30,16 @@
  *      another request in between. The browser is NOT signed in afterwards.
  *   E. Plants: each fix put back to its old form turns its check red; every
  *      planted file is restored byte for byte.
+ *   G. (#1283, D-305) The tick (with Admin and Root Admin posted in the same
+ *      save), Rehire and the users API (signed in) leave no whole-portal tick (a
+ *      key cannot touch such an account); the API also cancels the waiting erasure request and
+ *      answers 409, writing nothing, while an erasure run has it in hand.
+ *   H. (#1054) One undo-window rule, at the exact second and over HTTP ten
+ *      minutes either side; 0 days.
+ *   I. (#1054) Rehire says offboarding removed a password only when it did.
+ *   J. (#729) The Edit dialog's facts about an account's sign-in.
+ *   K. (#1145) A merged-away account is not listed as belonging nowhere.
+ *   Sections G to K carry their own plants.
  *
  * WHAT IT CANNOT PROVE: two requests at once (one worker); that a real
  * scheduler calls the job.
@@ -164,6 +174,10 @@ function removeWorld(): void
     $db->query('DELETE FROM tblErasureAudit WHERE requestID IN (SELECT requestID FROM tblErasureRequest WHERE userID BETWEEN 918400 AND 918499)');
     $db->query('DELETE FROM tblErasureRequest WHERE userID BETWEEN 918400 AND 918499');
     $db->query('DELETE FROM tblOffboarding WHERE userID BETWEEN 918400 AND 918499');
+    $db->query('DELETE FROM tblApiKeys WHERE keyPrefix = \'selftest_918\'');
+    $db->query('DELETE FROM tblAccountMergeRequest WHERE requestID IN (SELECT requestID FROM tblAccountMergeSide WHERE userID BETWEEN 918400 AND 918499)');
+    $db->query('DELETE FROM tblAccountMergeSide WHERE userID BETWEEN 918400 AND 918499');
+    $db->query('DELETE FROM tblWebAuthnCredentials WHERE userID BETWEEN 918400 AND 918499');
     $db->query('DELETE FROM tblLocalAccounts WHERE userID BETWEEN 918400 AND 918499');
     $db->query('DELETE FROM tblUserSites WHERE userID BETWEEN 918400 AND 918499');
     $db->query('DELETE FROM tblActivityLogs WHERE userID BETWEEN 918400 AND 918499');
@@ -619,7 +633,7 @@ $probeTick = static function () use ($newMember, $offboard, $tick, $requestOf, $
     return ($requestOf($id)['status'] ?? '') === 'cancelled' && ($offRow($id)['rehiredAt'] ?? null) !== null;
 };
 ok('E0 the tick probe passes unplanted', $probeTick() === true);
-$plant('E1 the Active tick no longer calls ReturnedMember', '_apps/admin/users/save.php', "\\Portal\\Core\\ReturnedMember::record(\$mysqli, (int) \$userID, (int) (\$_SESSION['user_id'] ?? 0))['cancelled'];", '0;', $probeTick);
+$plant('E1 the Active tick no longer calls ReturnedMember', '_apps/admin/users/save.php', "\\Portal\\Core\\ReturnedMember::comeBack(\$mysqli, (int) \$userID, (int) (\$_SESSION['user_id'] ?? 0));", "['portalCleared' => false, 'cancelled' => 0];", $probeTick);
 
 // Probe 2: sign a spare in, offboard, bring back by the tick; passes when the old browser stays refused.
 $probeSession = static function () use ($newMember, $offboard, $tick, $isSignedIn): bool {
@@ -791,6 +805,290 @@ $probeRace = static function () use ($newMember, $offboard, $age, $requestOf, $d
 };
 ok('X2 the tick is REFUSED while the sweep has the request in hand, and the account stays off', $probeRace() === true);
 $plant('X2p ReturnedMember stops refusing while a run is under way', '_core/ReturnedMember.php', 'if ($running !== null) {', 'if (false) {', $probeRace);
+
+// =============================================================================
+head('G. Switching an account back on removes whole-portal administrator rights, by every route (#1283, D-305)');
+// =============================================================================
+// The actor is a global administrator for the whole section: only one may touch an account that holds them.
+q('UPDATE tblUsers SET isRootAdmin = 1 WHERE userID = ?', 'i', [ADM]);
+setting('api.users.update.enabled', 'true');
+$portalWords = 'Administrator rights over the whole portal were not given back with the account.';
+$logged = static fn (int $id): int => (int) one('SELECT COUNT(*) AS c FROM tblActivityLogs WHERE activityDescription LIKE ?', 's',
+    ['%user #' . $id . '%(administrator rights over the whole portal were not given back with the account)%'])['c'];
+$ticks = static function (int $id): string {
+    $r = one('SELECT isActive, isAdmin, isRootAdmin FROM tblUsers WHERE userID = ?', 'i', [$id]);
+
+    return (int) $r['isActive'] . '/' . (int) $r['isAdmin'] . '/' . (int) $r['isRootAdmin'];
+};
+/** A spare who holds both whole-portal ticks. @return int */
+$mighty = static function () use ($newMember): int {
+    [$id] = $newMember(false);
+    q('UPDATE tblUsers SET isAdmin = 1, isRootAdmin = 1 WHERE userID = ?', 'i', [$id]);
+
+    return $id;
+};
+/** Offboarded, then given its membership back (the only way the API can reach such an account). */
+$goneButReachable = static function () use ($mighty, $offboard): int {
+    $id = $mighty();
+    $offboard($id);
+    q('UPDATE tblUserSites SET isActive = 1 WHERE userID = ?', 'i', [$id]);
+
+    return $id;
+};
+/** The Active tick WITH the whole-portal boxes posted too. */
+$tickWithBoxes = static function (int $id) use (&$jar, $adminToken): array {
+    $row = one('SELECT fullName, emailAddress FROM tblUsers WHERE userID = ?', 'i', [$id]);
+
+    return req($jar['adm'], 'POST', '/admin/users/save', ['csrf_token' => $adminToken(), 'action' => 'update', 'userID' => (string) $id,
+        'fullName' => (string) $row['fullName'], 'emailAddress' => (string) $row['emailAddress'], 'phoneNumber' => '', 'isActive' => '1', 'isAdmin' => '1', 'isRootAdmin' => '1']);
+};
+/** POST /api/users/update, signed in (session) or with a key. @return array{status:int, body:string} */
+$api = static function (array $body, ?string $key = null) use (&$jar, &$port, $adminToken): array {
+    $headers = ['Content-Type: application/json', 'Expect:'];
+    if ($key === null) {
+        $headers[] = 'X-CSRF-TOKEN: ' . $adminToken();
+    } else {
+        $headers[] = 'Authorization: Bearer ' . $key;
+    }
+    $h = curl_init('http://127.0.0.1:' . $port . '/api/users/update');
+    curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 180, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*',
+        CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($body), CURLOPT_HTTPHEADER => $headers]);
+    if ($key === null) {
+        curl_setopt_array($h, [CURLOPT_COOKIEJAR => $jar['adm'], CURLOPT_COOKIEFILE => $jar['adm']]);
+    }
+    $raw = (string) curl_exec($h);
+
+    return ['status' => (int) curl_getinfo($h, CURLINFO_HTTP_CODE), 'body' => $raw];
+};
+$pageText = static fn (string $path): string => html_entity_decode(req($jar['adm'], 'GET', $path)['body'], ENT_QUOTES, 'UTF-8');
+
+// The tick, with the boxes posted in the very save that switches the account on.
+$probeG1 = static function () use ($mighty, $offboard, $tickWithBoxes, $ticks, $logged, $pageText, $portalWords): bool {
+    $id = $mighty();
+    $offboard($id);
+    $tickWithBoxes($id);
+    $said = str_contains($pageText('/admin/users'), $portalWords);
+
+    return $ticks($id) === '1/0/0' && $said === true && $logged($id) === 1;
+};
+ok('G1 the Active tick, with Admin and Root Admin posted in the same save, leaves neither, and says and records it', $probeG1() === true);
+$g1 = (int) (one('SELECT MAX(userID) AS m FROM tblUsers WHERE userID BETWEEN 918430 AND 918499')['m'] ?? 0);
+$tickWithBoxes($g1);
+ok('G2 a SECOND, separate save by the global administrator does give them back (the control)', $ticks($g1) === '1/1/1', $ticks($g1));
+
+$probeG3 = static function () use ($mighty, $offboard, $rehire, $offRow, $ticks, $logged, $pageText, $portalWords): bool {
+    $id = $mighty();
+    $offboard($id);
+    $rehire((int) $offRow($id)['offboardingID']);
+    $said = str_contains($pageText('/offboarding'), $portalWords);
+
+    return $ticks($id) === '1/0/0' && $said === true && $logged($id) === 1;
+};
+ok('G3 Rehire leaves neither, and says and records it', $probeG3() === true);
+
+$probeG4 = static function () use ($goneButReachable, $api, $ticks, $requestOf, $offRow, $logged): bool {
+    $id = $goneButReachable();
+    $premise = ($requestOf($id)['status'] ?? '') === 'pending_review' && $ticks($id) === '0/1/1';
+    $r = $api(['userID' => $id, 'isActive' => true, 'isAdmin' => true]);
+    $json = json_decode($r['body'], true);
+
+    return $premise === true && $r['status'] === 200 && (int) ($json['data']['isAdmin'] ?? -1) === 0
+        && $ticks($id) === '1/0/0' && ($requestOf($id)['status'] ?? '') === 'cancelled'
+        && (int) ($offRow($id)['rehiredByID'] ?? 0) === ADM && $logged($id) === 1;
+};
+ok('G4 the users API (signed in) leaves neither, says 0 in its answer, cancels the waiting erasure request and marks the offboarding', $probeG4() === true);
+
+$apiKey = 'wbms_' . bin2hex(random_bytes(16));
+q('INSERT INTO tblApiKeys (siteID, name, keyHash, keyPrefix, scopes) VALUES (?, \'selftest return\', ?, \'selftest_918\', \'users:write\')', 'is', [ORG_A, hash('sha256', $apiKey)]);
+$gm = $goneButReachable();
+$rm = $api(['userID' => $gm, 'isActive' => true], $apiKey);
+ok('G5 a key cannot switch on an account that holds whole-portal rights at all (403, unchanged)', $rm['status'] === 403 && $ticks($gm) === '0/1/1', $rm['status'] . ' ' . $ticks($gm));
+$gk = $goneButReachable();
+q('UPDATE tblUsers SET isAdmin = 0, isRootAdmin = 0 WHERE userID = ?', 'i', [$gk]);
+$rk = $api(['userID' => $gk, 'isActive' => true], $apiKey);
+ok('G5b a key switching on an ordinary account records the return and cancels the erasure request', $rk['status'] === 200 && $ticks($gk) === '1/0/0'
+    && ($requestOf($gk)['status'] ?? '') === 'cancelled' && $offRow($gk)['rehiredAt'] !== null && $offRow($gk)['rehiredByID'] === null,
+    $rk['status'] . ' ' . substr($rk['body'], 0, 200) . ' ' . $ticks($gk));
+
+$probeG6 = static function () use ($goneButReachable, $api, $ticks, $requestOf, $offRow): bool {
+    $id = $goneButReachable();
+    q("UPDATE tblErasureRequest SET status = 'processing' WHERE userID = ?", 'i', [$id]);
+    $name = (string) one('SELECT fullName AS n FROM tblUsers WHERE userID = ?', 'i', [$id])['n'];
+    $r = $api(['userID' => $id, 'isActive' => true, 'fullName' => 'Changed By The API']);
+    $still = (string) one('SELECT fullName AS n FROM tblUsers WHERE userID = ?', 'i', [$id])['n'];
+    $good = $r['status'] === 409 && $ticks($id) === '0/1/1' && $still === $name && $offRow($id)['rehiredAt'] === null;
+    q("UPDATE tblErasureRequest SET status = 'cancelled' WHERE userID = ?", 'i', [$id]);
+
+    return $good;
+};
+ok('G6 while an erasure run has the request in hand the API answers 409 and NOTHING in the request is written', $probeG6() === true);
+
+$probeG7 = static function () use ($mighty, $tick, $ticks): bool {
+    $id = $mighty();
+    q('UPDATE tblUsers SET isActive = 0 WHERE userID = ?', 'i', [$id]);
+    $tick($id);
+
+    return $ticks($id) === '1/0/0';
+};
+ok('G7 a suspended account that was never offboarded loses them too when switched on', $probeG7() === true);
+$g8 = $mighty();
+$r8 = $api(['userID' => $g8, 'isActive' => true]);
+ok('G8 an account that was already on keeps them (nothing changed, nothing removed)', $r8['status'] === 200 && $ticks($g8) === '1/1/1', $r8['status'] . ' ' . $ticks($g8));
+
+$plant('G1p the clearing is gone from ReturnedMember (tick)', '_core/ReturnedMember.php', 'SET `isAdmin` = 0, `isRootAdmin` = 0 WHERE', 'SET `isAdmin` = `isAdmin` WHERE', $probeG1);
+$plant('G3p the clearing is gone from ReturnedMember (Rehire)', '_core/ReturnedMember.php', 'SET `isAdmin` = 0, `isRootAdmin` = 0 WHERE', 'SET `isAdmin` = `isAdmin` WHERE', $probeG3);
+$plant('G3q Rehire records the return without clearing', '_apps/offboarding/rehire.php', 'ReturnedMember::comeBack($db, $userId, $adminId, $id);', '(ReturnedMember::record($db, $userId, $adminId, $id) + [\'portalCleared\' => false]);', $probeG3);
+$plant('G4p the users API no longer calls comeBack', '_apps/users/api/update.php', '$returned       = ReturnedMember::comeBack($db, $userId, ApiAuth::actorUserId());', '$returned = null;', $probeG4);
+$plant('G6p the API no longer turns "erasure under way" into a 409', '_apps/users/api/update.php', '$ex->getMessage() === ReturnedMember::BUSY', '$ex->getMessage() === \'never\'', $probeG6);
+q('UPDATE tblUsers SET isRootAdmin = 0 WHERE userID = ?', 'i', [ADM]);
+
+// =============================================================================
+head('H. One undo-window rule: the list, Rehire and the nightly sweep (#1054)');
+// =============================================================================
+// H1: the rule itself at the exact second, in a child process so a planted copy of the class is read.
+$windowProbe = static function () use ($child, $sep): bool {
+    $code = 'require $argv[1] . "/_core/I18n.php"; require $argv[1] . "/_core/ReturnedMember.php";'
+        . ' $at = "2026-03-01 00:00:00"; $t = gmmktime(0, 0, 0, 3, 1, 2026); $w = static fn (int $days, int $after) => Portal\Core\ReturnedMember::undoWindowOpen($at, $days, $t + $after) ? "1" : "0";'
+        . ' echo $w(7, 7 * 86400 - 1), $w(7, 7 * 86400), $w(7, 7 * 86400 + 1), $w(0, 0), $w(1, 86399);';
+    $out = shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' ' . escapeshellarg($child . $sep . 'web') . ' 2>&1');
+
+    return trim((string) $out) === '10001';
+};
+ok('H1 open one second before N x 24 hours, shut at exactly N days and after, never open with 0 days', $windowProbe() === true);
+
+$agedBy = static function (int $id, int $seconds): void {
+    q('UPDATE tblOffboarding SET offboardedAt = DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? SECOND) WHERE userID = ?', 'ii', [$seconds, $id]);
+};
+$offersRehire = static function (int $id) use (&$jar, $offRow): bool {
+    return str_contains(req($jar['adm'], 'GET', '/offboarding')['body'], 'name="offboardingID" value="' . (int) $offRow($id)['offboardingID'] . '"');
+};
+// Just inside: offered, not erased by the job, and Rehire works.
+$probeInside = static function () use ($newMember, $offboard, $agedBy, $offersRehire, $sweep, $requestOf, $rehire, $offRow): bool {
+    [$id] = $newMember(false);
+    $offboard($id);
+    $agedBy($id, 7 * 86400 - 600);
+    $offered = $offersRehire($id);
+    $sweep();
+    $waiting = ($requestOf($id)['status'] ?? '') === 'pending_review';
+    $rehire((int) ($offRow($id)['offboardingID'] ?? 0));
+
+    return $offered === true && $waiting === true && ($offRow($id)['rehiredAt'] ?? null) !== null;
+};
+ok('H2 ten minutes inside the window: Rehire offered, the job leaves them, Rehire works', $probeInside() === true);
+/** A request's state by its OWN number: an erasure takes the account number off it. */
+$statusOf = static fn (int $requestId): string => (string) (one('SELECT status AS s FROM tblErasureRequest WHERE requestID = ?', 'i', [$requestId])['s'] ?? '');
+// Just outside: not offered, refused if posted anyway, and the job erases.
+$probeOutside = static function () use ($newMember, $offboard, $agedBy, $offersRehire, $sweep, $requestOf, $rehire, $offRow, $statusOf, &$jar): bool {
+    [$id] = $newMember(false);
+    $offboard($id);
+    $agedBy($id, 7 * 86400 + 600);
+    $offered = $offersRehire($id);
+    $rehire((int) $offRow($id)['offboardingID']);
+    $refused = str_contains(html_entity_decode(req($jar['adm'], 'GET', '/offboarding')['body'], ENT_QUOTES, 'UTF-8'), 'Undo window has passed.')
+        && $offRow($id)['rehiredAt'] === null;
+    $rid = (int) ($requestOf($id)['requestID'] ?? 0);
+    $sweep();
+
+    return $offered === false && $refused === true && $statusOf($rid) === 'completed';
+};
+ok('H3 ten minutes past it: not offered, Rehire refused, the job erases', $probeOutside() === true);
+
+setting('offboarding.undo_window_days', '0');
+[$z] = $newMember(false);
+$offboard($z);
+$zList = bodyText(req($jar['adm'], 'GET', '/offboarding')['body']);
+ok('H4 0 days: the list says no window is set and offers no Rehire', str_contains($zList, 'No undo window is set, so Rehire is not offered.')
+    && str_contains($zList, 'No undo window') && $offersRehire($z) === false, substr($zList, 0, 300));
+[$z2] = $newMember(false);
+$zPage = bodyText(req($jar['adm'], 'GET', '/offboarding/user?id=' . $z2)['body']);
+ok('H5 0 days: the person\'s page says it cannot be undone, and promises no window', str_contains($zPage, 'No undo window is set, so this offboarding cannot be undone with Rehire.')
+    && str_contains($zPage, 'no undo window is set.') === true && str_contains($zPage, '0 days') === false && str_contains($zPage, '0-day') === false, substr($zPage, 0, 1500));
+$rehire((int) $offRow($z)['offboardingID']);
+$zRefused = str_contains(html_entity_decode(req($jar['adm'], 'GET', '/offboarding')['body'], ENT_QUOTES, 'UTF-8'), 'Undo window has passed.')
+    && $offRow($z)['rehiredAt'] === null;
+$zRid = (int) ($requestOf($z)['requestID'] ?? 0);
+$sweep();
+ok('H6 0 days: Rehire is refused and the job erases at its next run', $zRefused === true && $statusOf($zRid) === 'completed', $zRid . ' ' . $statusOf($zRid));
+setting('offboarding.undo_window_days', '7');
+
+$plant('H1p the rule says "open" at exactly N days', '_core/ReturnedMember.php', '< $left + $days * 86400', '<= $left + $days * 86400', $windowProbe);
+$plant('H2p the job stops asking the rule', '_apps/cron/_retention-sweep.php', 'if (ReturnedMember::undoWindowOpen(', 'if (false && ReturnedMember::undoWindowOpen(', $probeInside);
+$plant('H3p Rehire stops asking the rule', '_apps/offboarding/rehire.php', 'if (ReturnedMember::undoWindowOpen((string) $o[\'offboardedAt\'], $undoWindowDays) === false) {', 'if (false) {', $probeOutside);
+
+// =============================================================================
+head('I. What Rehire says about a password (#1054)');
+// =============================================================================
+$probeHad = static function () use ($newMember, $offboard, $rehire, $offRow, &$jar): bool {
+    [$id] = $newMember(false);
+    $offboard($id);
+    $rehire((int) $offRow($id)['offboardingID']);
+
+    return str_contains(html_entity_decode(req($jar['adm'], 'GET', '/offboarding')['body'], ENT_QUOTES, 'UTF-8'), 'Offboarding removed their password; they can set a new one');
+};
+ok('I1 a person who had a password: "Offboarding removed their password"', $probeHad() === true);
+$probeNever = static function () use ($newMember, $offboard, $rehire, $offRow, &$jar): bool {
+    [$id] = $newMember(false);
+    q("UPDATE tblLocalAccounts SET passwordHash = '' WHERE userID = ?", 'i', [$id]);
+    $offboard($id);
+    $rehire((int) $offRow($id)['offboardingID']);
+    $page = html_entity_decode(req($jar['adm'], 'GET', '/offboarding')['body'], ENT_QUOTES, 'UTF-8');
+
+    return str_contains($page, 'They have no password; they can set a new one') && str_contains($page, 'Offboarding removed their password') === false;
+};
+ok('I2 a person who never had one: "They have no password", and nothing about offboarding having removed it', $probeNever() === true);
+$plant('I2p Rehire claims the removal whatever the log says', '_apps/offboarding/rehire.php', '($removedByThis === true ?', '(true ?', $probeNever);
+
+// =============================================================================
+head('J. The Edit dialog says what an account has, not "keep current" (#729)');
+// =============================================================================
+/** The data-password / data-signin of one person's Edit button. @return array{0:string,1:string} */
+$facts = static function (int $id) use (&$jar): array {
+    $name = (string) one('SELECT emailAddress AS e FROM tblUsers WHERE userID = ?', 'i', [$id])['e'];
+    $page = req($jar['adm'], 'GET', '/admin/users?q=' . rawurlencode($name))['body'];
+    if (preg_match('/data-uid="' . $id . '".*?data-password="([^"]*)".*?data-signin="([^"]*)"/s', $page, $m) !== 1) {
+        return ['missing', ''];
+    }
+
+    return [$m[1], html_entity_decode($m[2], ENT_QUOTES, 'UTF-8')];
+};
+[$jp] = $newMember(false);
+$probeJ1 = static fn (): bool => $facts($jp) === ['1', ''];
+ok('J1 an account with a password: marked as having one, no note', $probeJ1() === true, json_encode($facts($jp)));
+[$jn] = $newMember(false);
+q("UPDATE tblLocalAccounts SET passwordHash = '' WHERE userID = ?", 'i', [$jn]);
+ok('J2 an emptied password: none, and typing one sets one', $facts($jn) === ['0', 'This account has no password. No passkey or linked Microsoft or Google account is recorded either. Typing one here sets one.'], json_encode($facts($jn)));
+[$jl] = $newMember(false);
+q('DELETE FROM tblLocalAccounts WHERE userID = ?', 'i', [$jl]);
+q('INSERT INTO tblLinkedAccounts (userID, provider, providerSub) VALUES (?, \'google\', ?)', 'is', [$jl, 'sel-' . $jl]);
+$jlFacts = $facts($jl);
+ok('J3 a Google link and no password row: says what it has, that the sign-in is not set up, and that no password can be added', $jlFacts === ['0', 'This account has no password. It has a link to a Google account (that sign-in is not set up here). A password cannot be added to it here.'], json_encode($jlFacts));
+q('DELETE FROM tblLinkedAccounts WHERE userID = ?', 'i', [$jl]);
+$plant('J1p the page no longer reads the password state', '_apps/admin/users/index.php', "\$signInFacts[\$id] = ['password' => '1', 'note' => ''];", "\$signInFacts[\$id] = ['password' => '', 'note' => ''];", $probeJ1);
+
+// =============================================================================
+head('K. A merged-away account is not an account waiting for an organisation (#1145)');
+// =============================================================================
+q('UPDATE tblUsers SET isRootAdmin = 1 WHERE userID = ?', 'i', [ADM]);
+[$kKept] = $newMember(false);
+[$kGone] = $newMember(false);
+q('DELETE FROM tblUserSites WHERE userID = ?', 'i', [$kGone]);
+$kEmail = (string) one('SELECT emailAddress AS e FROM tblUsers WHERE userID = ?', 'i', [$kGone])['e'];
+$countShown = static function () use (&$jar): int {
+    preg_match('/([0-9]+) accounts? belongs? to no organisation/i', bodyText(req($jar['adm'], 'GET', '/admin/users')['body']), $m);
+
+    return (int) ($m[1] ?? 0);
+};
+$before = $countShown();
+ok('K1 premise: the placeless account is listed', str_contains(req($jar['adm'], 'GET', '/admin/users/unplaced')['body'], $kEmail), (string) $before);
+q("INSERT INTO tblAccountMergeRequest (siteID, requestedByID, requestedAtUtc, expiresAtUtc, notBeforeUtc, status, finishedAtUtc) VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP(), 'completed', UTC_TIMESTAMP())", 'ii', [ORG_A, ADM]);
+$mr = (int) $db->insert_id;
+q("INSERT INTO tblAccountMergeSide (requestID, userID, side) VALUES (?, ?, 'kept'), (?, ?, 'duplicate')", 'iiii', [$mr, $kKept, $mr, $kGone]);
+$probeK = static function () use (&$jar, $kEmail, $countShown, $before): bool {
+    return str_contains(req($jar['adm'], 'GET', '/admin/users/unplaced')['body'], $kEmail) === false && $countShown() === $before - 1;
+};
+ok('K2 once merged away it is neither listed nor counted', $probeK() === true, 'count ' . $countShown() . ' of ' . $before);
+$plant('K2p the list does not leave merged accounts out', '_apps/admin/users/unplaced.php', " . ' AND NOT ' . AccountMerge::mergedAwaySql('u') . ' '\n    . 'ORDER BY u.fullName", " . ' '\n    . 'ORDER BY u.fullName", $probeK);
+q('UPDATE tblUsers SET isRootAdmin = 0 WHERE userID = ?', 'i', [ADM]);
 
 // =============================================================================
 echo "\n" . ($fail === 0 ? 'ALL PASSED' : 'FAILED') . " — {$pass} passed, {$fail} failed\n";

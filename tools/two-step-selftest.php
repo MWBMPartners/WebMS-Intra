@@ -211,7 +211,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 214; // one by #1269 (L6); two by #1257 (Z4a, Z4b); one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b); four by D-289 (N11-N14)
+const EXPECTED_CHECKS = 230; // one by #1269 (L6); two by #1257 (Z4a, Z4b); one by M24b (an unverified Google address); twelve by #1073 (N00-N10 and N04b); five added by #598 (part L); nine by #907 (K56-K64); nine by #1042 (part M, M01-M08 and M04b); five by #1042 round 3 (M09-M13); sixteen by #1042 round 4 (M14-M29); one by the sign-in group list (M27b); four by D-289 (N11-N14)
 
 function refuse(string $why): never
 {
@@ -341,6 +341,11 @@ const PEOPLE = [
     'xena'  => 922034, // M (#1042): her account as a whole restore puts it back - the OLD e-mail address, no Microsoft link
     'yan'   => 922035, // M (#1042): an administrator of the default organisation only, not of the installation
     'zed'   => 922036, // M (#1042 round 4): SWITCHED OFF in part M; a signed-in member's sign-in names his address
+    'nina'  => 922037, // N (#624): one code, once
+    'olga'  => 922038, // N (#1121): signs in with an identity whose link row is another account's
+    'oscar' => 922039, // N (#1121): that other account, switched off
+    'pete'  => 922040, // N (#624): no password, switches two-step off with a sign-in and a code
+    'rita'  => 922041, // N (#624): opens the set-up page with no key file
 ];
 /** #1042: the address Xena changed to AFTER the snapshot, which Microsoft now sends. The account the callback makes for it is numbered by the database, so it is found by this. */
 const P1042_NEW_EMAIL = 'xena.changed.p1042.twostep@selftest.invalid';
@@ -731,9 +736,19 @@ function addressParts(string $address): array
     return ['label' => $label, 'asks' => $asks];
 }
 
-/** The 6-digit code an authenticator app would show now for this key (the portal's own arithmetic). */
+/**
+ * The 6-digit code an authenticator app would show now for this key (the portal's own arithmetic).
+ *
+ * Since #624 a code is accepted once, and the checks here use the same 30-second
+ * step again and again in a way a person waiting for the next code never would.
+ * So this forgets the last accepted step of every test account, which stands for
+ * that wait. Part N is where the once-only rule is checked, with a code it works
+ * out once and keeps.
+ */
 function appCode(string $key): string
 {
+    q('UPDATE tblUsers SET totpLastStep = NULL WHERE userID IN (' . implode(',', array_map('intval', PEOPLE)) . ')');
+
     return \Portal\Core\Totp::getCode($key);
 }
 
@@ -1545,6 +1560,21 @@ $storedNew  = count(array_filter($six, static fn (string $who): bool => counts($
     && password_verify(nth($open[$who]['new'], 0), (string) (one('SELECT codeHash FROM tblTotpBackupCodes WHERE userID = ? ORDER BY codeID LIMIT 1', 'i', [PEOPLE[$who]])['codeHash'] ?? '')) === true));
 $refusedNew = implode('; ', array_map(static fn (string $who): string => $who . ': ' . $open[$who]['said'], array_values(array_filter($six, static fn (string $who): bool => count($open[$who]['new']) !== 8))));
 
+// #624: eight browsers send the SAME AUTHENTICATOR code at the same moment.
+// The claim is one conditional statement, so one of them gets it.
+$appForms = [];
+if ($up === 8) {
+    $sharedCode = appCode($gail['key']);
+    for ($i = 0; $i < 8; $i++) {
+        [$jar]      = passwordStep('gail', ip(48));
+        $appForms[] = ['port' => $allPorts[$i], 'jar' => $jar, 'path' => '/auth/2fa/verify', 'ip' => ip(48),
+            'fields' => ['csrf_token' => token(req($jar, 'GET', '/auth/2fa/verify', null, ip(48))['body']), 'code' => $sharedCode]];
+    }
+    sendTogether($appForms);
+}
+$appIn = count(array_filter(array_column($appForms, 'jar'), static fn (string $jar): bool => signedIn($jar, ip(48))));
+ok('D2b eight browsers send the SAME authenticator code at the same moment: exactly ONE is signed in (#624)', count($appForms) === 8 && $appIn === 1, 'sent: ' . count($appForms) . '; signed in: ' . $appIn);
+
 // ONE person, two browsers, a new set asked for at the same moment. Both are
 // answered (neither can know of the other), and the two requests must take
 // turns: eight codes stored at the end, those of one of the two, not sixteen.
@@ -1578,9 +1608,13 @@ ok('D5c three times, two different people with it on and NO rows of codes ask fo
 $gailFirst = (string) (one('SELECT codeHash FROM tblTotpBackupCodes WHERE userID = ? ORDER BY codeID LIMIT 1', 'i', [PEOPLE['gail']])['codeHash'] ?? '');
 $gailSets  = [codesOn($twoSets[0]['body']), codesOn($twoSets[1]['body'])];
 $oneOfThem = (password_verify(nth($gailSets[0], 0), $gailFirst) === true) !== (password_verify(nth($gailSets[1], 0), $gailFirst) === true);
-ok('D5d ONE person asks for a new set from two browsers at the same moment: both are answered with eight codes, and eight are stored at the end (one browser\'s), not sixteen',
-    $gailTwo !== '' && count($gailSets[0]) === 8 && count($gailSets[1]) === 8 && counts('gail') === '8 stored, 8 unused' && $oneOfThem === true,
-    ($gailTwo === '' ? 'her second sign-in did not work; ' : '') . 'first: ' . describe($twoSets[0]) . ', ' . count($gailSets[0]) . ' codes; second: ' . describe($twoSets[1]) . ', ' . count($gailSets[1]) . ' codes; ' . counts('gail') . '; stored set is exactly one of the two: ' . ($oneOfThem === true ? 'yes' : 'NO'));
+$setCounts = [count($gailSets[0]), count($gailSets[1])];
+sort($setCounts);
+$refusedOne = count($gailSets[0]) === 8 ? $twoSets[1] : $twoSets[0];
+ok('D5d ONE person asks for a new set from two browsers at the same moment with the same code: ONE is shown eight codes, the other is told why nothing was done, and the eight stored are the shown ones (#624)',
+    $gailTwo !== '' && $setCounts === [0, 8] && in_array($refusedOne['location'], ['/account?error=totp_used', '/account?error=totp_codes_elsewhere'], true) === true
+    && counts('gail') === '8 stored, 8 unused' && $oneOfThem === true,
+    ($gailTwo === '' ? 'her second sign-in did not work; ' : '') . 'first: ' . describe($twoSets[0]) . ', ' . count($gailSets[0]) . ' codes; second: ' . describe($twoSets[1]) . ', ' . count($gailSets[1]) . ' codes; ' . counts('gail'));
 ok('D6 the seven extra servers are stopped', count(array_filter($extraPorts, 'portAnswers')) === 0);
 
 // =============================================================================
@@ -3557,8 +3591,8 @@ $m16Named = array_values(array_unique($m16Named));
 sort($m16Named);
 $m16All = $P::problems();
 sort($m16All);
-ok('M16 Auth.php calls oauthError() 32 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all sixteen',
-    $m16Calls === 32 && $m16Bad === [] && $m16Named === $m16All,
+ok('M16 Auth.php calls oauthError() 36 times outside its own definition and every call names a problem by SsoSignInProblem\'s constant; between them they name all sixteen',
+    $m16Calls === 36 && $m16Bad === [] && $m16Named === $m16All,
     $m16Calls . ' call(s); not by constant: ' . implode(', ', $m16Bad) . '; named ' . implode(',', $m16Named));
 
 // The driven half. Xena is signed in by Microsoft in M12's browser; each
@@ -3981,6 +4015,121 @@ ok('M29 every one of the sixteen problems was driven for a SIGNED-IN member thro
 
 
 // =============================================================================
+head('N. A code works once; switching off with no password; no key file; another account\'s link (#624, #1121)');
+// =============================================================================
+// The codes here are worked out ONCE and kept, never through appCode(), which
+// forgets the last accepted step.
+$stepNow = static fn (string $key, int $offset = 0): string => \Portal\Core\Totp::getCode($key, time() + $offset);
+$lastStep = static fn (string $who): mixed => one('SELECT totpLastStep FROM tblUsers WHERE userID = ?', 'i', [PEOPLE[$who]])['totpLastStep'];
+$nina = switchOn('nina', ip(211));
+ok('N00 premise: nina has two-step on, and switching on used the code up', count($nina['codes']) === 8 && $lastStep('nina') !== null, var_export($lastStep('nina'), true));
+q('UPDATE tblUsers SET totpLastStep = NULL WHERE userID = ?', 'i', [PEOPLE['nina']]);
+$code = $stepNow($nina['key']);
+[$n1] = passwordStep('nina', ip(212));
+$r1   = codeStep($n1, ip(212), ['code' => $code]);
+[$n2] = passwordStep('nina', ip(213));
+$r2   = codeStep($n2, ip(213), ['code' => $code]);
+$p2   = req($n2, 'GET', '/auth/2fa/verify', null, ip(213));
+ok('N01 the same authenticator code a second time: the first browser is signed in, the second is told the code has already been used',
+    signedIn($n1, ip(212)) === true && signedIn($n2, ip(213)) === false && $r2['location'] === '/auth/2fa/verify' && str_contains($p2['body'], 'already been used'),
+    describe($r1) . '; ' . describe($r2));
+$older = $stepNow($nina['key'], -30);
+[$n3] = passwordStep('nina', ip(214));
+codeStep($n3, ip(214), ['code' => $older]);
+ok('N02 a code one step older than one already accepted is refused', signedIn($n3, ip(214)) === false);
+$laterStep = $stepNow($nina['key'], 30);
+[$n4] = passwordStep('nina', ip(215));
+codeStep($n4, ip(215), ['code' => $laterStep]);
+ok('N03 the next step\'s code is accepted', signedIn($n4, ip(215)) === true, 'the three steps are -30, 0 and +30 seconds');
+$before = stored('nina');
+$again  = askNewCodes($n4, ip(215), ['code' => $laterStep]);
+ok('N04 the code that signed her in cannot then make new backup codes', $again['location'] === '/account?error=totp_used' && stored('nina') === $before, describe($again));
+
+// A second window makes a set after the first drew its Account page.
+q('UPDATE tblUsers SET totpLastStep = NULL WHERE userID = ?', 'i', [PEOPLE['nina']]);
+$old    = req($n1, 'GET', '/account', null, ip(212));
+$oldTok = token($old['body']);
+$mark   = preg_match('/name="codes_mark" value="(\d+)"/', $old['body'], $m) === 1 ? $m[1] : '';
+$second = askNewCodes($n4, ip(215), ['code' => $stepNow($nina['key']), 'codes_mark' => $mark]);
+$after  = stored('nina');
+q('UPDATE tblUsers SET totpLastStep = NULL WHERE userID = ?', 'i', [PEOPLE['nina']]);
+$stale  = req($n1, 'POST', '/auth/2fa/setup', ['csrf_token' => $oldTok, 'action' => 'new_backup_codes', 'code' => $stepNow($nina['key']), 'codes_mark' => $mark], ip(212));
+ok('N05 the Account page carries which set was stored; after another window has made a set, the older window is refused, told so, and the newer set stays',
+    $mark !== '' && count(codesOn($second['body'])) === 8 && $stale['location'] === '/account?error=totp_codes_elsewhere' && stored('nina') === $after,
+    'mark ' . $mark . '; second ' . describe($second) . '; stale ' . describe($stale));
+
+// A list sent as the form token.
+[$n5] = passwordStep('nina', ip(216));
+$listToken = req($n5, 'POST', '/auth/2fa/verify', ['csrf_token' => ['x'], 'code' => '000000'], ip(216));
+ok('N06 a list sent as the form token at the code page is refused like a bad token, not an error page', $listToken['status'] === 302 && $listToken['location'] === '/auth/2fa/verify', describe($listToken));
+
+// --- No password: a fresh sign-in AND a code.
+$pete = switchOn('pete', ip(217));
+q('DELETE FROM tblLocalAccounts WHERE userID = ?', 'i', [PEOPLE['pete']]);
+$petePage = req($pete['jar'], 'GET', '/account', null, ip(217));
+ok('N07 an account with no password is offered a code box to switch two-step off, not a password box',
+    str_contains($petePage['body'], 'id="totp_disable_code"') && str_contains($petePage['body'], 'id="totp_current_password"') === false, describe($petePage));
+$off = static function (string $code) use ($pete): array {
+    $page = req($pete['jar'], 'GET', '/account', null, ip(217));
+
+    return req($pete['jar'], 'POST', '/auth/2fa/disable', ['csrf_token' => token($page['body']), 'code' => $code], ip(217));
+};
+$on = static fn (): int => (int) one('SELECT totpEnabled FROM tblUsers WHERE userID = ?', 'i', [PEOPLE['pete']])['totpEnabled'];
+putInSession($pete['jar'], ['reauth_proof' => null]);
+q('UPDATE tblUsers SET totpLastStep = NULL WHERE userID = ?', 'i', [PEOPLE['pete']]);
+$stale = $off($stepNow($pete['key']));
+ok('N08 with no sign-in in the last five minutes a right code changes nothing', $stale['location'] === '/account?error=needs_sign_in' && $on() === 1, describe($stale));
+putInSession($pete['jar'], ['reauth_proof' => ['userID' => PEOPLE['pete'], 'method' => 'Microsoft', 'atUtc' => time()]]);
+$bad = $off(wrongAppCode($pete['key']));
+ok('N09 with a fresh sign-in and a WRONG code, two-step stays on', $bad['location'] === '/account?error=totp_disable_code' && $on() === 1, describe($bad));
+$good = $off($stepNow($pete['key']));
+ok('N10 with a fresh sign-in and the right code it is switched off, the codes are gone and the last step is forgotten',
+    $good['location'] === '/account?totp_disabled=1' && $on() === 0 && counts('pete') === '0 stored, 0 unused' && $lastStep('pete') === null, describe($good) . '; ' . counts('pete'));
+
+// --- No key file: the set-up page says so.
+[$rita] = passwordStep('rita', ip(218));
+$keyFile = $child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'enc.key';
+$keyText = (string) file_get_contents($keyFile);
+unlink($keyFile);
+try {
+    $noKey = req($rita, 'GET', '/auth/2fa/setup', null, ip(218));
+} finally {
+    file_put_contents($keyFile, $keyText);
+}
+ok('N11 with no key file the set-up page says in words what is wrong, instead of an error page', $noKey['status'] === 200 && str_contains($noKey['body'], 'a file it needs to keep your key safe is missing'), describe($noKey));
+
+// --- #1121: the identity's link row belongs to an account that is switched off.
+q('UPDATE tblUsers SET isActive = 0 WHERE userID = ?', 'i', [PEOPLE['oscar']]);
+q('INSERT INTO tblLinkedAccounts (userID, provider, providerSub, providerEmail) VALUES (?, \'ms365\', \'p900-ms-olga\', \'oscar.old@selftest.invalid\')', 'i', [PEOPLE['oscar']]);
+$linkRow = static fn (): string => implode(',', array_map(static fn (array $r): string => $r['userID'] . ':' . $r['providerEmail'], q('SELECT userID, providerEmail FROM tblLinkedAccounts WHERE provider = \'ms365\' AND providerSub = \'p900-ms-olga\'')));
+$before  = $linkRow();
+file_put_contents($scratchAuth, $stubbed);
+clearstatcache(true, $scratchAuth);
+try {
+    $olgaJar = newJar();
+    $sso     = ssoIn($olgaJar, 'ms365', 'olga', ip(219));
+    $page    = req($olgaJar, 'GET', '/dashboard', null, ip(219));
+    q('UPDATE tblUsers SET fullName = \'Olga kept name\' WHERE userID = ?', 'i', [PEOPLE['olga']]);
+    $linking = ssoIn($olgaJar, 'ms365', 'olga', ip(219));
+    $account = req($olgaJar, 'GET', '/account', null, ip(219));
+} finally {
+    file_put_contents($scratchAuth, $authAsCopied);
+    clearstatcache(true, $scratchAuth);
+}
+ok('N12 an ordinary sign-in whose identity is linked to a switched-off account signs the matching member in, says it could not be linked, and leaves the other account\'s link row alone',
+    (int) (sessionEntries($olgaJar)['user_id'] ?? 0) === PEOPLE['olga'] && str_contains($page['body'], 'could not be linked to this account')
+    && $linkRow() === $before && records('olga', 'AccountLink') === 0,
+    describe($sso['back']) . '; ' . $linkRow());
+ok('N13 the same while signed in (linking): refused as already linked to a different account, without saying whose',
+    $linking['back']['location'] === '/account' && str_contains($account['body'], 'already linked to a different account')
+    && stripos($account['body'], 'oscar') === false && $linkRow() === $before
+    && one('SELECT fullName FROM tblUsers WHERE userID = ?', 'i', [PEOPLE['olga']])['fullName'] === 'Olga kept name', describe($linking['back']));
+q('UPDATE tblUsers SET isActive = 1 WHERE userID = ?', 'i', [PEOPLE['oscar']]);
+$authText = (string) file_get_contents(dirname(__DIR__) . '/web/_core/Auth.php');
+ok('N14 no sign-in writes isActive: neither callback\'s update switches an account on (D-305)',
+    preg_match('/`?isActive`?\s*=\s*1\s+WHERE `?userID/', $authText) === 0);
+
+// =============================================================================
 head('Nothing went wrong behind the pages, and everything is put back');
 // =============================================================================
 $log  = (string) @file_get_contents($child . $sep . 'php-errors.log');
@@ -4001,7 +4150,7 @@ foreach ($six as $who) {
 }
 $left      = leftReadable(array_merge($everyCode, $everyKey, ['totp_backup_codes']));
 ok('at the end of the whole run: none of the ' . count($everyCode) . ' backup codes and none of the ' . count($everyKey) . ' keys shown is left in readable form in any activity record, session or log',
-    count($everyCode) === 200 && count($everyKey) === 19 && $left === [], count($everyCode) . ' codes, ' . count($everyKey) . ' keys; left: ' . implode('; ', array_slice($left, 0, 5)));
+    count($everyCode) === 192 && count($everyKey) === 19 && $left === [], count($everyCode) . ' codes, ' . count($everyKey) . ' keys; left: ' . implode('; ', array_slice($left, 0, 5)));
 
 $before = $state['settings'];
 cleanup();

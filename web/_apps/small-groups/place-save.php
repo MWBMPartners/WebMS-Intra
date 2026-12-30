@@ -197,13 +197,18 @@ $postedPlace = [
     'postcode' => $postcode, 'countryCode' => $countryCode, 'latitude' => $latitude, 'longitude' => $longitude,
     'what3words' => $w3w,
 ];
-if (SmallGroups::placeIsEmpty(SmallGroups::placeOf($postedPlace)) === true) {
-    // A home with no address is not a home: refuse rather than store an empty
-    // entry that a meeting could then point at.
+// A home with no address is not a home: refuse rather than store an empty
+// entry that a meeting could then point at. Asked for a new home here, and for
+// a change on the locked row below, after any box that was not sent has been
+// filled from what is stored.
+$refuseEmpty = static function () use ($formUrl): never {
     $_SESSION['flash_msg']  = 'Enter at least part of the address, a map position or a what3words address.';
     $_SESSION['flash_type'] = 'danger';
     header('Location: ' . $formUrl);
     exit();
+};
+if ($action === 'create' && SmallGroups::placeIsEmpty(SmallGroups::placeOf($postedPlace)) === true) {
+    $refuseEmpty();
 }
 
 // 🏠 The agreement box (#677: the hidden marker says it was drawn).
@@ -288,7 +293,7 @@ if ($action === 'create') {
 $db->begin_transaction();
 try {
     $lock = $db->prepare(
-        'SELECT `addressLine1`, `addressLine2`, `city`, `region`, `postcode`, `countryCode`, `latitude`, `longitude`, '
+        'SELECT `placeLabel`, `addressLine1`, `addressLine2`, `city`, `region`, `postcode`, `countryCode`, `latitude`, `longitude`, '
         . '`what3words`, `placeEnteredByID`, `hostUserID`, `placeMapAgreed`, `notAHome` FROM `tblSmallGroupPlaces` '
         . 'WHERE `placeID` = ? AND `groupID` = ? AND `siteID` = ? AND `isActive` = 1 FOR UPDATE'
     );
@@ -311,6 +316,35 @@ try {
         return;
     }
     $storedHost = $locked['hostUserID'] !== null ? (int) $locked['hostUserID'] : null;
+    // 🙈 #1086, D-306: a switched-off host's home is not shown to anybody, so
+    //    nothing about it is changed either; only Remove, a deliberate act,
+    //    deletes it. No form is drawn for it, so this is a stale or made post.
+    if (SmallGroups::hostIsSwitchedOff((int) ($storedHost ?? 0)) === true) {
+        $db->rollback();
+        $_SESSION['flash_msg']  = 'That home is not shown at the moment, so nothing about it was changed.';
+        $_SESSION['flash_type'] = 'warning';
+        header('Location: ' . $groupUrl);
+        exit();
+    }
+    // A box that was not sent keeps what is stored (#677): only a field that
+    // ARRIVED may change the home.
+    if (array_key_exists('placeLabel', $_POST) === false) {
+        $label = $locked['placeLabel'];
+    }
+    foreach (SmallGroups::PLACE_COLUMNS as $column) {
+        if (array_key_exists($column, $_POST) === false) {
+            $postedPlace[$column] = $locked[$column];
+        }
+    }
+    [
+        'addressLine1' => $addressLine1, 'addressLine2' => $addressLine2, 'city' => $city, 'region' => $region,
+        'postcode' => $postcode, 'countryCode' => $countryCode, 'latitude' => $latitude, 'longitude' => $longitude,
+        'what3words' => $w3w,
+    ] = $postedPlace;
+    if (SmallGroups::placeIsEmpty(SmallGroups::placeOf($postedPlace)) === true) {
+        $db->rollback();
+        $refuseEmpty();
+    }
     $hostPick   = SmallGroups::hostFromPost($siteId, $groupId, $storedHost, $canManage, $userId, $_POST);
     if ($hostPick['ok'] === false) {
         $db->rollback();

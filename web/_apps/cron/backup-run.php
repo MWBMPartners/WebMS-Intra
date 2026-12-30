@@ -83,7 +83,8 @@ use Portal\Core\ScheduledJobs;
 // sign-in page. An empty stored token refuses everything, so a portal that
 // never set one cannot be triggered by a guess.
 $expected = (string) (App::settings()['maintenance']['cronToken'] ?? '');
-$supplied = (string) ($_GET['token'] ?? '');
+// A list (?token[]=x) counts as no token: turning it into text prints a PHP warning.
+$supplied = is_string($_GET['token'] ?? null) === true ? $_GET['token'] : '';
 if ($expected === '' || is_string($supplied) === false || hash_equals($expected, $supplied) === false) {
     http_response_code(403);
     header('Content-Type: application/json');

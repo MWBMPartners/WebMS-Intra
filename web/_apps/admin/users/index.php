@@ -37,6 +37,7 @@
 declare(strict_types=1);
 
 use Portal\Core\AccountGuard;
+use Portal\Core\AccountMerge;
 use Portal\Core\App;
 use Portal\Core\AppRegistry;
 use Portal\Core\Auth;
@@ -285,9 +286,63 @@ if ($actorGlobal === true) {
         'SELECT COUNT(*) AS cnt FROM tblUsers u '
         . 'WHERE NOT EXISTS (SELECT 1 FROM tblUserSites us WHERE us.userID = u.userID) '
         . 'AND NOT ' . GdprEraser::emptiedAccountSql('u')
+        // #1145: nor one merged away, by the one definition.
+        . ' AND NOT ' . AccountMerge::mergedAwaySql('u')
     );
     if ($unplacedResult !== false) {
         $unplacedCount = (int) ($unplacedResult->fetch_assoc()['cnt'] ?? 0);
+    }
+}
+
+// 🔑 #729: what each account on this page HAS to sign in with, so the Edit dialog
+//    does not offer to "keep" a password that is not there. It states what is
+//    recorded and promises no way in (#982): a link works only while that
+//    sign-in is set up, and D-018 decides what the save will refuse. If it
+//    cannot be read, nothing is claimed (data-password stays empty).
+$signInFacts = [];
+$pageIds     = array_map(static fn (array $u): int => (int) $u['userID'], $users);
+if ($pageIds !== []) {
+    $idList = implode(',', $pageIds); // whole numbers only
+    try {
+        $usable = $rowsFor = $passkeys = $links = [];
+        foreach ($mysqli->query('SELECT `userID`, SUM(`passwordHash` <> \'\') AS `usable` FROM `tblLocalAccounts` WHERE `userID` IN (' . $idList . ') GROUP BY `userID`') as $r) {
+            $rowsFor[(int) $r['userID']] = true;
+            $usable[(int) $r['userID']]  = (int) $r['usable'] > 0;
+        }
+        foreach ($mysqli->query('SELECT `userID`, COUNT(*) AS `n` FROM `tblWebAuthnCredentials` WHERE `userID` IN (' . $idList . ') GROUP BY `userID`') as $r) {
+            $passkeys[(int) $r['userID']] = (int) $r['n'];
+        }
+        foreach ($mysqli->query('SELECT `userID`, `provider` FROM `tblLinkedAccounts` WHERE `userID` IN (' . $idList . ')') as $r) {
+            $links[(int) $r['userID']][(string) $r['provider']] = true;
+        }
+        $providers = ['ms365' => ['Microsoft', Auth::isMS365Configured()], 'google' => ['Google', Auth::isGoogleConfigured()]];
+        foreach ($pageIds as $id) {
+            if (($usable[$id] ?? false) === true) {
+                $signInFacts[$id] = ['password' => '1', 'note' => ''];
+                continue;
+            }
+            $has = [];
+            if (($passkeys[$id] ?? 0) > 0) {
+                $has[] = $passkeys[$id] === 1 ? 'a passkey' : $passkeys[$id] . ' passkeys';
+            }
+            foreach (array_keys($links[$id] ?? []) as $provider) {
+                [$name, $setUp] = $providers[$provider] ?? ['another service', false];
+                $has[] = 'a link to ' . ($name === 'another service' ? $name : 'a ' . $name . ' account')
+                    . ($setUp === true ? '' : ' (that sign-in is not set up here)');
+            }
+            $note = 'This account has no password.'
+                . ($has === [] ? ' No passkey or linked Microsoft or Google account is recorded either.' : ' It has ' . implode(' and ', $has) . '.');
+            if (($rowsFor[$id] ?? false) === true) {
+                $note .= ' Typing one here sets one.';
+            } elseif ($has !== []) {
+                $note .= ' A password cannot be added to it here.';
+            } else {
+                $note .= ' You can type one here; saving says why if it cannot be stored.';
+            }
+            $signInFacts[$id] = ['password' => '0', 'note' => $note];
+        }
+    } catch (\Throwable $unread) {
+        $signInFacts = [];
     }
 }
 
@@ -532,6 +587,8 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                             data-active="<?php echo $isActive ? '1' : '0'; ?>"
                             data-admin="<?php echo $isAdmin ? '1' : '0'; ?>"
                             data-rootadmin="<?php echo $isRoot ? '1' : '0'; ?>"
+                            data-password="<?php echo htmlspecialchars($signInFacts[$uid]['password'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                            data-signin="<?php echo htmlspecialchars($signInFacts[$uid]['note'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                             aria-label="Edit <?php echo $whoLabel; ?>">
                         <i class="fa-solid fa-pen me-1" aria-hidden="true"></i>Edit
                     </button>
@@ -780,8 +837,9 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label">New Password</label>
-                            <input type="password" class="form-control" name="password"
-                                   placeholder="Leave blank to keep current"
+                            <div class="small text-muted mb-1" id="edit-signin-note" hidden></div>
+                            <input type="password" class="form-control" name="password" id="edit-password"
+                                   placeholder="Leave blank to change nothing"
                                    minlength="<?php echo (int) $policy['minLength']; ?>"
                                    maxlength="<?php echo (int) $policy['maxLength']; ?>"
                                    data-portal-password-input>
@@ -796,6 +854,12 @@ $offboardingOpens = AppRegistry::isEnabled('offboarding');
                             </div>
                         </div>
                         <div class="col-12">
+                            <?php // 🔐 D-305: said BEFORE, shown by the script below only while an account that is off has Active ticked. The same words for every administrator: it states a rule, no fact about this person. ?>
+                            <div class="alert alert-warning small py-2" id="edit-return-note" hidden>
+                                Switching this account on again does not give back administrator rights over the whole portal:
+                                any Admin or Root Admin tick is removed, including one made now. To give it back, save first,
+                                then edit the account again.
+                            </div>
                             <div class="form-check form-check-inline">
                                 <input class="form-check-input" type="checkbox" name="isActive" value="1" id="edit-active">
                                 <label class="form-check-label" for="edit-active">Active</label>
@@ -835,6 +899,16 @@ editUserModal.addEventListener('show.bs.modal', function (event) {
     document.getElementById('edit-emailAddress').value  = btn.getAttribute('data-email');
     document.getElementById('edit-phoneNumber').value   = btn.getAttribute('data-phone');
     document.getElementById('edit-active').checked      = btn.getAttribute('data-active') === '1';
+    // #729: only an account that HAS a password is offered "keep current".
+    var has  = btn.getAttribute('data-password');
+    var note = document.getElementById('edit-signin-note');
+    note.textContent = btn.getAttribute('data-signin');
+    note.hidden = note.textContent === '';
+    document.getElementById('edit-password').placeholder = has === '1' ? 'Leave blank to keep current'
+        : (has === '0' ? 'Leave blank to add no password' : 'Leave blank to change nothing');
+    // D-305: the warning belongs to an account that is off and is being switched on.
+    editUserModal.setAttribute('data-was-off', btn.getAttribute('data-active') === '1' ? '0' : '1');
+    document.getElementById('edit-return-note').hidden = true;
     // 🛡️ #518: the Admin box (like the Root Admin box below it) is only
     // drawn for a global administrator now. Without this null check, the
     // WHOLE Edit dialog would throw and stop populating the moment a
@@ -848,6 +922,10 @@ editUserModal.addEventListener('show.bs.modal', function (event) {
     if (rootEl !== null) {
         rootEl.checked = btn.getAttribute('data-rootadmin') === '1';
     }
+});
+document.getElementById('edit-active').addEventListener('change', function () {
+    document.getElementById('edit-return-note').hidden =
+        !(this.checked && editUserModal.getAttribute('data-was-off') === '1');
 });
 </script>
 

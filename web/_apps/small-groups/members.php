@@ -80,6 +80,24 @@ if ($stmtUsers !== false) {
 }
 
 
+// 🏠 #1086, D-168: whose homes this group meets in. Removing such a member
+//    deletes that home, and for a switched-off account the pages do not show it,
+//    so the remove button has to say so before it is pressed.
+$homeHosts = [];
+$stmtHosts = $db->prepare(
+    'SELECT `hostUserID` FROM `tblSmallGroups` WHERE `groupID` = ? AND `siteID` = ? AND `hostUserID` IS NOT NULL '
+    . 'UNION SELECT `hostUserID` FROM `tblSmallGroupPlaces` WHERE `groupID` = ? AND `siteID` = ? AND `isActive` = 1 AND `hostUserID` IS NOT NULL'
+);
+if ($stmtHosts !== false) {
+    $stmtHosts->bind_param('iiii', $groupId, $siteId, $groupId, $siteId);
+    $stmtHosts->execute();
+    $result = $stmtHosts->get_result();
+    while ($h = $result->fetch_assoc()) {
+        $homeHosts[(int) $h['hostUserID']] = true;
+    }
+    $stmtHosts->close();
+}
+
 $pageTitle   = 'Members — ' . $group['groupName'];
 $pageSection = 'small-groups';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Small Groups' => Site::url('small-groups'), (string) $group['groupName'] => Site::url('small-groups/group') . '?id=' . $groupId, 'Members' => ''];
@@ -169,9 +187,23 @@ $csrf = $esc(Auth::csrfToken());
         <div class="portal-data-row"><div class="col-12 text-muted">No active members yet.</div></div>
     <?php endif; ?>
     <?php foreach ($active as $m): ?>
+        <?php
+        $switchedOff   = SmallGroups::hostIsSwitchedOff((int) $m['userID']);
+        $losesHome     = $switchedOff === true && isset($homeHosts[(int) $m['userID']]) === true;
+        $removeConfirm = 'Remove this member from the group?';
+        if ($losesHome === true) {
+            $removeConfirm = 'This account is switched off and their home is one of this group\'s meeting places. '
+                . 'Removing them deletes that home\'s address for good: it will not come back if the account is switched on again. '
+                . 'Remove this member from the group?';
+        }
+        ?>
         <div class="portal-data-row">
             <div class="col-12 col-md-4">
-                <strong><?php echo $esc($m['fullName']); ?></strong><br>
+                <strong><?php echo $esc($m['fullName']); ?></strong>
+                <?php if ($switchedOff === true): ?>
+                    <span class="badge bg-secondary portal-account-off">Account switched off</span>
+                <?php endif; ?>
+                <br>
                 <small class="text-muted"><?php echo $esc($m['emailAddress']); ?></small>
             </div>
             <div class="col-6 col-md-3">
@@ -198,7 +230,7 @@ $csrf = $esc(Auth::csrfToken());
                     <input type="hidden" name="action" value="remove">
                     <input type="hidden" name="groupID" value="<?php echo $groupId; ?>">
                     <input type="hidden" name="membershipID" value="<?php echo (int) $m['membershipID']; ?>">
-                    <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Remove this member from the group?" title="Remove">
+                    <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="<?php echo $esc($removeConfirm); ?>"<?php echo $losesHome === true ? ' data-confirm-destructive="true"' : ''; ?> title="Remove">
                         <i class="fa-solid fa-user-minus"></i>
                     </button>
                 </form>

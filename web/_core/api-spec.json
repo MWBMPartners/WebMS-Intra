@@ -9840,7 +9840,7 @@
           "Users"
         ],
         "summary": "Update a user (v1; PATCH-style)",
-        "description": "Admin ALWAYS required in both modes — bearer additionally needs `users:write` **and** the `api.users.update.enabled` flag, seeded `'false'`. Email and password are excluded from v1. A session caller can never deactivate their own account through this endpoint. **Legacy alias:** `POST /api/users/update?id={id}`, which reaches the same handler and the same `api.users.update.enabled` switch.",
+        "description": "Admin ALWAYS required in both modes — bearer additionally needs `users:write` **and** the `api.users.update.enabled` flag, seeded `'false'`. Email and password are excluded from v1. A session caller can never deactivate their own account through this endpoint. **Switching an account on** (`isActive` false to true) removes administrator rights over the whole portal, even if `isAdmin: true` is in the same request (send it in a later one), marks any open offboarding as undone and, where there was one, cancels any erasure request still waiting, even one the person made themselves (they must ask again if they still want it). A person who was never offboarded keeps their own request. It answers 409, changing nothing, while an erasure of the account is being carried out. **Legacy alias:** `POST /api/users/update?id={id}`, which reaches the same handler and the same `api.users.update.enabled` switch.",
         "security": [
           {
             "bearerAuth": []
@@ -9938,6 +9938,16 @@
                   "type": "string"
                 },
                 "example": "GET, POST, PUT, PATCH"
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, and nothing was changed: the change would leave nobody able to administer the portal, or the account was to be switched on while an erasure of it is being carried out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
               }
             }
           },
@@ -9967,7 +9977,7 @@
           "Users"
         ],
         "summary": "Update a user (v1; PATCH-style)",
-        "description": "Admin ALWAYS required in both modes — bearer additionally needs `users:write` **and** the `api.users.update.enabled` flag, seeded `'false'`. Email and password are excluded from v1. A session caller can never deactivate their own account through this endpoint. **Legacy alias:** `POST /api/users/update?id={id}`, which reaches the same handler and the same `api.users.update.enabled` switch.",
+        "description": "Admin ALWAYS required in both modes — bearer additionally needs `users:write` **and** the `api.users.update.enabled` flag, seeded `'false'`. Email and password are excluded from v1. A session caller can never deactivate their own account through this endpoint. **Switching an account on** (`isActive` false to true) removes administrator rights over the whole portal, even if `isAdmin: true` is in the same request (send it in a later one), marks any open offboarding as undone and, where there was one, cancels any erasure request still waiting, even one the person made themselves (they must ask again if they still want it). A person who was never offboarded keeps their own request. It answers 409, changing nothing, while an erasure of the account is being carried out. **Legacy alias:** `POST /api/users/update?id={id}`, which reaches the same handler and the same `api.users.update.enabled` switch.",
         "security": [
           {
             "bearerAuth": []
@@ -10065,6 +10075,16 @@
                   "type": "string"
                 },
                 "example": "GET, POST, PUT, PATCH"
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, and nothing was changed: the change would leave nobody able to administer the portal, or the account was to be switched on while an erasure of it is being carried out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1ErrorEnvelope"
+                }
               }
             }
           },
@@ -12206,7 +12226,7 @@
           "Legacy Alias"
         ],
         "summary": "Change a member account",
-        "description": "The legacy address of `PUT`/`PATCH /api/v1/users/{id}`, reaching the same handler. **This address does work**, with the account number in `?id=` or as `userID` in the body.\n\n**A signed-in caller must be an administrator.** A bearer key is gated by the `users:write` scope alone -- nothing in the key path performs an administrator test -- plus the `api.users.update.enabled` switch, **which ships switched off**.\n\nAt least one of `fullName`, `isActive`, `isAdmin` or `isSiteAdmin` must be sent. **`isAdmin` is read only for a signed-in caller** and ignored for a bearer key -- so a key sending only `isAdmin` is refused for having sent nothing to change.\n\n**A request that changes nothing writes nothing** and answers 200 with the stored values, on purpose, so re-sending a value cannot overwrite somebody else's concurrent change. Note the limit this leaves: a field that IS changing is read and then written two statements apart, without locking the row.\n\n**`emailAddress` and any password field are silently ignored.** You cannot deactivate your own account through this endpoint.",
+        "description": "The legacy address of `PUT`/`PATCH /api/v1/users/{id}`, reaching the same handler. **This address does work**, with the account number in `?id=` or as `userID` in the body.\n\n**A signed-in caller must be an administrator.** A bearer key is gated by the `users:write` scope alone -- nothing in the key path performs an administrator test -- plus the `api.users.update.enabled` switch, **which ships switched off**.\n\nAt least one of `fullName`, `isActive`, `isAdmin` or `isSiteAdmin` must be sent. **`isAdmin` is read only for a signed-in caller** and ignored for a bearer key -- so a key sending only `isAdmin` is refused for having sent nothing to change.\n\n**A request that changes nothing writes nothing** and answers 200 with the stored values, on purpose, so re-sending a value cannot overwrite somebody else's concurrent change. Note the limit this leaves: a field that IS changing is read and then written two statements apart, without locking the row.\n\n**`emailAddress` and any password field are silently ignored.** You cannot deactivate your own account through this endpoint. **Switching an account on** (`isActive` false to true) removes administrator rights over the whole portal, even if `isAdmin: true` is in the same request (send it in a later one), marks any open offboarding as undone and, where there was one, cancels any erasure request still waiting, even one the person made themselves (they must ask again if they still want it). A person who was never offboarded keeps their own request. It answers 409, changing nothing, while an erasure of the account is being carried out.",
         "security": [
           {
             "bearerAuth": []
@@ -12307,6 +12327,9 @@
           },
           "404": {
             "description": "No such account with active membership of this organisation, or it is beyond the caller's reach. The two are deliberately indistinguishable."
+          },
+          "409": {
+            "description": "Refused, and nothing was changed: the change would leave nobody able to administer the portal, or the account was to be switched on while an erasure of it is being carried out."
           },
           "429": {
             "description": "The bearer key's rate limit. A `Retry-After` header says how long to wait."

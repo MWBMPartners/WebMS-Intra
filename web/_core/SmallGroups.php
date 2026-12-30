@@ -88,7 +88,73 @@ final class SmallGroups
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
-        return $row !== null ? $row : null;
+        return $row !== null ? self::hideIfHostOff($row) : null;
+    }
+
+    // -------------------------------------------------------------------------
+    // 🙈 A switched-off host's home is hidden (#1086; D-306)
+    // -------------------------------------------------------------------------
+
+    /** What a page says in place of a hidden home's address. */
+    public const HIDDEN_PLACE_WORDS = 'Held at a home that is not shown at the moment.';
+
+    /** What a hidden home is called in a list of places. */
+    public const HIDDEN_PLACE_NAME = 'A home not shown at the moment';
+
+    /**
+     * Is this named host's account switched off? No host (0) is "no". An
+     * account that cannot be found or asked about counts as switched off: the
+     * safe direction for a home address.
+     */
+    public static function hostIsSwitchedOff(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        $stmt = self::db()->prepare('SELECT `isActive` FROM `tblUsers` WHERE `userID` = ? LIMIT 1');
+        if ($stmt === false) {
+            return true;
+        }
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row === null || (int) $row['isActive'] !== 1;
+    }
+
+    /**
+     * 🙈 THE ONE PLACE a place is hidden (#1086; D-306). Every read of a group
+     * row or a listed home in this class passes through here: where its named
+     * host's account is switched off, the address, position, what3words,
+     * country and short name come back blank, with `placeHidden` = true.
+     *
+     * NOTHING IS WRITTEN, so the home comes back by itself when the account is
+     * switched on again. The other side of that: a row from here must never be
+     * written back to the database (save.php and place-save.php read the
+     * stored row again, under a lock). `hostUserID` stays, because who may
+     * change the place still depends on it.
+     *
+     * People removed from the organisation whose account is still switched on
+     * are not covered (D-193).
+     *
+     * @param array<string,mixed> $row
+     *
+     * @return array<string,mixed>
+     */
+    public static function hideIfHostOff(array $row): array
+    {
+        if (self::hostIsSwitchedOff((int) ($row['hostUserID'] ?? 0)) === false) {
+            return $row;
+        }
+        foreach ([...self::PLACE_COLUMNS, 'placeLabel'] as $column) {
+            if (array_key_exists($column, $row) === true) {
+                $row[$column] = null;
+            }
+        }
+        $row['placeHidden'] = true;
+
+        return $row;
     }
 
     /**
@@ -128,7 +194,7 @@ final class SmallGroups
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
-        return $rows;
+        return array_map(self::hideIfHostOff(...), $rows);
     }
 
     /**
@@ -159,7 +225,7 @@ final class SmallGroups
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
-        return $rows;
+        return array_map(self::hideIfHostOff(...), $rows);
     }
 
     /**
@@ -1486,7 +1552,7 @@ final class SmallGroups
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
 
-        return $rows;
+        return array_map(self::hideIfHostOff(...), $rows);
     }
 
     /**
@@ -1511,7 +1577,7 @@ final class SmallGroups
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
-        return $row !== null ? $row : null;
+        return $row !== null ? self::hideIfHostOff($row) : null;
     }
 
     /**
@@ -1564,6 +1630,11 @@ final class SmallGroups
      */
     public static function placeName(array $place): string
     {
+        // A hidden home has had its name and address blanked (#1086): without
+        // this it would read "no longer recorded", which is untrue.
+        if (($place['placeHidden'] ?? false) === true) {
+            return self::HIDDEN_PLACE_NAME;
+        }
         $label = trim((string) ($place['placeLabel'] ?? ''));
         if ($label !== '') {
             return $label;

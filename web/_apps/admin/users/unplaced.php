@@ -44,6 +44,10 @@
  * GdprEraser::emptiedAccountSql(), the one definition; the save handler
  * refuses such an account too.
  *
+ * Nor is an account MERGED AWAY into another (#1145): it cannot be changed by
+ * anybody, so there is nothing to place. AccountMerge::mergedAwaySql() is the
+ * one definition, the same one the upgrade page's count uses.
+ *
  * WHAT THIS PAGE CANNOT DO
  * -------------------------------------------------------------------------
  * It cannot guess which organisation an account should go into — that
@@ -65,6 +69,7 @@
 declare(strict_types=1);
 
 use Portal\Core\AccountGuard;
+use Portal\Core\AccountMerge;
 use Portal\Core\Auth;
 use Portal\Core\GdprEraser;
 use Portal\Core\Site;
@@ -98,7 +103,7 @@ $totalUnplaced = 0;
 $countResult = $mysqli->query(
     'SELECT COUNT(*) AS cnt FROM tblUsers u '
     . 'WHERE NOT EXISTS (SELECT 1 FROM tblUserSites us WHERE us.userID = u.userID) '
-    . 'AND NOT ' . GdprEraser::emptiedAccountSql('u')
+    . 'AND NOT ' . GdprEraser::emptiedAccountSql('u') . ' AND NOT ' . AccountMerge::mergedAwaySql('u')
 );
 if ($countResult !== false) {
     $totalUnplaced = (int) ($countResult->fetch_assoc()['cnt'] ?? 0);
@@ -108,7 +113,7 @@ $accounts = [];
 $listResult = $mysqli->query(
     'SELECT u.userID, u.fullName, u.emailAddress, u.isActive, u.createdAt FROM tblUsers u '
     . 'WHERE NOT EXISTS (SELECT 1 FROM tblUserSites us WHERE us.userID = u.userID) '
-    . 'AND NOT ' . GdprEraser::emptiedAccountSql('u') . ' '
+    . 'AND NOT ' . GdprEraser::emptiedAccountSql('u') . ' AND NOT ' . AccountMerge::mergedAwaySql('u') . ' '
     . 'ORDER BY u.fullName ASC LIMIT 500'
 );
 if ($listResult !== false) {

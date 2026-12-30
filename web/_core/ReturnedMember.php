@@ -4,15 +4,17 @@
  * -----------------------------------------------------------------------------
  * ReturnedMember: what it means that an offboarded person has COME BACK 🔙
  * -----------------------------------------------------------------------------
- * The ONE place that records the return of a person who was offboarded and
- * calls off the erasure that offboarding filed (#1152). There are TWO routes
- * back: the Rehire button (`offboarding/rehire.php`) and the Active tick on
- * Admin, Users (`admin/users/save.php`). Until #1152 only Rehire did this, so a
- * person brought back with the tick still had a waiting erasure request, an
- * offboarding row with no `rehiredAt` (so the offboarding list went on offering
- * Rehire) and, in the `after_undo_window` mode, could be erased by the nightly
- * sweep while signed in as a current member. Two routes with two rules is how
- * that happened; both now call this.
+ * The ONE place that decides what coming back means: administrator rights over
+ * the whole portal are removed (D-305), the return of an offboarded person is
+ * recorded and any erasure request still waiting for them is cancelled (#1152). There
+ * are THREE routes that switch an account back on: the Rehire button
+ * (`offboarding/rehire.php`), the Active tick on Admin, Users
+ * (`admin/users/save.php`) and the users API (`users/api/update.php`). All
+ * three call `comeBack()`. Routes with their own rules are how it went wrong:
+ * until #1152 the Active tick left a waiting erasure request alive, and until
+ * #1283 the API did too and every route gave old powers back.
+ *
+ * It also holds the ONE rule for the undo window (#1054): `undoWindowOpen()`.
  *
  * CALL IT INSIDE THE CALLER'S TRANSACTION, after the account has been switched
  * on, so that a failure rolls the whole return back and the request is never
@@ -53,15 +55,92 @@ namespace Portal\Core;
 
 final class ReturnedMember
 {
+    /** The fault record() throws while an erasure run is under way; the API turns it into a 409. */
+    public const BUSY = 'an erasure run is already under way for this account';
+
+    /**
+     * Said to the administrator, and (lower-cased) kept in the activity record,
+     * whenever a tick really was removed. It says nothing about who had it
+     * before: the same words serve a tick posted with the very save that
+     * switched the account on, which was never given.
+     */
+    public const PORTAL_WORDS = 'Administrator rights over the whole portal were not given back with the account.';
+
+    /** The `offboarding.undo_window_days` setting; 0 is allowed (no undo), nonsense reads as 7. */
+    public static function undoWindowDays(): int
+    {
+        $days = (int) (App::settings('offboarding.undo_window_days') ?? 7);
+
+        return $days < 0 ? 7 : $days;
+    }
+
+    /**
+     * ⏳ THE ONE RULE (#1054): the window is open until the offboarding moment
+     * plus N × 24 hours. The list, the person's page, Rehire and the nightly
+     * sweep all ask this, on PHP's clock, so the sweep can never erase while a
+     * page still offers Rehire. Rehire used to count whole calendar days, which
+     * allowed up to a day longer than the list showed. With 0 days it is never
+     * open. A moment that cannot be read counts as OPEN: the sweep then leaves
+     * the person alone, and erasing is the mistake that cannot be taken back.
+     *
+     * @param string   $offboardedAt `tblOffboarding.offboardedAt`, stored in UTC.
+     * @param int|null $now          Unix time; only a test passes it.
+     */
+    public static function undoWindowOpen(string $offboardedAt, int $days, ?int $now = null): bool
+    {
+        if ($days <= 0) {
+            return false;
+        }
+        $left = I18n::momentTimestamp($offboardedAt);
+
+        return $left === null || ($now ?? time()) < $left + $days * 86400;
+    }
+
+    /**
+     * 🔙 Everything that must happen when an account that was OFF has been
+     * switched ON. Call it inside the caller's transaction, AFTER the account
+     * row has been written, so that whatever that save posted about
+     * administrator rights is overruled: giving them back is a second,
+     * separate save (D-305).
+     *
+     * Organisation memberships are NOT touched here: Rehire and the Active tick
+     * each switch their own, through Memberships, and the API can only reach an
+     * account whose membership is already on.
+     *
+     * @return array{portalCleared: bool, marked: int, cancelled: int}
+     *
+     * @throws \RuntimeException BUSY, an erased or merged account, any database
+     *                          fault: the caller rolls back.
+     */
+    public static function comeBack(\mysqli $db, int $userId, ?int $actorId, ?int $offboardingId = null): array
+    {
+        // 🛡️ A backstop, whoever calls: an erased or merged-away account is never
+        //    changed (#977, #1064). Every caller refuses one earlier, in words.
+        if (AccountGuard::checkNotErased($userId, 'switch account #' . $userId . ' back on') !== AccountGuard::ALLOW) {
+            throw new \RuntimeException('this account is never changed');
+        }
+        $returned = self::record($db, $userId, $actorId, $offboardingId);
+
+        $stmt = $db->prepare(
+            'UPDATE `tblUsers` SET `isAdmin` = 0, `isRootAdmin` = 0 WHERE `userID` = ? AND (`isAdmin` <> 0 OR `isRootAdmin` <> 0)'
+        );
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $returned['portalCleared'] = $stmt->affected_rows > 0;
+        $stmt->close();
+
+        return $returned;
+    }
+
     /**
      * @param \mysqli  $db           The caller's connection, inside its transaction.
      * @param int      $userId       The account that has come back.
-     * @param int      $actorId      The administrator who brought them back.
+     * @param int|null $actorId      The administrator who brought them back (null: an API key).
      * @param int|null $offboardingId The row being undone (Rehire), or null for "every open row".
      *
      * @return array{marked: int, cancelled: int} Rows marked, requests cancelled.
      */
-    public static function record(\mysqli $db, int $userId, int $actorId, ?int $offboardingId = null): array
+    public static function record(\mysqli $db, int $userId, ?int $actorId, ?int $offboardingId = null): array
     {
         if ($userId <= 0) {
             return ['marked' => 0, 'cancelled' => 0];
@@ -81,7 +160,7 @@ final class ReturnedMember
         $running = $busy->get_result()->fetch_row();
         $busy->close();
         if ($running !== null) {
-            throw new \RuntimeException('an erasure run is already under way for this account');
+            throw new \RuntimeException(self::BUSY);
         }
 
         $marked = 0;

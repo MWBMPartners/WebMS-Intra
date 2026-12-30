@@ -90,6 +90,7 @@ $show = [
             <div><strong>Press Save Changes</strong></div>
         </div>
     </div>
+    <p class="small text-secondary">Two-step sign-in (a code from an app on your phone) is also managed on this page. Each code works once. To switch it off you type your password; if your account has no password, sign in again first and type a code from your app.</p>
     <h3 class="h5 mt-4">How to change your password</h3>
     <div class="list-group list-group-flush mb-3">
         <div class="list-group-item d-flex gap-3 align-items-start">

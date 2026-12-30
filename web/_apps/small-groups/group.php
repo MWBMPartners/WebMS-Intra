@@ -254,6 +254,8 @@ $dayNames = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5
                     <p class="text-muted mb-0 portal-next-meeting-hidden"><i class="fa-solid fa-lock me-1"></i>Where it meets is shown only to the people the group's leaders have chosen.</p>
                 <?php elseif ($nextPlaceGone === true): ?>
                     <p class="text-muted mb-0">At a place no longer recorded.</p>
+                <?php elseif ($nextPlace !== null && ($nextPlace['placeHidden'] ?? false) === true): ?>
+                    <p class="text-muted mb-0 portal-place-hidden"><?php echo $esc(SmallGroups::HIDDEN_PLACE_WORDS); ?></p>
                 <?php elseif ($nextPlace !== null): ?>
                     <?php portal_location_display([
                         'address' => [
@@ -321,6 +323,10 @@ $dayNames = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5
                     'mapId'   => 'sgMap',
                     'label'   => 'Meeting location',
                 ]); ?>
+                <?php if ($locVisible === true && ($group['placeHidden'] ?? false) === true): ?>
+                    <p class="mb-1"><strong>Meeting location</strong></p>
+                    <p class="text-muted small mb-1 portal-place-hidden"><?php echo $esc(SmallGroups::HIDDEN_PLACE_WORDS); ?></p>
+                <?php endif; ?>
                 <?php if ($hasPin === true && $showMap === false): ?>
                     <p class="small text-secondary mb-1 portal-place-no-map">No map is shown: a map is drawn by
                         OpenStreetMap, an outside company, and appears only when the member whose home this meeting
@@ -355,6 +361,9 @@ $dayNames = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5
                                 'mapId'   => 'sgPlaceMap' . $plId,
                                 'label'   => SmallGroups::placeName($pl),
                             ]); ?>
+                            <?php if (($pl['placeHidden'] ?? false) === true): ?>
+                                <p class="text-muted small mb-1 portal-place-hidden"><?php echo $esc(SmallGroups::HIDDEN_PLACE_WORDS); ?></p>
+                            <?php endif; ?>
                             <?php if ($pl['latitude'] !== null && $pl['longitude'] !== null && ($placeMapShown[$plId] ?? false) === false): ?>
                                 <p class="small text-secondary mb-1 portal-place-no-map">No map is shown: it appears only when the
                                     member whose home it is has agreed to it, or it is marked as not anybody's home,

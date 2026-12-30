@@ -54,7 +54,8 @@ use Portal\Core\Workflow;
 // so this endpoint is inert until an admin explicitly sets
 // workflows.cron_token.
 // -----------------------------------------------------------------------------
-$incoming = (string) ($_GET['key'] ?? '');
+// A list (?key[]=x) counts as no token: turning it into text prints a PHP warning.
+$incoming = is_string($_GET['key'] ?? null) === true ? $_GET['key'] : '';
 $expected = (string) (Settings::get('workflows.cron_token', '') ?? '');
 if ($expected === '' || hash_equals($expected, $incoming) === false) {
     http_response_code(403);

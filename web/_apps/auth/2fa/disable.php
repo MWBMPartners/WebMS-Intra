@@ -5,8 +5,11 @@
  * Auth — Disable TOTP 2FA
  * -----------------------------------------------------------------------------
  * Allows authenticated users to disable their two-factor authentication.
- * Requires password confirmation for security (current_password field,
- * verified against tblLocalAccounts before TOTP is disabled — #B5b).
+ * An account with a password confirms it (current_password, checked against
+ * tblLocalAccounts, #B5b). An account with NO password (Microsoft, Google or
+ * passkey only) could never switch it off (#624): it now needs a sign-in
+ * within the last five minutes (D-289) AND a current code from the
+ * authenticator app. Both count wrong tries in the same limit.
  *
  * @package   Portal\Auth
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -21,6 +24,7 @@ declare(strict_types=1);
 
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\SelfServicePassword;
 use Portal\Core\Site;
 
 // 🛡️ POST only
@@ -53,42 +57,73 @@ $userId = (int) ($_SESSION['user_id'] ?? 0);
 // "something you know" immediately before it takes effect. Uses the same
 // password_verify() check against tblLocalAccounts.passwordHash that
 // Auth::loginLocal() and account/change-password.php use.
-$currentPassword = (string) ($_POST['current_password'] ?? '');
-
-$pwStmt = $mysqli->prepare('SELECT passwordHash FROM tblLocalAccounts WHERE userID = ? LIMIT 1');
-if ($pwStmt === false) {
+$passwordState = Auth::passwordState($mysqli, $userId);
+if ($passwordState === null) {
     header('Location: ' . Site::url('account') . '?error=db');
     exit();
 }
-$pwStmt->bind_param('i', $userId);
-$pwStmt->execute();
-$pwRow = $pwStmt->get_result()->fetch_assoc();
-$pwStmt->close();
+$hasPassword = ($passwordState === Auth::PASSWORD_USABLE);
 
-if ($pwRow === null || ($pwRow['passwordHash'] ?? '') === '') {
-    // 🚫 No local password to confirm against (SSO/passkey-only account) —
-    // fail CLOSED rather than silently skipping the re-auth check.
-    Logger::activity('TotpDisableFailed', 'Disable refused — no local password to confirm', $userId);
-    header('Location: ' . Site::url('account') . '?error=totp_nopw');
+// 🚫 No password to confirm against: a session alone must not be enough, so a
+//    sign-in within the last five minutes is asked first (#624, D-289).
+if ($hasPassword === false && SelfServicePassword::recentlyProvedThemselves($userId) === false) {
+    header('Location: ' . Site::url('account') . '?error=needs_sign_in');
     exit();
 }
 
-// 🚦 Five wrong current passwords per ACCOUNT in 15 minutes, SHARED with the
-//    "change password" card (#598 item 5), so guessing cannot be split
-//    between the two pages for ten tries. Asked BEFORE password_verify(), so
-//    a refused try checks nothing. This page used to allow unlimited guesses
-//    from a borrowed session. See Auth::PASSWORD_CHECK_FAMILY.
+// 🚦 Five wrong tries per ACCOUNT in 15 minutes, SHARED with the "change
+//    password" card (#598 item 5), so guessing cannot be split between the
+//    two pages for ten tries. Asked BEFORE anything is checked, so a refused
+//    try checks nothing. This page used to allow unlimited guesses from a
+//    borrowed session. See Auth::PASSWORD_CHECK_FAMILY.
 if (Auth::currentPasswordTriesUsedUp($userId) === true) {
-    Logger::activity('TotpDisableBlocked', 'Too many wrong current passwords; nothing was checked or changed', $userId);
-    header('Location: ' . Site::url('account') . '?error=pw_wait');
+    Logger::activity('TotpDisableBlocked', 'Too many wrong passwords or codes; nothing was checked or changed', $userId);
+    header('Location: ' . Site::url('account') . '?error=' . ($hasPassword === true ? 'pw_wait' : 'totp_wait'));
     exit();
 }
 
-if ($currentPassword === '' || password_verify($currentPassword, $pwRow['passwordHash']) === false) {
-    Auth::recordWrongCurrentPassword($userId);
-    Logger::activity('TotpDisableFailed', 'Incorrect password on 2FA disable attempt', $userId);
-    header('Location: ' . Site::url('account') . '?error=pw_current');
-    exit();
+if ($hasPassword === true) {
+    $given = $_POST['current_password'] ?? '';
+    $currentPassword = is_string($given) === true ? $given : '';
+
+    $pwStmt = $mysqli->prepare('SELECT passwordHash FROM tblLocalAccounts WHERE userID = ? LIMIT 1');
+    if ($pwStmt === false) {
+        header('Location: ' . Site::url('account') . '?error=db');
+        exit();
+    }
+    $pwStmt->bind_param('i', $userId);
+    $pwStmt->execute();
+    $pwRow = $pwStmt->get_result()->fetch_assoc();
+    $pwStmt->close();
+
+    if ($currentPassword === '' || password_verify($currentPassword, (string) ($pwRow['passwordHash'] ?? '')) === false) {
+        Auth::recordWrongCurrentPassword($userId);
+        Logger::activity('TotpDisableFailed', 'Incorrect password on 2FA disable attempt', $userId);
+        header('Location: ' . Site::url('account') . '?error=pw_current');
+        exit();
+    }
+} else {
+    $keyStmt = $mysqli->prepare('SELECT totpSecret FROM tblUsers WHERE userID = ? AND totpEnabled = 1 LIMIT 1');
+    $keyStmt->bind_param('i', $userId);
+    $keyStmt->execute();
+    $keyRow = $keyStmt->get_result()->fetch_assoc();
+    $keyStmt->close();
+    if ($keyRow === null) {
+        header('Location: ' . Site::url('account'));
+        exit();
+    }
+    $typed = (is_string($_POST['code'] ?? null) === true) ? preg_replace('/\s+/', '', $_POST['code']) : '';
+    $claim = Auth::claimAuthenticatorCode($mysqli, $userId, Auth::decrypt((string) $keyRow['totpSecret']), (string) $typed);
+    if ($claim === 'used') {
+        header('Location: ' . Site::url('account') . '?error=totp_used');
+        exit();
+    }
+    if ($claim !== 'ok') {
+        Auth::recordWrongCurrentPassword($userId);
+        Logger::activity('TotpDisableFailed', 'Incorrect authenticator code on 2FA disable attempt', $userId);
+        header('Location: ' . Site::url('account') . '?error=totp_disable_code');
+        exit();
+    }
 }
 
 // 📵 A remembered device skips the code step. One left behind would skip it
@@ -105,6 +140,9 @@ if ($stmt !== false) {
     $stmt->execute();
     $stmt->close();
 }
+
+// The step of the last code goes with the key it belonged to (#624).
+Auth::rememberAuthenticatorStep($mysqli, $userId, null);
 
 // 📋 Remove backup codes
 $delStmt = $mysqli->prepare('DELETE FROM tblTotpBackupCodes WHERE userID = ?');

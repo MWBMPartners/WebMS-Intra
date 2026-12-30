@@ -21,6 +21,7 @@ use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\GdprEraser;
+use Portal\Core\ReturnedMember;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -72,7 +73,7 @@ if ($stmt !== false) {
 //    "nothing to show" outcome the old $db->query() === false path gave,
 //    never a page error.
 
-$undoWindowDays = (int) (App::settings()['offboarding']['undo_window_days'] ?? 7);
+$undoWindowDays = ReturnedMember::undoWindowDays();
 
 // 📋 The message offboarding/do and offboarding/rehire leave for this page
 //    (#982, #985). Both handlers send the administrator back HERE with their
@@ -96,7 +97,7 @@ $csrf = Auth::csrfToken();
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
     <div>
         <h1 class="mb-1"><i class="fa-solid fa-door-open me-2 text-danger"></i>Offboarding</h1>
-        <p class="text-secondary mb-0">Revoke access when a volunteer or staff member leaves. <?php echo $undoWindowDays; ?>-day undo window.</p>
+        <p class="text-secondary mb-0">Revoke access when a volunteer or staff member leaves. <?php echo $undoWindowDays > 0 ? $undoWindowDays . '-day undo window.' : 'No undo window is set, so Rehire is not offered.'; ?></p>
     </div>
     <a href="<?php echo htmlspecialchars(Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-secondary btn-sm">Pick a person in Admin, Users</a>
 </div>
@@ -117,7 +118,7 @@ $csrf = Auth::csrfToken();
                     // (an older return by the Active tick left the row unmarked); no Rehire for it.
                     $isBack  = (int) ($r['accountIsActive'] ?? 0) === 1;
                     $canUndo = $r['rehiredAt'] === null && $isErased === false && $isBack === false &&
-                        (int) \Portal\Core\I18n::momentTimestamp((string) $r['offboardedAt']) > (time() - $undoWindowDays * 86400);
+                        ReturnedMember::undoWindowOpen((string) $r['offboardedAt'], $undoWindowDays);
                 ?>
                     <div class="row py-2 border-bottom align-items-center">
                         <div class="col-md-3">
@@ -142,10 +143,10 @@ $csrf = Auth::csrfToken();
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="offboardingID" value="<?php echo (int) $r['offboardingID']; ?>">
                                     <button type="submit" class="btn btn-outline-success btn-sm"
-                                            data-confirm="Rehire this user? Their account becomes active again, unless it has been erased by then. The next page says how they can sign in.">Rehire</button>
+                                            data-confirm="Rehire this user? Their account becomes active again, unless it has been erased by then. Administrator powers they had, for an organisation or the whole portal, are not given back. The next page says how they can sign in.">Rehire</button>
                                 </form>
                             <?php else: ?>
-                                <span class="small text-muted">Window passed</span>
+                                <span class="small text-muted"><?php echo $undoWindowDays > 0 ? 'Window passed' : 'No undo window'; ?></span>
                             <?php endif; ?>
                         </div>
                     </div>

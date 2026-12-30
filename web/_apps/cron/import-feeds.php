@@ -85,7 +85,8 @@ use Portal\Core\TimeLimit;
 //    comparison is constant-time so that a guess cannot be narrowed down by
 //    how long the refusal takes.
 // -----------------------------------------------------------------------------
-$incoming = (string) ($_GET['key'] ?? '');
+// A list (?key[]=x) counts as no token: turning it into text prints a PHP warning.
+$incoming = is_string($_GET['key'] ?? null) === true ? $_GET['key'] : '';
 $expected = (string) (Settings::get('feeds.cron_token', '') ?? '');
 if ($expected === '' || hash_equals($expected, $incoming) === false) {
     http_response_code(403);

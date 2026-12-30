@@ -87,7 +87,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary">Before you start</h3>
     <ul class="mb-3">
         <li>Open <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/users'), ENT_QUOTES, 'UTF-8'); ?>">Admin, Users</a>. You can search by name or e-mail address and filter by Active or Inactive.</li>
-        <li><strong>Administrator</strong> and <strong>global administrator</strong> are different. An administrator (the "Admin" tick) looks after this organisation only. A global administrator (the "Root Admin" tick) looks after the whole installation, every organisation on it. Only a global administrator can tick "Root Admin".</li>
+        <li><strong>Administrator</strong> and <strong>global administrator</strong> are different. An administrator made with the "Admin" tick on this page is an administrator in every organisation they can open. A global administrator (the "Root Admin" tick) looks after the whole installation, every organisation on it. An administrator of one organisation only is set up on Admin, Organisations. Only a global administrator can tick "Admin" or "Root Admin".</li>
     </ul>
     <h3 class="h5 mt-4">How to add someone without sending an e-mail</h3>
     <div class="list-group list-group-flush mb-3">
@@ -167,7 +167,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Settings and choices</h3>
     <div class="portal-data-list mb-3">
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Active</strong></div><div class="col-12 col-md-8">Whether the person can sign in at all.</div></div>
-        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Admin</strong></div><div class="col-12 col-md-8">An administrator of this organisation: its people, events and settings. No rights in any other organisation.</div></div>
+        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Admin</strong></div><div class="col-12 col-md-8">An administrator in every organisation they can open. Only a global administrator can tick this.</div></div>
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Root Admin</strong></div><div class="col-12 col-md-8">A global administrator: the whole installation. Only another global administrator can tick this.</div></div>
     </div>
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
@@ -176,6 +176,7 @@ $show = [
         <li>An account marked "Erased on request, cannot be changed" or "Merged into another account, cannot be changed" stays as it is for good.</li>
         <li>Passwords are never shown to anybody. If a person forgets theirs, they can use "Forgot password" on the sign-in page; if your portal cannot send e-mail yet, set a new password for them here.</li>
         <li>A switched-off account stays in the list, so you can tick Active again if you made a mistake.</li>
+        <li>Somebody switched back on, in any way, returns without administrator powers over the whole portal (the "Admin" and "Root Admin" ticks), even if you tick them in the same save. Somebody with full control gives them back with a second, separate save.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>
     <ul class="mb-3">
@@ -384,7 +385,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">2</span>
-            <div><strong>Press "Rehire" on their line</strong><p class="mb-0 small text-secondary">This works only inside the undo window (a number of days) and only if their details have not been erased. Rehiring switches the account back on, restores their organisation memberships and cancels an erasure request still waiting. A request the person made themselves is kept.</p></div>
+            <div><strong>Press "Rehire" on their line</strong><p class="mb-0 small text-secondary">This works only until that many days, counted as 24-hour periods, have passed since the offboarding, and only if their details have not been erased. If the number of days is 0, Rehire is not offered. Rehiring switches the account back on, and restores their organisation memberships. It also cancels any erasure request still waiting, even one the person made themselves. If they still want it, they must ask again.</p></div>
         </div>
     </div>
     <h3 class="h6 text-uppercase text-secondary mt-4">Settings and choices</h3>
@@ -395,7 +396,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>A rehire does not bring back their password, passkeys, Microsoft or Google links, roles, user groups or departments: offboarding removed those for good. After a rehire, choose their roles again on Admin, Users, and let them use "Forgot password" or set a password for them.</li>
-        <li>Neither a rehire nor ticking Active again after offboarding makes somebody an administrator of an organisation again. A global administrator does that on Admin, Organisations, under that organisation's users. The account's own "Admin" tick on Admin, Users is not removed by offboarding, so it comes back with the account.</li>
+        <li>Somebody who comes back returns as an ordinary member. Administrator powers, for one organisation or the whole portal, have to be given back by hand: for an organisation on Admin, Organisations, under that organisation's users; for the whole portal by a global administrator on Admin, Users. Switching an account off and on with the Active tick, without offboarding, keeps organisation powers (their membership never ended) but still removes whole-portal ones.</li>
         <li>Records of agreeing to the privacy notice and cookie choices are deleted once the organisation's keeping period has passed after offboarding.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>

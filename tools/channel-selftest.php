@@ -52,10 +52,12 @@
  *         tools/api-description-access-selftest.php owns who is let in.)
  *      B  the file says `beta`: the staff gate. Who passes it and who does
  *         not; who reaches the database upgrade page (a Root Admin only);
- *         scheduled jobs, every `/api/` address and the API documentation
- *         page are behind it; a visitor who says "live" is not believed; a
- *         missing switch row is not "off"; the switch itself; and the portal
- *         closed for an upgrade.
+ *         every `/api/` address and the API documentation page are behind
+ *         it, and every scheduled job's address gets past it to its own token
+ *         check (#1148), while a gated address sends a visitor to sign in
+ *         without the token it carried; a visitor who says "live" is not
+ *         believed; a missing switch row is not "off"; the switch itself; and
+ *         the portal closed for an upgrade.
  *      C  the file says `live`: open, errors hidden.
  *      E  the folder renamed `public_html_beta`; G `public_html_dev`: gated
  *         by the folder's name alone.
@@ -151,7 +153,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 220;
+const EXPECTED_CHECKS = 222;
 
 /** The made-up world: four accounts and one switched-off organisation. */
 const STAFF      = 918001; // a Root Admin (a global administrator)
@@ -1264,8 +1266,38 @@ logSince();
 req('', 'GET', '/manifest.json');
 ok('B13 the error log gains no line about the channel: this one was stated', str_contains(logSince(), 'release channel') === false);
 // The addresses machines use are behind the gate as well, each with its own secret or not.
-$job = req('', 'GET', '/cron/health?token=not-the-token');
-ok('B14 a scheduled job\'s address is behind the gate: it is sent to the sign-in page and never reaches its own token check', sentToSignIn($job) === true, said($job));
+// #1148: every address under cron/ checks a token of its own, so the staff gate lets all of them through.
+// The list is read from the pages themselves: a page whose name starts with `_` is a helper, not an address.
+$jobWrong = [];
+$jobCount = 0;
+foreach (glob($webSrc . $sep . '_apps' . $sep . 'cron' . $sep . '*.php') ?: [] as $jobFile) {
+    if (str_starts_with(basename($jobFile), '_') === true) {
+        continue;
+    }
+    $jobCount++;
+    $job = req('', 'GET', '/cron/' . basename($jobFile, '.php') . '?token=not-the-token');
+    if (in_array($job['status'], [401, 403], true) === false) {
+        $jobWrong[] = basename($jobFile, '.php') . ': ' . said($job);
+    }
+}
+ok('B14 every scheduled job\'s address gets past the gate on a beta copy and reaches its own token check, which refuses a wrong one (#1148)', $jobCount >= 16 && $jobWrong === [], $jobCount . ' addresses; ' . implode('; ', $jobWrong));
+// A request chooses the TYPE of what it sends: ?token[]=x arrives as a list. Now that visitors reach these pages
+// here, where PHP warnings are printed, a page that turns the list into text would print the server's folder.
+$listWrong = [];
+foreach (glob($webSrc . $sep . '_apps' . $sep . 'cron' . $sep . '*.php') ?: [] as $jobFile) {
+    if (str_starts_with(basename($jobFile), '_') === true) {
+        continue;
+    }
+    foreach (['token', 'key'] as $name) {
+        $job = req('', 'GET', '/cron/' . basename($jobFile, '.php') . '?' . $name . '[]=x');
+        if (in_array($job['status'], [401, 403], true) === false || leaks($job) === true || str_contains($job['body'], 'Array to string') === true) {
+            $listWrong[] = basename($jobFile, '.php') . ' ?' . $name . '[]: ' . said($job);
+        }
+    }
+}
+ok('B14c a list sent as the token is refused by every scheduled job, and no PHP warning or folder path is printed', $listWrong === [], implode('; ', $listWrong));
+$gated = req('', 'GET', '/admin/maintenance/retention-sweep?token=selftest-secret-918');
+ok('B14b an address that IS still behind the gate is sent to sign in without the job token it carried (#1148)', sentToSignIn($gated) === true && str_contains(urldecode($gated['location']), 'selftest-secret-918') === false && str_contains(urldecode($gated['location']), 'token=[removed]') === true, said($gated));
 $apiAddresses = ['/api/selftest/nothing', '/api/v1/selftest', '/api', '/api/'];
 $apiPast      = [];
 foreach ($apiAddresses as $address) {

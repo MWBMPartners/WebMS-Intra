@@ -185,6 +185,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             may be remembered until its keeping period ends), and if it was the group's usual meeting place,
             every part of that place except the country is cleared. The group's leaders are e-mailed to choose a new
             place.</li>
+        <li><strong>If a host's account is switched off, their home is hidden from the group.</strong> It is not
+            deleted: it shows again when the account is switched on. Meanwhile the pages say it is not shown at the
+            moment. A leader who saves a different usual place over it, or removes a listed home, does delete it. So does removing that
+            member from the group: the members page marks them as switched off and warns you first.</li>
         <li><strong>Members see the next meeting.</strong> A meeting given a future date is a planned meeting. The
             group's members see the next one on the group's page, with where it is shown only if the group's
             address setting above lets them see addresses. A planned meeting takes no roll and is not counted in

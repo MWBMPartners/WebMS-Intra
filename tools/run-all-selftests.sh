@@ -347,6 +347,7 @@ help-pages|tools/help-pages-selftest.php|selftest_helppages|web:help-pages SELFT
 linked-files|tools/linked-files-selftest.php|selftest_linkedfiles|web:linked-files SELFTEST_WEB_PORT=9681
 attendance-walkins|tools/attendance-walkins-selftest.php|selftest_attwalkins|web:attendance-walkins SELFTEST_WEB_PORT=9655
 outside-services|tools/outside-services-selftest.php|selftest_outside|SELFTEST_WEB_PORT=9778
+small-group-hidden-home|tools/small-group-hidden-home-selftest.php|selftest_hidden|
 series-suggestion-host|tools/series-suggestion-host-selftest.php|selftest_seriessuggest|SELFTEST_WEB_PORT=9847
 registration-retention|tools/registration-retention-selftest.php|selftest_regret|SELFTEST_WEB_PORT=9816
 activity-log-retention|tools/activity-log-retention-selftest.php|selftest_alret|SELFTEST_WEB_PORT=9932

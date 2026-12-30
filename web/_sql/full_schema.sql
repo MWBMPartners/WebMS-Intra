@@ -311,6 +311,7 @@ CREATE TABLE IF NOT EXISTS `tblUsers` (
     `notifyPrefs`  JSON         DEFAULT NULL COMMENT 'User notification preferences (JSON: {emailDigest, expenseUpdates, eventReminders})',
     `totpSecret`   VARCHAR(255) DEFAULT NULL COMMENT 'Encrypted TOTP shared secret (libsodium via encrypt_setting(); widened 64→255 in migration 165)',
     `totpEnabled`  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT 'TOTP 2FA enabled flag (from migration 032)',
+    `totpLastStep` BIGINT UNSIGNED DEFAULT NULL COMMENT 'The 30-second step of the last authenticator code accepted; a code of this step or earlier is refused, so one code works once (#624). NULL = none used yet',
     `calendarToken` VARCHAR(64) DEFAULT NULL COMMENT 'iCal feed token (from migration 080)',
     -- 🕯️ Sabbath quiet-hours per-user override (from migration 070 / #231)
     `sabbathHonour` ENUM('inherit','on','off') NOT NULL DEFAULT 'inherit' COMMENT 'Per-user Sabbath quiet-hours preference (#231)',
@@ -14169,4 +14170,8 @@ INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
 ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('520_expense_receipt_add.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 521_two_step_code_once.sql (#624; the column is in tblUsers above) ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('521_two_step_code_once.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

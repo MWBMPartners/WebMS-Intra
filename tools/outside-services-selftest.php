@@ -2170,7 +2170,9 @@ check('P23 the host LEAVES THE GROUP: no map, though the row still says agreed',
 q("UPDATE `tblSmallGroupMembers` SET `status` = 'active' WHERE `groupID` = ? AND `userID` = ?", 'ii', [SGROUP, HOSTP]);
 q('UPDATE `tblUsers` SET `isActive` = 0 WHERE `userID` = ?', 'i', [HOSTP]);
 $g = $groupPage($jarV);
-check('P24 the host\'s account is switched off (as an erasure leaves it): no map', $sgMap($g) === false && $sgTiles($g) === false && $sgAddress($g) === true);
+// #1086, D-306: the address is hidden as well as the map (it was shown before).
+check('P24 the host\'s account is switched off (as an erasure leaves it): no map, and the address is hidden', $sgMap($g) === false && $sgTiles($g) === false && $sgAddress($g) === false
+    && str_contains($g['body'], 'Held at a home that is not shown at the moment.') === true);
 q('UPDATE `tblUsers` SET `isActive` = 1 WHERE `userID` = ?', 'i', [HOSTP]);
 q('UPDATE `tblUserSites` SET `isActive` = 0 WHERE `userID` = ? AND `siteID` = ?', 'ii', [HOSTP, ORG_A]);
 $g = $groupPage($jarV);
@@ -2343,8 +2345,8 @@ q('UPDATE `tblSmallGroups` SET `addressLine1` = ?, `hostUserID` = ?, `placeEnter
 $saveHome($jarHost, $homeForm($jarHost, $placeA, ['placeMapAgreed' => '1']));
 q('UPDATE `tblUsers` SET `isActive` = 0 WHERE `userID` = ?', 'i', [HOST2]);
 $g = $groupPage($jarV);
-check('R08 the second host\'s account is switched off: THEIR home\'s map goes, the first host\'s stays',
-    $placeMap($g, $placeB) === false && $placeMap($g, $placeA) === true && str_contains($g['body'], '2 Beta Road') === true);
+check('R08 the second host\'s account is switched off: THEIR home\'s map and address go (#1086), the first host\'s stay',
+    $placeMap($g, $placeB) === false && $placeMap($g, $placeA) === true && str_contains($g['body'], '2 Beta Road') === false);
 q('UPDATE `tblUsers` SET `isActive` = 1 WHERE `userID` = ?', 'i', [HOST2]);
 q("UPDATE `tblSmallGroupMembers` SET `status` = 'ended' WHERE `groupID` = ? AND `userID` = ?", 'ii', [SGROUP, HOST2]);
 $g = $groupPage($jarV);
