@@ -1967,6 +1967,7 @@ CREATE TABLE IF NOT EXISTS `tblTasks` (
     `recurrenceType`     ENUM('daily','weekly','monthly','yearly') DEFAULT NULL,
     `recurrenceInterval` INT          DEFAULT 1 COMMENT 'Every N days/weeks/months/years',
     `recurrenceEndDate`  DATE         DEFAULT NULL COMMENT 'Stop recurring after this date',
+    `recurrenceDay` TINYINT UNSIGNED DEFAULT NULL COMMENT 'Day of the month a monthly or yearly series belongs to (31 stays 31 through short months, D-307). NULL = the due date''s own day',
     `parentTaskID`       INT          DEFAULT NULL COMMENT 'FK → tblTasks (parent recurring task)',
 
     -- 🔔 Reminder fields
@@ -14174,4 +14175,8 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── from 521_two_step_code_once.sql (#624; the column is in tblUsers above) ──
 INSERT INTO `tblMigrations` (`filename`) VALUES ('521_two_step_code_once.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 522_task_series_day.sql (#1061; the column is in tblTasks above) ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('522_task_series_day.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

@@ -403,6 +403,8 @@ error-words|tools/error-words-selftest.php|selftest_errwords|
 data-copy|tools/data-copy-selftest.php|selftest_datacopy|
 scheduled-jobs|tools/scheduled-jobs-selftest.php|selftest_scheduledjobs|web:scheduled-jobs SELFTEST_WEB_PORT=9893
 portal-check|tools/portal-check-selftest.php|selftest_portalcheck|
+task-recurrence|tools/task-recurrence-selftest.php|selftest_taskrecur|web:task-recurrence SELFTEST_WEB_PORT=9896
+erasure-killed|tools/erasure-killed-selftest.php|selftest_erasurekilled|SELFTEST_WEB_PORT=9898
 mail-pages|tools/mail-pages-selftest.php|selftest_mailpages|web:mail-pages SELFTEST_WEB_PORT=9580
 mail-queue|tools/mail-queue-selftest.php|selftest_mailqueue|web:mail-queue SELFTEST_WEB_PORT=9585
 mail-queue-pages|tools/mail-queue-pages-selftest.php|selftest_mailqueuepages|web:mail-queue-pages SELFTEST_WEB_PORT=9800 SELFTEST_MAIL_PORT=9801

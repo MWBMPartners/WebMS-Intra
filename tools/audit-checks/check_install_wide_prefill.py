@@ -238,9 +238,10 @@ LEVEL_CHOSEN_AT_RUN_TIME = {
     "web/_apps/admin/settings/organisation/save.php":
         "#677 — one $upsert() helper, with the level as its last argument and no default. "
         "The org.* keys, org.currency and portal.support.email go to the organisation's own row; "
-        "`site.url`, and from the installation card (#967, #991) org.address.countryCode and "
+        "`site.url`, the shared support address from the box `sharedSupportEmail` (#684, a global "
+        "administrator's, filled from InstallationSettings::layer()), and from the installation card (#967, #991) org.address.countryCode and "
         "org.currency, go installation-wide. Its sibling page cannot have the fault this check "
-        "looks for, because it reads none of those three from the merged array: `site.url` "
+        "looks for, because it fills no installation-wide box from the merged array: `site.url` "
         "through PortalAddress, and the installation's country and currency through "
         "Countries::installationStoredText() and Currency::installationStoredText(), all of "
         "which query `siteID IS NULL` directly (#500). Driven over HTTP by the "

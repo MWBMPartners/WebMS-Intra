@@ -84,6 +84,17 @@ $pageTitle = 'Approvals';
 $pageSection = 'approvals';
 $breadcrumbs = ['Dashboard' => Site::url(''), 'Approvals' => ''];
 
+// 📍 #573: a decision on an imported date comes back to `#imports`, and its
+//    message is printed inside that section (`_imports-section.php`): at the
+//    top it is above the jump and off a phone's screen. Held back only when
+//    the section will really be drawn; otherwise it stays at the top. The mark
+//    counts for a minute only (see admin/calendar/feeds-view.php).
+$sectionMark = $_SESSION['flash_section'] ?? null;
+unset($_SESSION['flash_section']);
+$portalLeaveSharedFlash = is_array($sectionMark) === true && ($sectionMark['id'] ?? '') === 'imports'
+    && isset($_SESSION['flash_msg']) === true && (int) ($sectionMark['at'] ?? 0) >= time() - 60
+    && EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === true;
+
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 

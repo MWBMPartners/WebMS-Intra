@@ -49,6 +49,10 @@ if ($stmt !== false) {
     $stmt->close();
 }
 
+// ⏳ #591: requests left at "processing" by a run that was cut off. GdprEraser
+//    decides (the same test "Put back to waiting" uses).
+$stuck = GdprEraser::stuckRequestIds($siteId);
+
 $csrf = Auth::csrfToken();
 
 $pageTitle   = 'Erasure requests';
@@ -303,6 +307,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <?php endif; ?>
                         <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars(Router::url('admin/erasure-requests/report'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo (int) $r['requestID']; ?>">Report</a>
                     </div>
+                    <?php if (in_array((int) $r['requestID'], $stuck, true) === true): ?>
+                        <div class="col-12 mt-2">
+                            <div class="alert alert-warning small mb-0" role="note" data-erasure-stuck="<?php echo (int) $r['requestID']; ?>">
+                                <strong>This run looks to have stopped part way.</strong> It has shown no sign of running for more than
+                                <?php echo (int) GdprEraser::STUCK_AFTER_MINUTES; ?> minutes, for example because the web host cut it off.
+                                Each step it finished is saved, and every step is safe to repeat. Press &ldquo;Put back to waiting&rdquo;,
+                                then &ldquo;Execute&rdquo;: running it again carries on safely.
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         </div>

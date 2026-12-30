@@ -227,6 +227,76 @@ class ContentTranslation
     ];
 
     /**
+     * 🧹 Which saved translations no longer match anything (#828): the original
+     * is gone or deleted, or its words are no longer the ones translated (an
+     * edit may have been made to take somebody's name out).
+     *
+     * One statement per source, so a source that cannot be read removes nothing:
+     * a failed statement THROWS, and "could not be read" is never "gone".
+     * An original that is only unpublished or out of its dates is KEPT; it may be
+     * shown again, and the words are unchanged. `sourceHash` is the SHA-256 of
+     * the exact words (`Translation::sourceFingerprint()`), and a row with none
+     * is never served, so it goes too. A table this class does not translate is
+     * left alone: nothing here can read its original. The tblProject and
+     * tblProjectUpdate rows have no "deleted" mark, so gone means gone.
+     */
+    private const STALE = [
+        [
+            'table' => 'tblAnnouncements',
+            'join'  => 'LEFT JOIN `tblAnnouncements` `a` ON `a`.`announcementID` = `t`.`sourceID`',
+            'gone'  => '`a`.`announcementID` IS NULL OR `a`.`isDeleted` = 1',
+            'words' => '`a`.`body`',
+        ],
+        [
+            'table' => 'tblProject',
+            'join'  => 'LEFT JOIN `tblProject` `a` ON `a`.`projectID` = `t`.`sourceID`',
+            'gone'  => '`a`.`projectID` IS NULL',
+            'words' => '`a`.`description`',
+        ],
+        [
+            'table' => 'tblProjectUpdate',
+            'join'  => 'LEFT JOIN `tblProjectUpdate` `a` ON `a`.`updateID` = `t`.`sourceID`',
+            'gone'  => '`a`.`updateID` IS NULL',
+            'words' => '`a`.`content`',
+        ],
+    ];
+
+    /**
+     * Remove (or only count) the saved translations that no longer match.
+     *
+     * @return int Rows removed, or that would be.
+     *
+     * @throws \Throwable When a statement fails; nothing is removed by it.
+     */
+    public static function removeStale(mysqli $db, bool $reallyDelete): int
+    {
+        $total = 0;
+        foreach (self::STALE as $spec) {
+            $table = $spec['table'];
+            $field = (string) self::SOURCES[$table]['field'];
+            $sql   = ($reallyDelete === true ? 'DELETE `t`' : 'SELECT COUNT(*)')
+                . ' FROM `tblContentTranslation` `t` ' . $spec['join']
+                . ' WHERE `t`.`sourceTable` = ? AND `t`.`sourceField` = ? AND ((' . $spec['gone'] . ')'
+                . ' OR `t`.`sourceHash` IS NULL OR NOT (`t`.`sourceHash` <=> SHA2(' . $spec['words'] . ', 256)))';
+            $stmt = $db->prepare($sql);
+            if ($stmt === false) {
+                throw new \RuntimeException('the saved translations could not be read');
+            }
+            $stmt->bind_param('ss', $table, $field);
+            if ($stmt->execute() === false) {
+                $stmt->close();
+                throw new \RuntimeException('the saved translations could not be read');
+            }
+            $total += $reallyDelete === true
+                ? (int) $stmt->affected_rows
+                : (int) ($stmt->get_result()->fetch_row()[0] ?? 0);
+            $stmt->close();
+        }
+
+        return $total;
+    }
+
+    /**
      * 🧾 The tables this portal will translate, with the one field of each.
      *
      * Public so that a page, a test and the audit check all read the SAME list

@@ -835,6 +835,15 @@ ScheduledJobs::forgetTableCheck();
 require $repo . $sep . 'web' . $sep . '_core' . $sep . 'MailRoutes.php';
 require $repo . $sep . 'web' . $sep . '_core' . $sep . 'MailQueue.php';
 require $repo . $sep . 'web' . $sep . '_core' . $sep . 'PortalCheck.php';
+// #818: scheduledJobs() asks `Maintenance::isActive()` (a closed portal's jobs are paused, not
+// late). The portal autoloads it; here it is required. It needs App (for the settings) and
+// PORTAL_ROOT (for the switch file), and asks nothing of a database while the settings name
+// no version.
+require $repo . $sep . 'web' . $sep . '_core' . $sep . 'App.php';
+require $repo . $sep . 'web' . $sep . '_core' . $sep . 'Maintenance.php';
+if (defined('PORTAL_ROOT') === false) {
+    define('PORTAL_ROOT', $repo . $sep . 'web');   // where `_core` sits, as start-up sets it
+}
 // #820: PortalCheck::JOB_WORK_WAITING is built from Giving::STATEMENTS_THE_JOB_SENDS. With no
 // autoloader here, a missing Giving would make that count throw, which the page turns into
 // "cannot tell, so needed" — a quiet difference, not a loud one. So it is required.

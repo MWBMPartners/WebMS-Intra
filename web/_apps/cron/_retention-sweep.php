@@ -98,11 +98,13 @@ use Portal\Core\Memberships;
 use Portal\Core\NetworkAddressRetention;
 use Portal\Core\NoticeboardCounts;
 use Portal\Core\ConsentRetention;
+use Portal\Core\ContentTranslation;
 use Portal\Core\Pdf;
 use Portal\Core\RegistrationRetention;
 use Portal\Core\RememberedSignIn;
 use Portal\Core\ReturnedMember;
 use Portal\Core\SettingLimit;
+use Portal\Core\TimeLimit;
 use Portal\Core\TranscriptRetention;
 use Portal\Core\WebhookRetention;
 
@@ -125,6 +127,12 @@ if (class_exists(Memberships::class, false) === false) {
 }
 if (class_exists(AccountMerge::class, false) === false) {
     require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'AccountMerge.php';
+}
+if (class_exists(TimeLimit::class, false) === false) {
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'TimeLimit.php';
+}
+if (class_exists(ContentTranslation::class, false) === false) {
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_core' . DIRECTORY_SEPARATOR . 'ContentTranslation.php';
 }
 // ⏳ #1054: the one rule for the undo window (the offboarding erasure step).
 if (class_exists(ReturnedMember::class, false) === false) {
@@ -1076,12 +1084,15 @@ function preview_retention_counts(): array
     $db = App::db();
     $out = ['activity' => 0, 'errors' => 0, 'registrations' => 0, 'checkinDetail' => 0,
         'givingIdentityDue' => 0, 'givingIdentityOnHold' => 0, 'givingIdentityWaiting' => 0, 'givingIdentityNotDue' => 0,
-        'givingIdentityUnfinished' => 0, 'networkAddresses' => 0, 'consentRecords' => 0, 'geocodeCache' => 0];
+        'givingIdentityUnfinished' => 0, 'networkAddresses' => 0, 'consentRecords' => 0, 'geocodeCache' => 0, 'translations' => 0];
 
     // 🗺️ Remembered map answers (#1037), by the same period and the same
     //    statement as the delete. -1 when the period could not be worked out:
     //    a page must not show "0" for "could not tell".
     $out['geocodeCache'] = run_geocode_cache_sweep(false);
+
+    // 🌐 Saved translations of deleted or edited words (#828), by the same statement as the delete.
+    $out['translations'] = run_translation_sweep(false);
 
     // 📝 Activity logs and error rows, counted organisation by organisation
     //    with each organisation's own figure, plus the rows that belong to no
@@ -1737,8 +1748,27 @@ function run_geocode_cache_sweep(bool $reallyDelete): int
     }
 }
 
+/**
+ * 🌐 Remove (or count) saved translations of deleted or edited words (#828).
+ *    -1 when it could not be done, so a page never shows "0" for that.
+ */
+function run_translation_sweep(bool $reallyDelete): int
+{
+    try {
+        return ContentTranslation::removeStale(App::db(), $reallyDelete);
+    } catch (\Throwable $e) {
+        error_log('[WebMS-Intra] retention sweep: the saved translations clear-out failed ('
+            . get_class($e) . ($reallyDelete === true ? ', deleting' : ', counting') . ').');
+
+        return -1;
+    }
+}
+
 function run_retention_sweep(): array
 {
+    // #591: erasures and large clear-outs can pass PHP's usual 30 seconds.
+    TimeLimit::atLeast(900);
+
     $db = App::db();
 
     // 📝 Activity logs and error rows, ONE ORGANISATION AT A TIME (#491).
@@ -1871,6 +1901,8 @@ function run_retention_sweep(): array
     $webhookPayloadsCleared = run_webhook_payload_sweep();
     $transcriptsDeleted    = run_transcript_sweep();
     $geocodeCacheDeleted   = run_geocode_cache_sweep(true);
+    // 🌐 Saved translations of deleted or edited words (#828).
+    $translationsDeleted   = run_translation_sweep(true);
     $noticeCountsDeleted   = run_noticeboard_counts_sweep(true);
     $rememberedDeleted     = run_remembered_sign_in_sweep(true);
     $partFiles             = run_part_file_sweep();
@@ -1916,6 +1948,7 @@ function run_retention_sweep(): array
         //    totalDeleted; -1 means the clear-out could not run and deleted
         //    nothing, and counts as 0 there.
         'geocodeCacheDeleted'  => $geocodeCacheDeleted,
+        'translationsDeleted'  => $translationsDeleted,
         // 📊 Noticeboard daily view totals older than 13 months (#1257, B3). Really deleted, so counted in
         //    totalDeleted; -1 means it could not run and counts as 0 there.
         'noticeCountsDeleted'  => $noticeCountsDeleted,
@@ -1932,6 +1965,6 @@ function run_retention_sweep(): array
         'partFilesLeft'        => $partFiles['left'],
         'totalDeleted'         => $activityDeleted + $errorsDeleted + $registrationsDeleted
                                 + $transcriptsDeleted + max(0, $geocodeCacheDeleted) + max(0, $consentRecordsDeleted)
-                                + max(0, $noticeCountsDeleted) + max(0, $rememberedDeleted),
+                                + max(0, $noticeCountsDeleted) + max(0, $rememberedDeleted) + max(0, $translationsDeleted),
     ];
 }

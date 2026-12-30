@@ -2238,6 +2238,8 @@ class GdprEraser
      */
     public static function execute(int $requestId, int $userId, ?int $processedByID = null): array
     {
+        self::allowTimeForTheRun();
+
         $db = App::db();
 
         // 🧑‍⚖️ #724 — THE LINES A PERSON HAS TO DECIDE ABOUT, CHECKED FIRST, AND
@@ -2671,6 +2673,24 @@ class GdprEraser
             // #1064 round 8: for `finishByHand()`'s closing line.
             'addressesNotSearched' => count($takenAddresses),
         ];
+    }
+
+    /**
+     * The least time a run is given (#591). A run does dozens of statements and
+     * file deletions; PHP's usual 30 seconds could cut it off on slower
+     * hosting, leaving the request at "processing". The same figure as the
+     * database upgrade asks for. A host that will not allow the change keeps
+     * its own limit, and the request can be put back and run again.
+     */
+    public const RUN_SECONDS = 900;
+
+    /** Ask PHP for enough time, without the autoloader (some self-tests load this class by hand). */
+    private static function allowTimeForTheRun(): void
+    {
+        if (class_exists(__NAMESPACE__ . '\\TimeLimit') === false) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'TimeLimit.php';
+        }
+        TimeLimit::atLeast(self::RUN_SECONDS);
     }
 
     /**
@@ -4255,31 +4275,53 @@ class GdprEraser
      * @param int      $requestId     The request, at `processing`.
      * @param int|null $processedByID The administrator who pressed Execute.
      *
-     * @return array{changed: bool, steps: int, failed: int, handWorkOnly: array<string, string>}
-     *   As `execute()`; `handWorkOnly` is always empty.
+     * A REFUSAL IS ANSWERED, NOT THROWN (#1032): when the run cannot begin at
+     * all (the request cannot be read, is not a request for an address at
+     * "processing", or holds no address), the request is put back to pending
+     * review and `refused` says why. Nothing has been erased. It used to throw,
+     * and the page then said the run had "stopped part way", with the request
+     * left at "processing".
      *
-     * @throws \RuntimeException When the request is not one this can run, or
-     *   the run had to stop part way; the message says where it was left.
+     * @return array{changed: bool, steps: int, failed: int, handWorkOnly: array<string, string>, refused?: string, status?: string}
+     *   As `execute()`; `handWorkOnly` is always empty. `status` is the request's
+     *   status after a refusal ('' when it could not be read).
+     *
+     * @throws \RuntimeException When the run had to stop part way; the message
+     *   says where it was left.
      */
     public static function executeVisitorAddress(int $requestId, ?int $processedByID = null): array
     {
+        self::allowTimeForTheRun();
+
         $db = App::db();
 
-        $stmt = $db->prepare(
-            'SELECT `siteID`, `subjectEmail`, `subjectKind`, `status` FROM `tblErasureRequest` WHERE `requestID` = ? LIMIT 1'
-        );
-        if ($stmt === false) {
-            throw new \RuntimeException('Erasure request #' . $requestId . ' could not be read, and nothing was changed: ' . $db->error);
+        try {
+            $stmt = $db->prepare(
+                'SELECT `siteID`, `subjectEmail`, `subjectKind`, `status` FROM `tblErasureRequest` WHERE `requestID` = ? LIMIT 1'
+            );
+            if ($stmt === false) {
+                throw new \RuntimeException((string) $db->error);
+            }
+            $stmt->bind_param('i', $requestId);
+            $stmt->execute();
+            $request = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+        } catch (\Throwable $e) {
+            return self::refuseVisitorRun(
+                $db,
+                $requestId,
+                false,
+                'Erasure request #' . $requestId . ' could not be read, and nothing was changed.'
+            );
         }
-        $stmt->bind_param('i', $requestId);
-        $stmt->execute();
-        $request = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
         if ($request === null
             || (string) $request['subjectKind'] !== self::KIND_VISITOR_ADDRESS
             || (string) $request['status'] !== 'processing'
         ) {
-            throw new \RuntimeException(
+            return self::refuseVisitorRun(
+                $db,
+                $requestId,
+                $request !== null,
                 'Erasure request #' . $requestId . ' is not a request for an e-mail address that is being '
                 . 'carried out, so nothing was changed.'
             );
@@ -4287,7 +4329,12 @@ class GdprEraser
         $siteId  = (int) $request['siteID'];
         $address = trim((string) $request['subjectEmail']);
         if ($address === '' || self::isTombstoneAddress($address) === true) {
-            throw self::stopped($db, $requestId, new \RuntimeException('the request holds no address to search for'));
+            return self::refuseVisitorRun(
+                $db,
+                $requestId,
+                true,
+                'Erasure request #' . $requestId . ' holds no address to search for, so nothing was changed.'
+            );
         }
 
         $subject = EventSuggestions::APPROVAL_SUBJECT;
@@ -4337,6 +4384,62 @@ class GdprEraser
         }
 
         return ['changed' => $changed, 'steps' => $steps, 'failed' => $failed, 'handWorkOnly' => []];
+    }
+
+    /**
+     * 🚫 A visitor-address run that never began (#1032): put the request back to
+     *    waiting, note it on the request's report where there is one, and answer
+     *    with the reason. Nothing has been erased. The put-back only moves a
+     *    request still at "processing".
+     *
+     * @return array{changed: bool, steps: int, failed: int, handWorkOnly: array<string, string>, refused: string, status: string}
+     */
+    private static function refuseVisitorRun(\mysqli $db, int $requestId, bool $exists, string $why): array
+    {
+        $status = self::putBackToPendingReview($db, $requestId);
+        if ($exists === true) {
+            try {
+                self::asOneStep($db, static function () use ($db, $requestId): void {
+                    self::logAudit($db, $requestId, 'skip', 'tblErasureRequest', null,
+                        'the run was refused before it began, so nothing was erased');
+                });
+            } catch (\Throwable $e) {
+                error_log('[WebMS-Intra] GdprEraser: could not note the refusal of erasure #' . $requestId . ': ' . get_class($e));
+            }
+        }
+
+        return ['changed' => false, 'steps' => 0, 'failed' => 0, 'handWorkOnly' => [], 'refused' => $why, 'status' => $status];
+    }
+
+    /**
+     * ⏳ The requests of this organisation that have stood at "processing" with no
+     *    sign of a run for STUCK_AFTER_MINUTES (#591): the ones the list explains.
+     *    The same test as putBackStuckRequest(). Empty when the question cannot be
+     *    asked (a database not yet upgraded has no `claimedAt`), so the list still
+     *    opens.
+     *
+     * @return list<int>
+     */
+    public static function stuckRequestIds(int $siteId): array
+    {
+        try {
+            $db   = App::db();
+            $stmt = $db->prepare(
+                "SELECT `requestID` FROM `tblErasureRequest` WHERE `siteID` = ? AND `status` = 'processing' "
+                . 'AND (`claimedAt` IS NULL OR `claimedAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ' . self::STUCK_AFTER_MINUTES . ' MINUTE))'
+            );
+            if ($stmt === false) {
+                return [];
+            }
+            $stmt->bind_param('i', $siteId);
+            $stmt->execute();
+            $ids = array_map(static fn (array $r): int => (int) $r['requestID'], $stmt->get_result()->fetch_all(MYSQLI_ASSOC));
+            $stmt->close();
+
+            return $ids;
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     /**
@@ -9903,14 +10006,15 @@ class GdprEraser
             }
             $keys         = [];
             $homeKeysMade = AddressFingerprint::hasInstallationKey();
-            foreach (self::rememberedMapAddressesOf($db, $userIds) as $address) {
-                $made = Geocoder::rememberedKeysFor($address);
+            foreach (self::rememberedMapAddressesOf($db, $userIds) as $address => $countries) {
+                $made = Geocoder::rememberedKeysFor((string) $address, $countries);
                 foreach ($made['keys'] as $key) {
                     $keys[$key] = true;
                 }
                 $homeKeysMade = $made['homeKeysMade'];
             }
-            $gone = Geocoder::forgetRemembered($db, array_map('strval', array_keys($keys)));
+            $gone     = Geocoder::forgetRemembered($db, array_map('strval', array_keys($keys)));
+            $oldLost  = Geocoder::replacedKeyLost($db);
         } catch (\Throwable $e) {
             throw new \RuntimeException('the remembered map positions held for this person could not be deleted');
         }
@@ -9921,6 +10025,13 @@ class GdprEraser
         if ($homeKeysMade === false) {
             $words .= '. Positions remembered for a home could not be looked for, because the installation\'s secret '
                 . 'key could not be read; any such position is removed when unused for the keeping period';
+        }
+        if ($oldLost === true) {
+            // "IF any": a key change made on the portal empties the home rows
+            // itself, so there is usually nothing under the old key.
+            $words .= '. The installation\'s secret key has been replaced: if any position was remembered for a home '
+                . 'under an old key that is no longer held, it could not be looked for, and it is removed when unused '
+                . 'for the keeping period';
         }
         self::logAudit($db, $requestId, $gone > 0 ? 'delete' : 'none', 'tblGeocodeCache', $gone > 0 ? $gone . ' rows' : null, $words);
 
@@ -10035,8 +10146,12 @@ class GdprEraser
      * - `tblGiftAidDeclaration` where the person is the donor: the address
      *   with its postcode, and the address alone.
      *
+     * Each text comes with the country codes stored beside it (#1124): a small
+     * group or meeting place keeps the country its look-up was limited to,
+     * which need not be in the portal's own list. The other sources keep none.
+     *
      * @param list<int> $userIds
-     * @return list<string> Each text once, never empty.
+     * @return array<string, list<string>> Text (once, never empty) to country codes.
      */
     private static function rememberedMapAddressesOf(\mysqli $db, array $userIds): array
     {
@@ -10060,10 +10175,15 @@ class GdprEraser
         };
 
         $found = [];
-        $add   = static function (?string $text) use (&$found): void {
+        $add   = static function (?string $text, ?string $country = null) use (&$found): void {
             $text = trim((string) $text);
-            if ($text !== '') {
-                $found[$text] = true;
+            if ($text === '') {
+                return;
+            }
+            $found[$text] ??= [];
+            $country = trim((string) $country);
+            if ($country !== '' && in_array($country, $found[$text], true) === false) {
+                $found[$text][] = $country;
             }
         };
 
@@ -10074,7 +10194,7 @@ class GdprEraser
         }
         foreach (['tblSmallGroups', 'tblSmallGroupPlaces'] as $table) {
             foreach ($read(
-                'SELECT `addressLine1`, `addressLine2`, `city`, `region`, `postcode` FROM `' . $table . '` WHERE `hostUserID` IN ({IDS})'
+                'SELECT `addressLine1`, `addressLine2`, `city`, `region`, `postcode`, `countryCode` FROM `' . $table . '` WHERE `hostUserID` IN ({IDS})'
             ) as $row) {
                 $add(GeoLocation::formatAddress([
                     'line1'    => trim((string) $row['addressLine1']),
@@ -10082,7 +10202,7 @@ class GdprEraser
                     'city'     => trim((string) $row['city']),
                     'region'   => trim((string) $row['region']),
                     'postcode' => trim((string) $row['postcode']),
-                ]));
+                ]), (string) ($row['countryCode'] ?? ''));
             }
         }
         foreach ($read('SELECT `address`, `postcode` FROM `tblGiftAidDeclaration` WHERE `donorID` IN ({IDS})') as $row) {
@@ -10090,7 +10210,7 @@ class GdprEraser
             $add(GeoLocation::formatAddress(['line1' => trim((string) $row['address']), 'postcode' => trim((string) $row['postcode'])]));
         }
 
-        return array_map('strval', array_keys($found));
+        return $found;
     }
 
     /** The audit line and step answer for eraseAuditTrailAboutPerson(). */

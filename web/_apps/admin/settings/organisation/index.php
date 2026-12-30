@@ -13,12 +13,14 @@
  *
  * THE "WEB ADDRESSES" CARD (#500) is the second form on this page: the
  * portal's own web address (the `site.url` setting, read and judged only by
- * Portal\Core\PortalAddress) and the support e-mail address. Both are for
- * the whole installation. Anybody who may open this page sees them; only a
- * global administrator is shown a Save button, because the save handler
- * refuses anybody else and a button that can only be refused is no button.
- * (The postal address form above it still shows its button to everybody;
- * that is older and was left alone.)
+ * Portal\Core\PortalAddress), which is for the whole installation and which
+ * only a global administrator may change, and this organisation's own
+ * support e-mail address, which any of its administrators may change (#677).
+ *
+ * A global administrator is also shown the SHARED support e-mail address
+ * (#684): the installation's row, used by every organisation that has not set
+ * its own. Its box is filled from InstallationSettings::layer(), never from
+ * the merged settings, and is not drawn for anybody else.
  *
  * THE "WHOLE INSTALLATION" CARD (#967, #991) is drawn only for a global
  * administrator: the installation's OWN country and currency, which every
@@ -577,6 +579,9 @@ if ($noticeInherited === '') {
                       a few lines above the new note saying the opposite. */ ?>
             The address of the portal is for the whole installation: every organisation on it uses it.
             The support e-mail address is this organisation's own.
+            <?php if ($mayChangeAddresses === true): ?>
+                The last box is the one every organisation without its own uses instead.
+            <?php endif; ?>
         </p>
 
         <?php if ($addressState === PortalAddress::STATE_UNUSABLE): ?>
@@ -678,6 +683,26 @@ if ($noticeInherited === '') {
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php if ($mayChangeAddresses === true): ?>
+                    <?php /* #684: the installation's own row. FILLED FROM THE LAYER ($supportInherited), never
+                              from $SETTINGS: that holds this organisation's address where it has one, and one
+                              press of Save would hand it to every organisation (#674). The hidden field says what
+                              the box was drawn with, so an older tab saved untouched writes nothing (the whole-
+                              installation card's rule). A stored value that is not an address gets a plain text
+                              box, or the browser would refuse to send the whole form. */ ?>
+                    <div class="col-12 col-lg-6 offset-lg-6">
+                        <label for="sharedSupportEmail" class="form-label">Support e-mail address for every organisation without its own</label>
+                        <input type="<?php echo $supportInherited === '' || filter_var($supportInherited, FILTER_VALIDATE_EMAIL) !== false ? 'email' : 'text'; ?>"
+                               class="form-control" id="sharedSupportEmail" name="sharedSupportEmail" maxlength="254"
+                               autocomplete="off" value="<?php echo $e($supportInherited); ?>" aria-describedby="sharedSupportEmailHelp">
+                        <input type="hidden" name="sharedSupportEmailDrawn" value="<?php echo $e($supportInherited); ?>">
+                        <div id="sharedSupportEmailHelp" class="form-text">
+                            One address for the whole installation. An organisation that has not set its own shows it
+                            on the Help page "Getting Support" and at the foot of its e-mails. Leave it empty for
+                            none. Only a global administrator can see or change this box.
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
             <div class="mt-3">
                 <?php /* 💾 The button is here for every administrator now (#677), because the

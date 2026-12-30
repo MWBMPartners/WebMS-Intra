@@ -394,7 +394,7 @@ if (($argv[1] ?? '') === '--hold-lock') {
 // =============================================================================
 const EXPECTED_S      = 11;   // part S: S1 pages never write around the service layer (4); S2 the importer's UTC writes (2, fix round 1); S3 the server filter (1, chunk P8-3, + its call site 2, P8-3 fix round 1) and S4 message boxes (2, chunk P8-3)
 const EXPECTED_D      = 619;  // part D: (#855 round 4 adds 4 more to D20: the typed note, the two plural wordings, followers of other dates) (#855 round 3 adds 2 more to D20: probe 3 and the in-place refresh) (#855 adds 1 to D20: an item really "changed" stays so beside a decided one) (#493 P1 adds 2 to D39: the copy's website half under both copied-in rules; and 1 to D5: the label under the stricter rule) 500 from chunk P8-1, + D25's R13-L1 case and D33's three (chunk P8-2), + D34 (chunk P8-3), + D35 (2) and D36 (2) (P8-3 fix round 1), + D37 (3) (fix round 2), + D38 (fix round 3), + D39 (6, chunk P8-4; + 2 in its fix round 1; + 1 in fix round 2; + 1 after the final fault run, m-X05; + 3 after the final whole-part check, F1 and F3); #514 part 10 (roles, user groups and departments, 13 October 2026) adds 71: D1 (1), D3 (3), D7 (16), D8 (5), D15 (1) and D17 (45: its second control, and the R5 oracle cases); the fixes after part 10's independent check add 12 more to D17: six for rows of the new kinds filed under another organisation, and six for "one number, six kinds" (R9)
-const EXPECTED_W      = 315;  // part W: (#493 P1 round 12 adds 1 to W30: a save drawn as new refused under the lock) 81 for chunk P8-2's pages (W0-W16, W18-W25); chunk P8-3 grows W21 by 6 and adds W26-W38 (82); its fix round 1 adds a W31 check, W39 (4) and W40 (4); fix round 2 adds W41 (5); fix round 3 adds W42 (3); fix round 4 grows W21 by 2 and adds W43 (1); chunk P8-4 grows W21 by 5 and adds W44 (5), W45 (6), W46 (5), W47 (2), W48 (5), W49 (5), W50 (4), W51 (2) and W52 (5); its fix round 1 adds 2 to W45, 3 to W46, 3 to W48, 1 to W49, 1 to W50, 1 to W52, and W53 (2) and W54 (1); fix round 2 adds 2 to W45, 1 to W48 and 1 to W53; fix round 3 adds 1 to W45; the final whole-part check's fixes add 1 to W50, and W55 (2) and W56 (1); the last narrow check's fixes add 1 to W55, and W57 (4) and W58 (1); W59, the #534 table (roll-out package B, 11 October 2026), adds 32: its set-up (1), six viewers by four addresses (24), its own control (2), an API key answered as before (2, added after the independent check) and the venue booking card (3); roll-out package B2a (12 October 2026) adds a seventh W59 viewer, on a crew (4), and changes the Team Hub and venue card rows it made stricter; roll-out package F2 adds 5 "W59 at the door" checks (the members-only gate put back); #514 part 10 adds W60 (9); #514 part 11 adds 2 to W50 (the guide's "told" section, and the approvals help's two switches)
+const EXPECTED_W      = 319;  // part W: (#573 adds 4, W47b) (#493 P1 round 12 adds 1 to W30: a save drawn as new refused under the lock) 81 for chunk P8-2's pages (W0-W16, W18-W25); chunk P8-3 grows W21 by 6 and adds W26-W38 (82); its fix round 1 adds a W31 check, W39 (4) and W40 (4); fix round 2 adds W41 (5); fix round 3 adds W42 (3); fix round 4 grows W21 by 2 and adds W43 (1); chunk P8-4 grows W21 by 5 and adds W44 (5), W45 (6), W46 (5), W47 (2), W48 (5), W49 (5), W50 (4), W51 (2) and W52 (5); its fix round 1 adds 2 to W45, 3 to W46, 3 to W48, 1 to W49, 1 to W50, 1 to W52, and W53 (2) and W54 (1); fix round 2 adds 2 to W45, 1 to W48 and 1 to W53; fix round 3 adds 1 to W45; the final whole-part check's fixes add 1 to W50, and W55 (2) and W56 (1); the last narrow check's fixes add 1 to W55, and W57 (4) and W58 (1); W59, the #534 table (roll-out package B, 11 October 2026), adds 32: its set-up (1), six viewers by four addresses (24), its own control (2), an API key answered as before (2, added after the independent check) and the venue booking card (3); roll-out package B2a (12 October 2026) adds a seventh W59 viewer, on a crew (4), and changes the Team Hub and venue card rows it made stricter; roll-out package F2 adds 5 "W59 at the door" checks (the members-only gate put back); #514 part 10 adds W60 (9); #514 part 11 adds 2 to W50 (the guide's "told" section, and the approvals help's two switches)
 const EXPECTED_CHECKS = EXPECTED_S + EXPECTED_D + EXPECTED_W;
 
 // 🧩 One part only (SELFTEST_ONLY=S, D or W), or all of them. A one-part run
@@ -4732,9 +4732,20 @@ function pw_run(): void
         /** One `<section id="…">` of a page (these sections hold no section of their own), or ''. */
         $section84 = static fn (string $html, string $id): string
             => preg_match('#<section\b[^>]*\bid="' . preg_quote($id, '#') . '"[^>]*>.*?</section>#s', $html, $mm) === 1 ? $mm[0] : '';
-        /** The page's message box (the first alert): [its kind, its text], or ['', ''] when there is none. */
-        $flash84 = static function (string $html) use ($plain84): array {
-            if (preg_match('#<div class="alert alert-(success|warning|danger|info)\b[^"]*"[^>]*>(.*?)(?:<button|</div>)#s', $html, $mm) === 1) {
+        /**
+         * The shared message box (templates/flash.php) as a pattern. pw_req() rewrites its success, warning and note
+         * form to `role="alert">`, so the mark `data-portal-flash` is not there to look for. What tells it apart from
+         * the boxes a page draws for itself is its exact shape: the two classes, then at once the role.
+         */
+        $sharedBox84 = '#<div class="alert alert-(success|warning|danger|info)"(?: data-portal-flash)? role="(?:alert|status)">(.*?)</div>#s';
+        /**
+         * The page's message box: [its kind, its text], or ['', ''] when there is none. The shared box when the page
+         * has one, else the first alert. The shared box is looked for first since #573 moved it INTO the section a
+         * decision comes back to, below boxes the page draws for itself.
+         */
+        $flash84 = static function (string $html) use ($plain84, $sharedBox84): array {
+            if (preg_match($sharedBox84, $html, $mm) === 1
+                || preg_match('#<div class="alert alert-(success|warning|danger|info)\b[^"]*"[^>]*>(.*?)(?:<button|</div>)#s', $html, $mm) === 1) {
                 return [$mm[1], $plain84($mm[2])];
             }
 
@@ -5175,6 +5186,64 @@ function pw_run(): void
             $one47['status'] === 302 && $oneSays47 === ['success', 'Approved 1.' . MSG_OTHER_ONE] && preg_match('/followed/i', $oneSays47[1]) !== 1
             && $oneNow47 === ['approved', 'approved', 'approved'],
             pa_show([$oneSays47, $oneNow47])
+        );
+
+        // ---------------------------------------------------------------------
+        pa_heading('W47b — #573: the message about a decision is printed in the section the page jumps to, once');
+        $c573 = pa_newFeed(ORG_A, 'members', ['name' => 'W573 calendar']);
+        $e573 = [];
+        foreach (['a', 'b', 'c'] as $k) {
+            $e573[$k] = pa_event($c573, 'w573-' . $k . '@p8', 'W573 ' . $k . ' evening');
+        }
+        $r573 = FeedAdmin::saveRule($mysqli, $c573, 0, ORG_A, SA, ['name' => 'W573 rule', 'audienceLevel' => 'public', 'isActive' => '1', 'conditions' => [['matchField' => 'title', 'matchType' => 'contains', 'matchValue' => 'W573']]]);
+        $p573 = array_map('pa_pending', $e573);
+        if ($r573['ok'] !== true || in_array(null, $p573, true) === true) {
+            pw_refuse('W47b could not build its waiting dates: ' . pa_show($r573));
+        }
+        /** [shared message boxes on the page, is one inside section #$id, is one above that section]. */
+        $where573 = static function (string $html, string $id) use ($section84, $sharedBox84): array {
+            $at = strpos($html, 'id="' . $id . '"');
+
+            return [preg_match_all($sharedBox84, $html), preg_match($sharedBox84, $section84($html, $id)) === 1,
+                $at !== false && preg_match($sharedBox84, substr($html, 0, $at)) === 1];
+        };
+        $a573    = pw_req($sa, 'POST', $act, $post84($p573['a'], $c573, 'approved', pw_freshToken($sa, $inbox)));
+        $body573 = pw_follow($sa, $a573)['body'];
+        $again   = pw_req($sa, 'GET', $inbox)['body'];
+        pa_ok(
+            'W47b on the inbox: one message box, inside #imports and not above it, and gone on the next visit',
+            str_ends_with($a573['location'], '#imports') === true && $where573($body573, 'imports') === [1, true, false]
+            && $flash84($body573) === ['success', 'Approved 1.'] && preg_match($sharedBox84, $again) === 0,
+            pa_show([$a573['location'], $where573($body573, 'imports'), $flash84($body573), preg_match_all($sharedBox84, $again)])
+        );
+        $feedPage573 = $view . '?id=' . $c573;
+        $b573    = pw_req($sa, 'POST', $act, $post84($p573['b'], $c573, 'approved', pw_freshToken($sa, $feedPage573), 'feed'));
+        $body573 = pw_follow($sa, $b573)['body'];
+        pa_ok(
+            'W47b on a calendar\'s own page: one message box, inside #waiting and not above it',
+            str_ends_with($b573['location'], '#waiting') === true && $where573($body573, 'waiting') === [1, true, false],
+            pa_show([$b573['location'], $where573($body573, 'waiting')])
+        );
+        $choice573 = PW_A . '/admin/calendar/feeds/choice?event=' . $e573['a'] . '&scope=date';
+        $s573 = pw_req($sa, 'POST', $choice573, [
+            'csrf_token' => pw_freshToken($sa, $choice573), 'action' => 'save', 'drawnAsNew' => '1',
+            'audienceLevel' => 'hidden', 'detailLevel' => 'basic',
+        ]);
+        $body573 = pw_follow($sa, $s573)['body'];
+        pa_ok(
+            'W47b after a choice for one date: one message box, inside #events and not above it',
+            str_ends_with($s573['location'], '#events') === true && $where573($body573, 'events') === [1, true, false],
+            pa_show([$s573['status'], $s573['location'], $where573($body573, 'events')])
+        );
+        // The message was left for #waiting, but the next page opened is one with no such section.
+        $c573post = pw_req($sa, 'POST', $act, $post84($p573['c'], $c573, 'approved', pw_freshToken($sa, $feedPage573), 'feed'));
+        $body573  = pw_req($sa, 'GET', $inbox)['body'];
+        $after573 = pw_req($sa, 'GET', $feedPage573)['body'];
+        pa_ok(
+            'W47b a page without that section shows the message at the top, once, and it is not shown again later',
+            $c573post['status'] === 302 && $where573($body573, 'imports') === [1, false, true]
+            && preg_match($sharedBox84, $after573) === 0,
+            pa_show([$where573($body573, 'imports'), preg_match_all($sharedBox84, $after573)])
         );
 
         // ---------------------------------------------------------------------

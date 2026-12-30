@@ -794,6 +794,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postedAction !== 'sweep') {
                    . ((int) ($result['noticeCountsDeleted'] ?? 0) >= 0
                        ? ' and ' . (int) ($result['noticeCountsDeleted'] ?? 0) . ' old noticeboard view total(s). '
                        : ', and the old noticeboard view totals could NOT be checked this time (the reason is in the server\'s error log). ')
+                   // 🌐 #828: really deleted, so in the total, so itemised.
+                   . ((int) ($result['translationsDeleted'] ?? 0) >= 0
+                       ? 'Deleted ' . (int) ($result['translationsDeleted'] ?? 0) . ' saved translation(s) of removed or changed text. '
+                       : 'The saved translations could NOT be checked this time (the reason is in the server\'s error log). ')
                    // 🚪 Said as a separate sentence, with the word "emptied"
                    //    rather than "deleted", because nothing was deleted here
                    //    and the difference matters: the check-in rows and every
@@ -1085,6 +1089,19 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </div>
         </div>
     </div>
+    <div class="col-12" id="saved-translations">
+        <div class="card shadow-sm border-primary" data-saved-translations-card="1">
+            <div class="card-body">
+                <h2 class="h6"><i class="fa-solid fa-language me-1"></i>Saved translations</h2>
+                <p class="small text-muted">A machine translation is saved so the same text is not paid for twice. This
+                    sweep deletes a saved translation when the announcement, project or project update it was made from
+                    has been deleted, or when its words have changed since (the words may have been changed to take
+                    somebody's name out). There is no period to set.</p>
+                <p class="mb-0">Saved translations that would be deleted now:
+                    <strong data-saved-translations-due="<?php echo (int) $preview['translations']; ?>"><?php echo $preview['translations'] >= 0 ? number_format($preview['translations']) : 'could not be counted'; ?></strong></p>
+            </div>
+        </div>
+    </div>
     <div class="col-12" id="geocode-cache-retention">
         <div class="card shadow-sm border-primary" data-geocode-retention-card="1">
             <div class="card-body" data-geocode-cache-in-force="<?php echo (int) $gcrSiteDays; ?>">
@@ -1264,10 +1281,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 </div>
 
 <form method="post" action="<?php echo htmlspecialchars(Site::url('admin/maintenance/retention'), ENT_QUOTES, 'UTF-8'); ?>"
-      data-confirm="About <?php echo number_format($preview['activity'] + $preview['errors']); ?> log row(s) and <?php echo number_format($preview['registrations']); ?> event registration(s) are currently eligible, including any children's details they hold, and <?php echo number_format($preview['checkinDetail']); ?> anonymous check-in row(s) would have their scrambled sender address emptied out (those rows and their counts are kept). <?php echo number_format($preview['givingIdentityDue']); ?> erased donor(s) would have their name and address removed from giving records whose keep-until date has passed (the gifts and their amounts are kept). <?php echo number_format($preview['networkAddresses']); ?> network address(es) past their period would be emptied (the records are kept). The exact numbers may differ slightly, because more records become eligible as time passes. This cannot be undone. Continue?"
+      data-confirm="About <?php echo number_format($preview['activity'] + $preview['errors']); ?> log row(s) and <?php echo number_format($preview['registrations']); ?> event registration(s) are currently eligible, including any children's details they hold, and <?php echo number_format($preview['checkinDetail']); ?> anonymous check-in row(s) would have their scrambled sender address emptied out (those rows and their counts are kept). <?php echo number_format($preview['givingIdentityDue']); ?> erased donor(s) would have their name and address removed from giving records whose keep-until date has passed (the gifts and their amounts are kept). <?php echo number_format($preview['networkAddresses']); ?> network address(es) past their period would be emptied (the records are kept). <?php echo number_format(max(0, $preview['translations'])); ?> saved translation(s) of removed or changed text would be deleted. The exact numbers may differ slightly, because more records become eligible as time passes. This cannot be undone. Continue?"
       data-confirm-destructive="true">
     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
-    <button type="submit" class="btn btn-warning" <?php echo ($preview['activity'] + $preview['errors'] + $preview['registrations'] + $preview['checkinDetail'] + $preview['givingIdentityDue'] + $preview['networkAddresses']) === 0 ? 'disabled' : ''; ?>>
+    <button type="submit" class="btn btn-warning" <?php echo ($preview['activity'] + $preview['errors'] + $preview['registrations'] + $preview['checkinDetail'] + $preview['givingIdentityDue'] + $preview['networkAddresses'] + max(0, $preview['translations'])) === 0 ? 'disabled' : ''; ?>>
         <i class="fa-solid fa-broom me-1"></i> Run Sweep Now
     </button>
     <?php /* #932: the activity log's period is no longer changed in the general

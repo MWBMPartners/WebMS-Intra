@@ -62,7 +62,8 @@ $crEnv = [
 
 /** The classes the sweep file loads, in the copy a plant is made from. */
 const CR_CLASSES = ['InstallationSettings', 'App', 'SettingLimit', 'RetentionPeriod', 'ActivityLogRetention',
-    'NetworkAddressRetention', 'ConsentRetention', 'GeocodeCacheRetention', 'Memberships', 'AccountMerge'];
+    'NetworkAddressRetention', 'ConsentRetention', 'GeocodeCacheRetention', 'Memberships', 'AccountMerge',
+    'TimeLimit', 'ContentTranslation', 'ReturnedMember']; // the sweep loads these two too (#591, #828)
 
 // =============================================================================
 // 🧒 THE CHILD: run ONE scenario against the files under `$argv[3]`.

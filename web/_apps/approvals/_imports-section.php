@@ -69,6 +69,15 @@ if (EventVisibility::isAdminOfSite($mysqli, $importsUserId, $importsSiteId) === 
     ?>
     <section id="imports" class="mb-4" aria-labelledby="imports-heading">
         <h2 class="h5 mb-2" id="imports-heading">Imported events waiting for approval</h2>
+        <?php
+        // 📍 #573: the message about a decision made here, printed where the
+        //    browser has jumped to. `index.php` held it back from the top of
+        //    the page; the shared box then draws it, once.
+        if (($portalLeaveSharedFlash ?? false) === true) {
+            $portalLeaveSharedFlash = false;
+            require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'flash.php';
+        }
+        ?>
         <p class="small text-muted">
             Dates copied in from an outside calendar that a rule or a choice would show more widely than the
             calendar's own setting — or, for a date the outside calendar marks private, to anyone but

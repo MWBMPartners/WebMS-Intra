@@ -1229,19 +1229,26 @@ class I18n
      * measured it). With the arithmetic here, the page needs no exemption
      * and every moment it builds is still reported.
      *
-     * ⚠️ A month or a year moved on from a date the target month does not
-     *    have rolls over as PHP's `modify()` does: 31 January + 1 month is
-     *    3 March, or 2 March in a leap year, and 29 February + 1 year is
-     *    1 March (measured). That is unchanged from before #1041 and is not
-     *    decided here.
+     * A month or a year moved on from a date the target month does not have
+     * STOPS AT THE MONTH'S END (31 January + 1 month is 28 February, or the
+     * 29th in a leap year; 29 February + 1 year is 28 February) rather than
+     * rolling into the month after, as `modify()` does and this method did
+     * until #1061. `$monthDay` is the day the series belongs to (D-307): the
+     * result lands on it, or on the month's last day, so 28 February moved on
+     * with a day of 31 is 31 March. Null means the reading's own day.
+     *
+     * Anything after 9999-12-31 answers null (#1062): the database cannot hold
+     * it.
      *
      * @param string|null $wallClock The stored reading.
      * @param string      $unit      `days`, `weeks`, `months` or `years`.
      * @param int         $count     How many; at least 1.
+     * @param int|null    $monthDay  For months and years only: the day of the
+     *                               month to aim for (1 to 31).
      *
      * @return string|null
      */
-    public static function wallClockMovedOn(?string $wallClock, string $unit, int $count): ?string
+    public static function wallClockMovedOn(?string $wallClock, string $unit, int $count, ?int $monthDay = null): ?string
     {
         if (\in_array($unit, ['days', 'weeks', 'months', 'years'], true) === false || $count < 1) {
             return null;
@@ -1251,7 +1258,61 @@ class I18n
             return null;
         }
 
-        return $reading->modify('+' . $count . ' ' . $unit)->format('Y-m-d H:i:s');
+        // More days or weeks than there are left before the year 10000, and
+        // large enough to make PHP's own arithmetic meaningless.
+        if ($count > 4000000) {
+            return null;
+        }
+
+        if ($unit === 'months' || $unit === 'years') {
+            // Counted in months from year 0, so nothing overflows into the
+            // month after the one asked for.
+            $total = (int) $reading->format('Y') * 12 + (int) $reading->format('n') - 1
+                + ($unit === 'years' ? $count * 12 : $count);
+            $year  = intdiv($total, 12);
+            $month = $total % 12 + 1;
+            if ($year > 9999) {
+                return null;
+            }
+            $want = $monthDay !== null && $monthDay >= 1 && $monthDay <= 31 ? $monthDay : (int) $reading->format('j');
+            $last = (int) $reading->setDate($year, $month, 1)->format('t');
+            $moved = $reading->setDate($year, $month, min($want, $last));
+        } else {
+            $moved = $reading->modify('+' . $count . ' ' . $unit);
+        }
+
+        return (int) $moved->format('Y') > 9999 ? null : $moved->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * 🔔 A reading kept the same number of calendar days from a NEW date as it
+     *    was from an old one, at the same time on the clock: a repeating
+     *    task's reminder, carried to the next due date (#1061).
+     *
+     * A READING, like `wallClockMovedOn()`: the arithmetic is in UTC, where
+     * every day is 24 hours, so no time is ever moved. Here rather than in
+     * `TaskRecurrence` for the reason given on `wallClockMovedOn()`.
+     *
+     * @param string|null $wallClock The stored reading, `Y-m-d H:i:s`.
+     * @param string      $fromDate  The date it was set against, `Y-m-d`.
+     * @param string      $toDate    The date it is carried to, `Y-m-d`.
+     *
+     * @return string|null Null when any of the three is not real, or the
+     *                     result would be after 9999-12-31.
+     */
+    public static function wallClockSameDaysFrom(?string $wallClock, string $fromDate, string $toDate): ?string
+    {
+        $reading = self::wallClockReading($wallClock);
+        $from    = self::wallClockReading($fromDate . ' 00:00:00');
+        $to      = self::wallClockReading($toDate . ' 00:00:00');
+        if ($reading === null || $from === null || $to === null) {
+            return null;
+        }
+        // Negative when the reading is before the date it was set against.
+        $days  = (int) $from->diff($reading->setTime(0, 0))->format('%r%a');
+        $moved = $to->modify($days . ' days');
+
+        return (int) $moved->format('Y') > 9999 ? null : $moved->format('Y-m-d') . ' ' . $reading->format('H:i:s');
     }
 
     /**

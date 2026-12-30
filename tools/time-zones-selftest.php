@@ -127,7 +127,7 @@
 declare(strict_types=1);
 
 const RESULT_MARK     = '@@time-zones-selftest-result@@';
-const EXPECTED_CHECKS = 331;  // + three W07g-W07i (the date order on the file import) on the 328 before: + one in part P (#1029: P19b) on the 327 before: + two in part L (#1041 round 3: L25, L26) on the 325 before: + four in part L (#1041 round 2: L21-L24) on the 321 before: + six in part L (#1041: L15-L20) on the 315 before: + six in part X (#824: X18m-X18r) on the 309 before: + six in part L round 2 (L04a, L04, L05, L06, L10b, L12b) on the 303 before: + nine in part L (#1024: L00-L03; #1028: L10-L14) on the 294 before: + five in part X (#811: X20-X24) and thirteen in part P (#945: P17b-P17n) on the 276 before: + twenty-three in part Q (#942: Q00-Q08, Q09a, Q09, Q10, Q10b, Q10c, Q11-Q19) on the 253 before: + two in part N (#937: N10b, N10c) on the 251 before: + forty-seven in part P (#935, #936: P00-P07, six P08, P09-P41) on the 204 before: + eighteen in part N (#782: N00-N17) on the 186 that follow: 134 + six (r7) + three (r8) + two (r9) + three W09i-W09k (r10) + thirteen in part X (#777 part two, #783) + fourteen in part X (#804, #805, #806: X03b-X03e, X10-X19) + eleven in part X (#812, #819: X18b-X18l)
+const EXPECTED_CHECKS = 332;  // + one in part L (#1061: L19b) on the 331 before: + three W07g-W07i (the date order on the file import) on the 328 before: + one in part P (#1029: P19b) on the 327 before: + two in part L (#1041 round 3: L25, L26) on the 325 before: + four in part L (#1041 round 2: L21-L24) on the 321 before: + six in part L (#1041: L15-L20) on the 315 before: + six in part X (#824: X18m-X18r) on the 309 before: + six in part L round 2 (L04a, L04, L05, L06, L10b, L12b) on the 303 before: + nine in part L (#1024: L00-L03; #1028: L10-L14) on the 294 before: + five in part X (#811: X20-X24) and thirteen in part P (#945: P17b-P17n) on the 276 before: + twenty-three in part Q (#942: Q00-Q08, Q09a, Q09, Q10, Q10b, Q10c, Q11-Q19) on the 253 before: + two in part N (#937: N10b, N10c) on the 251 before: + forty-seven in part P (#935, #936: P00-P07, six P08, P09-P41) on the 204 before: + eighteen in part N (#782: N00-N17) on the 186 that follow: 134 + six (r7) + three (r8) + two (r9) + three W09i-W09k (r10) + thirteen in part X (#777 part two, #783) + fourteen in part X (#804, #805, #806: X03b-X03e, X10-X19) + eleven in part X (#812, #819: X18b-X18l)
 
 // =============================================================================
 // 🧒 THE CHILD PROCESS
@@ -5242,10 +5242,16 @@ ok(
     'the box holds ' . $lEditBox
 );
 q('UPDATE `tblTasks` SET `reminderSent` = 1 WHERE `taskID` = ?', 'i', [L_TASK_SAVE]);
+$lSaveTask($lLater->format('Y-m-d\TH:i'));
+ok(
+    'L19 saving the form with the reminder UNCHANGED does not re-arm an already-sent task (#1061: it used to, for any time still to come)',
+    (int) ($lSavedRow()['reminderSent'] ?? -1) === 1,
+    json_encode($lSavedRow())
+);
 $lSaveTask($lSaveAt('-2 hours')->format('Y-m-d\TH:i'));
 ok(
-    'L19 a reminder two hours ago, on the organisation\'s clock, does NOT re-arm the task (#1041)',
-    (int) ($lSavedRow()['reminderSent'] ?? -1) === 1,
+    'L19b a CHANGED reminder re-arms the task even when the new time is two hours ago (#1061: it was never sent)',
+    (int) ($lSavedRow()['reminderSent'] ?? -1) === 0,
     json_encode($lSavedRow())
 );
 $lBefore = $lSavedRow();

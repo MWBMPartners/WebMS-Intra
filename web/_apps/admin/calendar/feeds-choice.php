@@ -138,10 +138,15 @@ $listUrl = Site::url('admin/calendar/feeds');
 $viewUrl = Site::url('admin/calendar/feeds/view') . '?id=' . $feedId;
 $selfUrl = Site::url('admin/calendar/feeds/choice') . '?event=' . $eventId . '&scope=' . $scope;
 
-/** Leave one message and go to `$url` (the house flash-and-return). */
+/**
+ * Leave one message and go to `$url` (the house flash-and-return). #573: when
+ * `$url` jumps to a section (`#events`), the section is recorded with the
+ * message, so the calendar's page prints it there and not above the jump.
+ */
 $finish = static function (string $message, string $type, string $url): never {
     $_SESSION['flash_msg']  = $message;
     $_SESSION['flash_type'] = $type;
+    $_SESSION['flash_section'] = ['id' => (string) parse_url($url, PHP_URL_FRAGMENT), 'at' => time()];
     header('Location: ' . $url, true, 302);
     exit();
 };

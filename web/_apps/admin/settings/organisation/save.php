@@ -54,7 +54,9 @@
  *
  *   THE INSTALLATION'S ROW (siteID NULL)
  *     site.url — the portal's own web address, which decides where every
- *     e-mailed link points (#500); and, from the installation card (#967,
+ *     e-mailed link points (#500); portal.support.email from the box
+ *     `sharedSupportEmail`, the support address every organisation without
+ *     its own uses (#684); and, from the installation card (#967,
  *     #991), org.address.countryCode and org.currency — the country and
  *     currency every organisation that has not chosen its own follows.
  *     A global administrator only.
@@ -82,6 +84,11 @@
  * Save button that lied, and a fault that would have become a leak the moment
  * anything read it.
  *
+ * THE SHARED SUPPORT ADDRESS HAS A FIELD NAME OF ITS OWN
+ * (`sharedSupportEmail`, not `supportEmail`), so the organisation's box and
+ * the installation's can never be mistaken for one another. It is written
+ * only when it arrived AND differs from what the page drew.
+ *
  * THE GATE ASKS WHAT WAS SENT, NOT WHO IS ASKING ALONE. See
  * $installationWideFieldWasSent() below: the page disables the portal-address
  * box for anybody who may not change it, and a disabled control is not
@@ -105,6 +112,7 @@ use Portal\Core\Countries;
 use Portal\Core\Currency;
 use Portal\Core\Geocoder;
 use Portal\Core\GeoLocation;
+use Portal\Core\InstallationSettings;
 use Portal\Core\Logger;
 use Portal\Core\PortalAddress;
 use Portal\Core\Router;
@@ -136,10 +144,11 @@ $reject = static function (string $message) use ($redirect): never {
 //    Since #677 this page writes at two levels. The postal address, the map
 //    position, the what3words address and the support e-mail all belong to the
 //    organisation being administered, so an ordinary administrator may set
-//    them — they are that organisation's own data and nobody else's. The only
-//    thing left that every organisation shares is the portal's own web address
-//    (`site.url`), which decides where every e-mailed link points, and that
-//    stays with a global administrator (#500).
+//    them — they are that organisation's own data and nobody else's. What
+//    every organisation shares on the Web addresses card is the portal's own
+//    web address (`site.url`), which decides where every e-mailed link points
+//    (#500), and the SHARED support address (#684). Both stay with a global
+//    administrator.
 //
 //    IT ASKS WHETHER THE FIELD WAS SENT, NOT WHAT IT CONTAINS. The page
 //    disables that box for anybody who may not change it, and **a disabled
@@ -165,7 +174,8 @@ $installationCardWasSent      = static function (): bool {
 };
 $installationWideFieldWasSent = static function () use ($installationCardWasSent): bool {
     return (($_POST['form'] ?? '') === 'web-addresses'
-        && array_key_exists('portalAddress', $_POST) === true)
+        && (array_key_exists('portalAddress', $_POST) === true
+            || array_key_exists('sharedSupportEmail', $_POST) === true))
         || $installationCardWasSent() === true;
 };
 
@@ -193,9 +203,12 @@ if (App::isRootAdmin() === false && $installationWideFieldWasSent() === true) {
         ($installationCardWasSent() === true
             ? 'The installation\'s country and currency apply to every organisation on this installation that '
                 . 'has not chosen its own, not only yours, so only a global administrator can change them. '
-            : 'The address of the portal is one setting for the whole installation: it applies to every '
-                . 'organisation on this installation, not only yours, so only a global '
-                . 'administrator can change it. ')
+            : (array_key_exists('sharedSupportEmail', $_POST) === true
+                ? 'The shared support e-mail address is used by every organisation on this installation that '
+                    . 'has not set its own, not only yours, so only a global administrator can change it. '
+                : 'The address of the portal is one setting for the whole installation: it applies to every '
+                    . 'organisation on this installation, not only yours, so only a global '
+                    . 'administrator can change it. '))
             . 'Nothing was saved. Everything else on '
             . 'this page — your postal address, country, currency, map position, what3words address '
             . 'and support e-mail address — belongs to your own organisation and '
@@ -519,6 +532,33 @@ if (($_POST['form'] ?? '') === 'web-addresses') {
         && (strlen($supportEmail) > 254 || filter_var($supportEmail, FILTER_VALIDATE_EMAIL) === false)) {
         $reject('Nothing was saved. The support e-mail address is not an e-mail address: type it as name@example.org, or leave the box empty to show none.');
     }
+    // 🌐 The SHARED support address (#684): the installation's row. The gate
+    //    above has already refused anybody but a global administrator. Judged
+    //    here, before anything is written, so a refusal changes nothing.
+    //    Written only when the box ARRIVED and was changed from what the page
+    //    drew: an empty box clears the address for everybody, so it must be
+    //    something a person really did. A box sent back as drawn writes
+    //    nothing, even if the stored address has changed since (#875's shape).
+    //    A value that is not text is refused, never read as empty.
+    $sharedSent  = array_key_exists('sharedSupportEmail', $_POST) === true;
+    $sharedWrite = null;   // null = write nothing
+    $sharedStale = false;  // left as drawn, but changed elsewhere since
+    if ($sharedSent === true) {
+        if (is_string($_POST['sharedSupportEmail']) === false) {
+            $reject('Nothing was saved. Type the shared support e-mail address in its box, or leave it empty.');
+        }
+        $shared       = trim($_POST['sharedSupportEmail']);
+        $sharedStored = trim((string) (InstallationSettings::layer()['portal']['support']['email'] ?? ''));
+        $drawn        = $_POST['sharedSupportEmailDrawn'] ?? null;
+        if (is_string($drawn) === true && $shared === trim($drawn)) {
+            $sharedStale = $sharedStored !== trim($drawn);
+        } elseif ($shared !== $sharedStored) {
+            if ($shared !== '' && (strlen($shared) > 254 || filter_var($shared, FILTER_VALIDATE_EMAIL) === false)) {
+                $reject('Nothing was saved. The shared support e-mail address is not an e-mail address: type it as name@example.org, or leave the box empty to show none.');
+            }
+            $sharedWrite = $shared;
+        }
+    }
 
     if ($addressSent === true) {
         $upsert($db, PortalAddress::SETTING, $checked['address'], null);
@@ -553,6 +593,12 @@ if (($_POST['form'] ?? '') === 'web-addresses') {
             $upsert($db, 'portal.support.email', $supportEmail, $siteId);
         }
     }
+    // An empty shared address is STORED as empty, not deleted: there is nothing
+    // below the installation's row to fall back to (the install script seeds it
+    // empty).
+    if ($sharedWrite !== null) {
+        $upsert($db, 'portal.support.email', $sharedWrite, null);
+    }
     PortalAddress::forget();
 
     // The address is not a secret (it is in every link the portal sends); the
@@ -566,7 +612,10 @@ if (($_POST['form'] ?? '') === 'web-addresses') {
             . ($addressSent === false
                 ? 'not changed'
                 : ($checked['address'] === '' ? 'cleared (not set)' : $checked['address']))
-            . '. The support e-mail address: ' . ($supportSent === false ? 'not changed' : ($supportEmail === '' ? 'cleared' : 'set')) . '.',
+            . '. The support e-mail address: ' . ($supportSent === false ? 'not changed' : ($supportEmail === '' ? 'cleared' : 'set'))
+            . ($sharedSent === false ? '' : '. The shared support e-mail address: '
+                . ($sharedWrite === null ? 'not changed' : ($sharedWrite === '' ? 'cleared' : 'set')))
+            . '.',
         isset($_SESSION['user_id']) === true ? (int) $_SESSION['user_id'] : null
     );
 
@@ -582,6 +631,10 @@ if (($_POST['form'] ?? '') === 'web-addresses') {
         $type     = 'warning';
     } elseif (str_starts_with($checked['address'], 'http://') === true) {
         $message .= ' This address begins with http, not https: what people send to it is not encrypted. Use https for a real installation.';
+        $type     = 'warning';
+    }
+    if ($sharedStale === true) {
+        $message .= ' The shared support e-mail address was changed after this page was opened, so it was left as it is now.';
         $type     = 'warning';
     }
     $_SESSION['flash_msg']  = $message;

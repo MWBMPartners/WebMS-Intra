@@ -56,6 +56,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Erasing somebody's personal details no longer runs out of time on slower hosting, and saved translations of deleted text are cleared away every night.
+- A task repeating at the end of the month stays at the end of the month, and completing one twice no longer makes two.
+- The result of approving an imported date now appears where you are looking, and the shared support e-mail address can be changed on a page again.
+
 - An authenticator code can now be used only once, people who sign in with Microsoft or Google can switch two-step verification off themselves, and scheduled jobs run on beta and alpha copies.
 - Somebody switched back on after leaving no longer gets old administrator powers over the whole portal back by themselves. Give them back by hand if wanted.
 - When somebody's account is switched off, their home address is hidden from their small group until the account is switched on again.

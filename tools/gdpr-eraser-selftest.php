@@ -226,7 +226,7 @@ if (str_starts_with($dbName, 'selftest_') === false) {
 
 // 🔢 How many checks this file runs — EXACTLY. A check that never ran cannot
 //    fail, so the count is part of the result. Change it only with a check.
-const EXPECTED_CHECKS = 334; // #1067 added section 25's ten: 318 + 10. Section LA (the last administrator) added six.
+const EXPECTED_CHECKS = 337; // #591/#1124 added three to section 25: 334 + 3. #1067 added section 25's ten: 318 + 10. Section LA (the last administrator) added six.
                              // #938/#1065 added section 24's five: 313 + 5.
                              // #970 added two to section 23: 311 + 2.
                              // HOW THE ROUNDS ARE NAMED BELOW: "#941 round N" is the commit
@@ -7767,6 +7767,11 @@ ge_q("INSERT INTO `tblSmallGroups` (`groupID`, `siteID`, `groupName`, `groupSlug
 ge_q("INSERT INTO `tblSmallGroupPlaces` (`siteID`, `groupID`, `placeLabel`, `addressLine1`, `city`, `countryCode`, `hostUserID`, "
     . "`placeEnteredByID`, `placeMapAgreed`, `notAHome`) VALUES (1, ?, 'Gerda home', '12 Oak Road ', 'Cambridge', NULL, ?, ?, 1, 0)",
     'iii', [SG_GEO_P, P_GEO, P_GEO_Q]);
+// #1124: a second listed place whose stored country code is not in the portal's
+// list. The eraser reads the code from the row and looks under it too.
+ge_q("INSERT INTO `tblSmallGroupPlaces` (`siteID`, `groupID`, `placeLabel`, `addressLine1`, `city`, `countryCode`, `hostUserID`, "
+    . "`placeEnteredByID`, `placeMapAgreed`, `notAHome`) VALUES (1, ?, 'Gerda abroad', '2 Far Quay', 'Elsewhere', 'QQ', ?, ?, 1, 0)",
+    'iii', [SG_GEO_P, P_GEO, P_GEO_Q]);
 ge_q("INSERT INTO `tblGiftAidDeclaration` (`siteID`, `donorID`, `status`, `validFrom`, `address`, `postcode`) "
     . "VALUES (1, ?, 'active', '2026-01-01', ?, 'CB3 3GG')", 'is', [P_GEO, "3 Gift Street\r\nCambridge"]);
 
@@ -7777,6 +7782,7 @@ $geoHers = [
     'group host, no country'                     => $geoSeed('7 Host Way, Cambridge, CB1 1AA', null, 'home'),
     'group host, limited to the group\'s country' => $geoSeed('7 Host Way, Cambridge, CB1 1AA', 'gb', 'home'),
     'listed place, a space before the comma'     => $geoSeed('12 Oak Road , Cambridge', null, 'home'),
+    'listed place, a country code outside the list, as stored (#1124)' => $geoSeed('2 Far Quay, Elsewhere', 'qq', 'home'),
     // Held with a CR LF line break; a look-up from another form would send LF. Only the key's own
     // spacing fold bridges the two for this source (the directory address also has the browser's form tried).
     'Gift Aid declaration'                       => $geoSeed("3 Gift Street\nCambridge, CB3 3GG", null, 'home'),
@@ -7886,17 +7892,38 @@ $geoKeyHome   = $geoSeed('8 Keyless Lane, Cambridge', null, 'home');
 $geoKeyPublic = $geoSeed('8 Keyless Lane, Cambridge', null, 'public');
 ge_request(REQ_GEO_K, P_GEO_K, 'kit.key@selftest.invalid', 'Kit Key', 'processing');
 rename($geoKeyFile, $geoKeyFile . '.away');
+// #1124: and the key was once replaced, with no old key held any more.
+$geoRetired = dirname($geoKeyFile) . DIRECTORY_SEPARATOR . 'retired-keys.json';
+file_put_contents($geoRetired, '{"v":1,"keys":[]}');
+// #591: a web host's ordinary 30 seconds, which the run must raise for itself.
+ini_set('max_execution_time', '30');
 try {
     $geoRunK = ge_execute(REQ_GEO_K, P_GEO_K);
 } finally {
     rename($geoKeyFile . '.away', $geoKeyFile);
+    unlink($geoRetired);
 }
+$geoRunSeconds = (int) ini_get('max_execution_time');
+set_time_limit(0);
 $geoLineK = $geoStepLines(ge_audit(REQ_GEO_K));
 ge_ok('WITH THE INSTALLATION\'S KEY UNREADABLE the run does not stop: the public-place answer goes, a home answer cannot be looked for and stays (and the line SAYS so, so nobody reads "none" as "nothing was there")',
     is_array($geoRunK) === true && $geoRunK['failed'] === 0 && $geoThere([$geoKeyPublic]) === 0 && $geoThere([$geoKeyHome]) === 1
     && count($geoLineK) === 1 && $geoLineK[0]['action'] === 'delete'
     && str_contains((string) $geoLineK[0]['details'], 'could not be looked for'),
     $geoRunK instanceof Throwable ? $geoRunK->getMessage() : json_encode([$geoRunK, $geoLineK]));
+ge_ok('...and where the installation\'s key was replaced and no old key is held, the sealed line says that IF any position for a home was remembered under a lost key it could not be looked for, and does not claim that one was (#1124)',
+    count($geoLineK) === 1 && str_contains((string) $geoLineK[0]['details'], 'if any position was remembered for a home under an old key that is no longer held, it could not be looked for')
+    && str_contains((string) $geoLineK[0]['details'], 'so some positions') === false,
+    json_encode($geoLineK));
+ge_ok('A RUN ASKS FOR ITS OWN TIME (#591): started under a 30-second limit, execute() left it at ' . GdprEraser::RUN_SECONDS . ' seconds',
+    $geoRunSeconds === GdprEraser::RUN_SECONDS, (string) $geoRunSeconds);
+ini_set('max_execution_time', '30');
+$geoRefused = GdprEraser::executeVisitorAddress(999999999, P_GEO);
+$geoRunSeconds = (int) ini_get('max_execution_time');
+set_time_limit(0);
+ge_ok('...and so does the run for an e-mail address, which answers a request that is not there as REFUSED rather than throwing (#591, #1032)',
+    $geoRunSeconds === GdprEraser::RUN_SECONDS && isset($geoRefused['refused']) === true && $geoRefused['steps'] === 0,
+    $geoRunSeconds . ' ' . json_encode($geoRefused));
 
 ge_q("DELETE FROM `tblGeocodeCache` WHERE `queryHash` IN ('" . implode("','", array_merge(array_values($geoHers), array_values($geoKept), [$geoKeyHome, $geoKeyPublic])) . "')");
 ge_q('DELETE FROM `tblSmallGroupPlaces` WHERE `groupID` IN (?, ?)', 'ii', [SG_GEO_P, SG_GEO_Q]);

@@ -399,6 +399,20 @@ if ($isVisitor === true) {
         header('Location: ' . Router::url('admin/erasure-requests'));
         exit();
     }
+    // 🚫 #1032: a run that never began is not a run that stopped part way. The
+    //    reason goes to the Errors page; nothing has been erased, and the
+    //    request has been put back.
+    if (isset($outcome['refused']) === true) {
+        Logger::exception(new \RuntimeException((string) $outcome['refused']));
+        Logger::activity('GdprErasureRefused', 'Erasure request #' . $requestId . ' for an e-mail address was not run; nothing was erased', $adminId);
+        $_SESSION['flash_msg']  = 'Erasure request #' . $requestId . ' was not run, and nothing was erased. '
+            . ((string) ($outcome['status'] ?? '') === 'pending_review'
+                ? 'It is back at pending review. The reason is on the Errors page. Check the request, then press Execute again if it is right.'
+                : 'Look at it in the list below to see where it stands. The reason is on the Errors page.');
+        $_SESSION['flash_type'] = 'warning';
+        header('Location: ' . Router::url('admin/erasure-requests'));
+        exit();
+    }
     if ($outcome['failed'] > 0) {
         Logger::activity('GdprErasureIncomplete', 'Erasure request #' . $requestId . ' for an e-mail address: '
             . $outcome['failed'] . ' of ' . $outcome['steps'] . ' steps failed; request back at pending review', $adminId);

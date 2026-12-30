@@ -3,6 +3,19 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.7.0, batch 3 (30 December 2026; D-304)
+
+- **Erasure:** a run asks for more time than PHP's usual 30 seconds; the requests list says when a run stopped part
+  way; a refused e-mail-address run says nothing was erased (#591, #1032). Saved translations of deleted or edited
+  text are removed by the nightly clear-out (#828). Remembered map positions are also looked for under stored country
+  codes and old secret keys still held (#1124).
+- **Tasks:** a monthly or yearly task due at the end of a month stays there (D-307); completing twice no longer makes
+  two next tasks; the API no longer completes deleted tasks; reminders are re-sent exactly when their time changes
+  (#1061, #1062).
+- **Admin:** the result of approving an imported date shows where the page returns to (#573); while the portal is
+  closed, scheduled jobs are reported as paused (#818); a global administrator can change the shared support e-mail
+  address again (#684).
+
 ### Version 1.7.0, batch 2 (30 December 2026; D-304)
 
 - **Sign-in:** an authenticator code works once (#624); two windows can no longer each make backup codes; people with

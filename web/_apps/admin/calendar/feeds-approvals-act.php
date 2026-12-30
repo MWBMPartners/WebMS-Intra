@@ -101,10 +101,19 @@ if (EventVisibility::isAdminOfSite($mysqli, $userId, $siteId) === false) {
     return;
 }
 
-/** Leave one message and go to `$url` (the house flash-and-return). */
+/**
+ * Leave one message and go to `$url` (the house flash-and-return).
+ *
+ * #573: when `$url` jumps to a section (`#imports`, `#waiting`), the section is
+ * recorded with the message so the page can print it THERE. Printed at the top
+ * it was above where the browser had jumped to, and on a phone nobody saw it.
+ * The message is stored beside the section so that a section left over from a
+ * page that was never drawn cannot move some later, different message.
+ */
 $finish = static function (string $message, string $type, string $url): never {
     $_SESSION['flash_msg']  = $message;
     $_SESSION['flash_type'] = $type;
+    $_SESSION['flash_section'] = ['id' => (string) parse_url($url, PHP_URL_FRAGMENT), 'at' => time()];
     header('Location: ' . $url, true, 302);
     exit();
 };

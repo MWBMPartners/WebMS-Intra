@@ -117,7 +117,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 93;
+const EXPECTED_CHECKS = 97;
 
 /** What a child process prints before its findings, so they can be found in whatever else it printed. */
 const RESULT_MARK = '@@portal-address-selftest@@';
@@ -366,9 +366,10 @@ function removeWorld(): void
     q("DELETE FROM tblEmailLog WHERE toRecipients LIKE '%f4.selftest.invalid%'");
     q("DELETE FROM tblActivityLogs WHERE userID BETWEEN 941000 AND 941999 OR visitorIP LIKE '192.0.2.%' OR userAgent = ? OR siteID IN (?, ?)", 'sii', [AGENT, ORG_B, ORG_C]);
     q("DELETE FROM tblErrors WHERE userID BETWEEN 941000 AND 941999 OR visitorIP LIKE '192.0.2.%' OR siteID IN (?, ?) OR errorCode = 'RESET_NO_ADDRESS'", 'ii', [ORG_B, ORG_C]);
-    for ($last = 1; $last <= 254; $last++) {
-        q('DELETE FROM tblApiRateLimits WHERE bucket = ?', 's', ['pwreset:ask:' . hash('sha256', ip($last))]);
-    }
+    // The portal allows three reset e-mails an hour for each account, so this
+    // must be cleared or a second run on one database fails M5 to M8. The
+    // per-address buckets hold a salted fingerprint, so match them by prefix.
+    q("DELETE FROM tblApiRateLimits WHERE bucket LIKE 'pwreset:person:941___' OR bucket LIKE 'pwreset:ask:%'");
     q('DELETE FROM tblTasks WHERE taskID IN (?, ?)', 'ii', [TASK_1, TASK_B]);
     q('DELETE FROM tblExpenseClaims WHERE claimID = ?', 'i', [CLAIM]);
     q('DELETE FROM tblDepts WHERE deptID = ?', 'i', [DEPT]);
@@ -1624,7 +1625,7 @@ foreach (["https://portal.f4.selftest.invalid\r\nBcc: x@evil.example" => 'line b
 ok('C3 an address with a line break inside it, a user name, or another scheme is refused on the card too, each with its own reason, and nothing is stored', $results === [true, true, true], (string) json_encode($results));
 $answer = $saveCard($rootJar, 1, ['portalAddress' => ' HTTPS://Portal.F4.Selftest.Invalid/ ', 'supportEmail' => ' help@f4.selftest.invalid ']);
 $said   = $flash($rootJar, 1);
-$record = one("SELECT activityDescription FROM tblActivityLogs WHERE activityType = 'PortalAddressSaved' AND userID = ? ORDER BY 1 DESC LIMIT 1", 'i', [PEOPLE['root']]);
+$record = one("SELECT activityDescription FROM tblActivityLogs WHERE activityType = 'PortalAddressSaved' AND userID = ? ORDER BY `logID` DESC LIMIT 1", 'i', [PEOPLE['root']]);
 ok(
     'C4 a usable address is saved TIDIED installation-wide, the support address against THIS ORGANISATION, one row each; the postal address on the same page is not touched; and the activity log records it without the support address',
     $answer['status'] === 302 && str_ends_with($answer['location'], '#web-addresses') === true && stored('site.url') === SET && rowsOf('site.url') === 1
@@ -1688,6 +1689,61 @@ ok(
         && str_starts_with($saidNone, 'warning:') === true && str_contains($saidNone, 'is not set') === true,
     'http: "' . $httpWas . '" said ' . $saidHttp . '; cleared: "' . stored('site.url') . '" / organisation support: "' . storedForSite('portal.support.email', ONLY_SITE) . '" said ' . $saidNone
 );
+
+// 🌐 The SHARED support address (#684): the installation's row, on the same card,
+//    for a global administrator only. C9 left the organisation with no row.
+$shared = static fn (string $value, string $drawn): array => ['sharedSupportEmail' => $value, 'sharedSupportEmailDrawn' => $drawn];
+$sharedBox = static function (string $html): ?string {
+    return preg_match('/name="sharedSupportEmail"[^>]*\bvalue="([^"]*)"/s', $html, $m) === 1 ? $m[1] : null;
+};
+setting('portal.support.email', 'shared@f4.selftest.invalid');
+$saveCard($rootJar, 1, ['supportEmail' => 'own@f4.selftest.invalid']);
+$rootPage = req($rootJar, 'GET', $cardPage, null, ['ip' => ip(1)])['body'];
+$orgPage  = req($orgJar, 'GET', $cardPage, null, ['ip' => ip(2)])['body'];
+ok(
+    'C10 a global administrator sees the shared support box holding the INSTALLATION\'s address, not this organisation\'s own; an administrator of one organisation is not shown it',
+    $sharedBox($rootPage) === 'shared@f4.selftest.invalid' && str_contains($orgPage, 'name="sharedSupportEmail') === false,
+    'box holds ' . var_export($sharedBox($rootPage), true)
+);
+$answer = $saveCard($orgJar, 2, ['supportEmail' => 'thief@f4.selftest.invalid'] + $shared('thief@f4.selftest.invalid', 'shared@f4.selftest.invalid'));
+$said   = $flash($orgJar, 2);
+$answerEmpty = $saveCard($orgJar, 2, ['sharedSupportEmail' => '']);
+ok(
+    'C11 an administrator of one organisation posting the shared box by hand is refused whole, with the reason, empty or not',
+    stored('portal.support.email') === 'shared@f4.selftest.invalid' && storedForSite('portal.support.email', ONLY_SITE) === 'own@f4.selftest.invalid'
+        && str_contains($said, 'only a global administrator can change it') === true && str_contains($said, 'shared support e-mail address') === true
+        && str_contains($flash($orgJar, 2), 'only a global administrator') === true,
+    'stored "' . stored('portal.support.email') . '" / organisation "' . storedForSite('portal.support.email', ONLY_SITE) . '"; said: ' . $said
+);
+$addressWas = stored('site.url');
+$saveCard($rootJar, 1, $shared('new@f4.selftest.invalid', 'shared@f4.selftest.invalid'));
+$record = one("SELECT activityDescription FROM tblActivityLogs WHERE activityType = 'PortalAddressSaved' AND userID = ? ORDER BY `logID` DESC LIMIT 1", 'i', [PEOPLE['root']]);
+$sharedNow = stored('portal.support.email');
+$saveCard($rootJar, 1, ['portalAddress' => '']);   // the box is not in this request at all
+ok(
+    'C12 a global administrator changes the shared address: one installation row, the organisation\'s own and the portal\'s address untouched, the record names neither address; a request without the box leaves it alone',
+    $sharedNow === 'new@f4.selftest.invalid' && stored('portal.support.email') === 'new@f4.selftest.invalid' && rowsOf('portal.support.email') === 1
+        && storedForSite('portal.support.email', ONLY_SITE) === 'own@f4.selftest.invalid' && stored('site.url') === $addressWas
+        && $record !== null && str_contains((string) $record['activityDescription'], 'The shared support e-mail address: set.') === true
+        && str_contains((string) $record['activityDescription'], '@') === false,
+    'shared "' . $sharedNow . '" then "' . stored('portal.support.email') . '"; record: ' . json_encode($record)
+);
+$saveCard($rootJar, 1, $shared('shared@f4.selftest.invalid', 'shared@f4.selftest.invalid'));   // an older tab, saved untouched
+$saidOld  = $flash($rootJar, 1);
+$afterOld = stored('portal.support.email');
+$saveCard($rootJar, 1, $shared('not an address', 'new@f4.selftest.invalid'));
+$saidBad  = $flash($rootJar, 1);
+$afterBad = stored('portal.support.email');
+$saveCard($rootJar, 1, $shared('', 'new@f4.selftest.invalid'));
+ok(
+    'C13 an older page sent back as drawn writes nothing and says so; a wrong address is refused; emptying the box clears the shared address and leaves the organisation\'s own',
+    $afterOld === 'new@f4.selftest.invalid' && str_contains($saidOld, 'changed after this page was opened') === true
+        && $afterBad === 'new@f4.selftest.invalid' && str_contains($saidBad, 'Nothing was saved. The shared support') === true
+        && stored('portal.support.email') === '' && storedForSite('portal.support.email', ONLY_SITE) === 'own@f4.selftest.invalid',
+    'older "' . $afterOld . '" said ' . $saidOld . '; bad "' . $afterBad . '" said ' . $saidBad . '; cleared "' . stored('portal.support.email') . '"'
+);
+$saveCard($rootJar, 1, ['supportEmail' => '']);
+setting('portal.support.email', '');
 
 // =============================================================================
 head('N. The two notices on the admin dashboard');
@@ -1810,7 +1866,7 @@ $press     = $useThis($shown);
 $answer  = $press === null ? ['status' => 0, 'location' => ''] : req($rootJar, 'POST', $press[0], $press[1], ['ip' => ip(1)]);
 $saidNow = $flash($rootJar, 1);
 // The NEWEST record: by now this account has saved the card several times (part C).
-$record  = one("SELECT activityDescription FROM tblActivityLogs WHERE activityType = 'PortalAddressSaved' AND userID = ? ORDER BY logID DESC LIMIT 1", 'i', [PEOPLE['root']]);
+$record  = one("SELECT activityDescription FROM tblActivityLogs WHERE activityType = 'PortalAddressSaved' AND userID = ? ORDER BY `logID` DESC LIMIT 1", 'i', [PEOPLE['root']]);
 [, $shown] = $notice($rootJar, 1);
 ok(
     'N8 pressing "Use this address" saves the address in use over the unusable text, in ONE row; it does NOT touch the support e-mail address (the button sends none); the activity log records who and what; the administrator lands on the card; and the dashboard then shows neither notice',

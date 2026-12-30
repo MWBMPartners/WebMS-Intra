@@ -1383,6 +1383,36 @@ check('W8 a delete the database refuses THROWS (an erasure must not believe a de
     [$threw instanceof \Throwable, $threw === null ? '' : preg_match('/[0-9a-f]{64}/', $threw->getMessage()) === 1],
     [true, false]);
 
+// ── #1124. A stored country outside the list, and a replaced secret key ───────
+$addrX = GT_MARK . ' 11 Erase Way, Cambridge';
+$markX = $cacheMark();
+$stubReset();
+$lookup($addrX, 'QQ', 'home');
+$rowX = $hashesSince($markX)[0] ?? '';
+check('W9 a home looked up with a country code the portal does not list is reached only when the code stored beside the address is passed (#1124)',
+    [$rowX !== '', in_array($rowX, \Portal\Core\Geocoder::rememberedKeysFor($addrX)['keys'], true),
+        in_array($rowX, \Portal\Core\Geocoder::rememberedKeysFor($addrX, ['QQ'])['keys'], true)],
+    [true, false, true]);
+
+// The secret key is changed, in THIS RUN'S COPY only, and put back below.
+$retiredFile = $child . $sep . 'web' . $sep . '_auth_keys' . $sep . 'retired-keys.json';
+$oldKey      = (string) file_get_contents($keyFile);
+check('W10 premise: no key has been replaced, so nothing is said to be out of reach',
+    [is_file($retiredFile), \Portal\Core\Geocoder::replacedKeyLost($db)], [false, false]);
+file_put_contents($retiredFile, (string) json_encode(['v' => 1, 'keys' => [[
+    'fp' => \Portal\Core\SecretSettings::fingerprintOf($oldKey), 'retiredAtUtc' => '2026-12-01 00:00:00', 'b64' => base64_encode($oldKey),
+]]]));
+file_put_contents($keyFile, bin2hex(random_bytes(32)));
+check('W11 after the key is changed, the row made with the OLD key is still reached while the old key is held (#1124)',
+    [in_array($rowX, \Portal\Core\Geocoder::rememberedKeysFor($addrX, ['QQ'])['keys'], true), \Portal\Core\Geocoder::replacedKeyLost($db)],
+    [true, false]);
+file_put_contents($retiredFile, (string) json_encode(['v' => 1, 'keys' => []]));
+check('W12 once the old key is no longer held, a row made with it cannot be reached, and replacedKeyLost() answers that there MAY be such rows (#1124)',
+    [in_array($rowX, \Portal\Core\Geocoder::rememberedKeysFor($addrX, ['QQ'])['keys'], true), \Portal\Core\Geocoder::replacedKeyLost($db)],
+    [false, true]);
+unlink($retiredFile);
+file_put_contents($keyFile, $oldKey);
+
 $errors = trim((string) @file_get_contents($child . $sep . 'php-errors.log'));
 check('Z1 the portal wrote nothing to PHP\'s error log while this ran', $errors, '');
 

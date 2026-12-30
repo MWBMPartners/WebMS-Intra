@@ -24,6 +24,7 @@ use Portal\Core\ApiResponse;
 use Portal\Core\App;
 use Portal\Core\Logger;
 use Portal\Core\Site;
+use Portal\Core\TaskRecurrence;
 
 ApiAuth::requireMethod('POST');
 $body = ApiAuth::requireWrite('tasks:write', sessionNeedsAdmin: false);
@@ -55,19 +56,22 @@ if (isset($body['dueDate']) === true && trim((string) $body['dueDate']) !== '') 
 
 $siteId = Site::id();
 
+// The day of the month a repeating series would belong to (D-307).
+$recurrenceDay = TaskRecurrence::dayOfMonth($dueDate);
+
 $db = App::db();
 $stmt = $db->prepare(
     'INSERT INTO tblTasks '
-    . '(siteID, title, description, assignedToID, createdByID, priority, status, dueDate) '
-    . 'VALUES (?, ?, ?, ?, ?, ?, "pending", ?)'
+    . '(siteID, title, description, assignedToID, createdByID, priority, status, dueDate, `recurrenceDay`) '
+    . 'VALUES (?, ?, ?, ?, ?, ?, "pending", ?, ?)'
 );
 if ($stmt === false) {
     Logger::errorPlatform('MySQL', 'Error', 'API_TASK_CREATE_PREP', $db->error, '');
     ApiResponse::error('Database error', 500);
 }
 $stmt->bind_param(
-    'issiiss',
-    $siteId, $title, $description, $assignedTo, $callerId, $priority, $dueDate
+    'issiissi',
+    $siteId, $title, $description, $assignedTo, $callerId, $priority, $dueDate, $recurrenceDay
 );
 $ok    = $stmt->execute();
 $newId = (int) $stmt->insert_id;

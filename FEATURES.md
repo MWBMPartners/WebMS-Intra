@@ -1599,6 +1599,9 @@ When these merge, the 🛠️ markers above flip to ✅ without further edits to
 - Two-step verification: each authenticator code works once; it can be switched off without a password (recent sign-in plus a current code).
 - People who return come back without whole-portal administrator rights, whichever way they are switched back on.
 - Small groups: a switched-off host's home is hidden, not deleted.
+- Retention: saved translations of deleted or changed text are cleared nightly; stopped erasure runs are pointed out.
+- Repeating tasks remember their day of the month; completion is safe to press twice.
+- Web addresses card: shared support e-mail address (global administrators).
 
 ## Tracked but not started
 

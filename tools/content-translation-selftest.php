@@ -2392,6 +2392,106 @@ setSetting('translation.monthCapPence', '5000');
 setSetting('translation.monthCallCap', '1000');
 
 // =============================================================================
+head('K. Saved translations of deleted or changed text are cleared away (#828)');
+// =============================================================================
+require_once $webSrc . $sep . '_core' . $sep . 'ContentTranslation.php';
+
+// Each case is a source row (or none) and a saved copy of it. `[label, table,
+// field, the id, the words the copy was made from (null = no fingerprint)]`.
+$kAnn   = CT_LOW + 50;
+$kGone  = CT_LOW + 51;
+$kWords = 'Words that are still the same as when they were translated.';
+foreach ([[0, 1, 0, 'kept and published'], [1, 1, 0, 'edited since'], [2, 0, 0, 'unpublished'], [3, 1, 1, 'deleted'], [4, 1, 0, 'no fingerprint']]
+         as [$n, $published, $deleted, $label]) {
+    q('INSERT INTO `tblAnnouncements` (`announcementID`, `siteID`, `title`, `slug`, `body`, `isPublished`, `isDeleted`) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'iisssii', [$kAnn + 2 + $n, $siteA, 'CT k ' . $label, 'ct-k-' . $n, $kWords, $published, $deleted]);
+}
+// A project and a project update too, each unchanged and edited, so a wrong
+// words column for either table shows: the unchanged copy would go.
+foreach ([$kAnn + 8, $kAnn + 9] as $kProj) {
+    q('INSERT INTO `tblProject` (`projectID`, `siteID`, `slug`, `title`, `description`, `targetAmountPence`, `currency`, `status`, `isPublic`) '
+        . "VALUES (?, ?, ?, 'CT k project', ?, 100, 'GBP', 'active', 1)", 'iiss', [$kProj, $siteA, 'ct-k-proj-' . $kProj, $kWords]);
+}
+foreach ([$kAnn + 10, $kAnn + 11] as $kUpd) {
+    q('INSERT INTO `tblProjectUpdate` (`updateID`, `projectID`, `content`) VALUES (?, ?, ?)', 'iis', [$kUpd, $kAnn + 8, $kWords]);
+}
+$kRows = [
+    'announcement unchanged'              => ['tblAnnouncements', 'body', $kAnn + 2, $kWords],
+    'announcement edited since'           => ['tblAnnouncements', 'body', $kAnn + 3, 'The words before the edit.'],
+    'announcement unpublished, unchanged' => ['tblAnnouncements', 'body', $kAnn + 4, $kWords],
+    'announcement deleted'                => ['tblAnnouncements', 'body', $kAnn + 5, $kWords],
+    'announcement with no fingerprint'    => ['tblAnnouncements', 'body', $kAnn + 6, null],
+    'announcement gone altogether'        => ['tblAnnouncements', 'body', $kGone, $kWords],
+    'project unchanged'                   => ['tblProject', 'description', $kAnn + 8, $kWords],
+    'project edited since'                => ['tblProject', 'description', $kAnn + 9, 'The words before the edit.'],
+    'project update unchanged'            => ['tblProjectUpdate', 'content', $kAnn + 10, $kWords],
+    'project update edited since'         => ['tblProjectUpdate', 'content', $kAnn + 11, 'The words before the edit.'],
+    'project gone'                        => ['tblProject', 'description', $kGone, $kWords],
+    'project update gone'                 => ['tblProjectUpdate', 'content', $kGone, $kWords],
+    'a table this class does not know'    => ['tblSomethingElse', 'body', $kGone, $kWords],
+];
+$kPlant = static function () use ($kRows): void {
+    // Every saved copy goes first (a throwaway database, and the sections above
+    // are done): the counts below are installation-wide, so copies left by an
+    // earlier section would be counted too.
+    q('DELETE FROM `tblContentTranslation`');
+    foreach ($kRows as [$table, $field, $id, $words]) {
+        q('INSERT INTO `tblContentTranslation` (`sourceTable`, `sourceID`, `sourceField`, `sourceLanguage`, `targetLanguage`, `translatedContent`, `sourceHash`) '
+            . "VALUES (?, ?, ?, 'en', 'cy', 'saved copy', ?)", 'siss', [$table, $id, $field, $words === null ? null : hash('sha256', $words)]);
+    }
+};
+$kLeft = static function () use ($kRows): array {
+    $left = [];
+    foreach ($kRows as $label => [$table, $field, $id]) {
+        if (one('SELECT 1 AS x FROM `tblContentTranslation` WHERE `sourceTable` = ? AND `sourceID` = ? AND `sourceField` = ?', 'sis', [$table, $id, $field]) !== null) {
+            $left[] = $label;
+        }
+    }
+
+    return $left;
+};
+$kStay = ['announcement unchanged', 'announcement unpublished, unchanged', 'project unchanged', 'project update unchanged', 'a table this class does not know'];
+
+$kPlant();
+$kCount = \Portal\Core\ContentTranslation::removeStale($db, false);
+ok('K-1 counting what is due counts the eight stale copies and deletes nothing',
+    $kCount === 8 && $kLeft() === array_keys($kRows), $kCount . ' | ' . implode(', ', $kLeft()));
+$kGoneCount = \Portal\Core\ContentTranslation::removeStale($db, true);
+ok('K-2 removing them takes the eight (gone, deleted, edited, or with no fingerprint) and keeps the unchanged of every table, the unpublished and a table it does not know',
+    $kGoneCount === 8 && $kLeft() === $kStay, $kGoneCount . ' | left: ' . implode(', ', $kLeft()));
+
+// The nightly job, through the Retention page: the card says how many are due,
+// and "Run Sweep Now" removes them and says so.
+$kPlant();
+$kPage = req($jarAdmin, 'GET', '/admin/maintenance/retention');
+ok('K-3 the Retention page lists saved translations, with the number due',
+    preg_match('/data-saved-translations-due[^>]*>\s*8\b/', $kPage['body']) === 1,
+    'HTTP ' . $kPage['status'] . ' ' . (preg_match('/data-saved-translations-due.{0,80}/s', $kPage['body'], $m) === 1 ? $m[0] : 'no card'));
+$kRun = req($jarAdmin, 'POST', '/admin/maintenance/retention', ['csrf_token' => token($kPage['body']), 'action' => 'sweep']);
+ok('K-4 "Run Sweep Now" removes them and says how many',
+    str_contains($kRun['body'], 'Deleted 8 saved translation(s) of removed or changed text.') && $kLeft() === $kStay,
+    'HTTP ' . $kRun['status'] . ' | left: ' . implode(', ', $kLeft()));
+
+// A source that cannot be READ is not a source that is gone: nothing of it is
+// deleted, and the page says the step did not run.
+$kPlant();
+q('RENAME TABLE `tblAnnouncements` TO `tblAnnouncementsK828`');
+try {
+    $kThrew = false;
+    try {
+        \Portal\Core\ContentTranslation::removeStale($db, true);
+    } catch (\Throwable $e) {
+        $kThrew = true;
+    }
+    $kLeftUnread = $kLeft();
+} finally {
+    q('RENAME TABLE `tblAnnouncementsK828` TO `tblAnnouncements`');
+}
+ok('K-5 when the originals cannot be read it FAILS, and no saved translation of them is deleted',
+    $kThrew === true && $kLeftUnread === array_keys($kRows), var_export($kThrew, true) . ' | left: ' . implode(', ', $kLeftUnread));
+q('DELETE FROM `tblContentTranslation` WHERE `sourceID` BETWEEN ? AND ?', 'ii', [$kAnn, $kAnn + 11]);
+
+// =============================================================================
 // The verdict
 // =============================================================================
 head('Result');

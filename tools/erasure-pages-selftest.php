@@ -233,7 +233,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 300; // #1135 added R9-R16: 292 + 8. #934 package 2h added M13s-M13w: 287 + 5. #1063 round 3 added R8: 286 + 1. #1063 round 2 added R6-R7: 284 + 2. #1044 round 2 added N61-N63: 281 + 3. #1063 added R1-R5: 276 + 5. #1044 added N56-N60: 271 + 5. #1019 round 3 of the check added Q7, Q8, Q9, Q7p, Q7r, Q10: 265 + 6.
+const EXPECTED_CHECKS = 302; // #591/#1032 added E's stuck notice and N48b: 300 + 2. #1135 added R9-R16: 292 + 8. #934 package 2h added M13s-M13w: 287 + 5. #1063 round 3 added R8: 286 + 1. #1063 round 2 added R6-R7: 284 + 2. #1044 round 2 added N61-N63: 281 + 3. #1063 added R1-R5: 276 + 5. #1044 added N56-N60: 271 + 5. #1019 round 3 of the check added Q7, Q8, Q9, Q7p, Q7r, Q10: 265 + 6.
                              // MERGED (p1019 into p1042's alpha-wip): both sides grew from 252.
                              // #1019 added section Q's six and round 2 plant Q5b: +7.
                              // #1049 added M13l2-M13l7 (the Users page's
@@ -1743,6 +1743,12 @@ ok('confirming erased nothing: the person\'s account is as it was', one('SELECT 
 head('E. A request stuck at "processing"');
 // =============================================================================
 $list = req($jar['adm'], 'GET', '/admin/erasure-requests');
+// #591: the list says in words that a run with no sign of life stopped part way,
+// beside the dead one only.
+ok('the list says, beside the run that has been dead for 20 minutes and not beside the live one, that it looks to have stopped part way and that running it again is safe (#591)',
+    substr_count($list['body'], 'data-erasure-stuck=') === 1 && str_contains($list['body'], 'data-erasure-stuck="' . REQ_STUCK . '"')
+    && str_contains(text($list['body']), 'This run looks to have stopped part way.') && str_contains(text($list['body']), 'running it again carries on safely'),
+    substr_count($list['body'], 'data-erasure-stuck=') . ' notices');
 ok('the list offers "Put back to waiting" on this organisation\'s two requests at "processing", and on no other',
     substr_count($list['body'], 'name="action" value="putback"') === 2, substr_count($list['body'], 'name="action" value="putback"') . ' buttons');
 $told = act($jar['adm'], REQ_LIVE, 'putback');
@@ -5663,9 +5669,18 @@ $n1009Records = static function () use ($n964Fixtures, $n964FileViaForm, &$jar):
     try {
         $db->query('CREATE TRIGGER `selftest_erasure_pages_stop_kind` BEFORE UPDATE ON `tblErasureRequest` FOR EACH ROW BEGIN '
             . 'IF NEW.requestID = ' . $two . " AND OLD.status = 'pending_review' AND NEW.status = 'processing' THEN SET NEW.subjectKind = 'account'; END IF; END");
-        act($jar['adm'], $two, 'execute');
+        $refusedMsg = act($jar['adm'], $two, 'execute');
     } finally {
         $db->query('DROP TRIGGER IF EXISTS `selftest_erasure_pages_stop_kind`');
+    }
+    // #1032: a run that never began is not a run that "stopped part way": it
+    // has its own message and record, and the request is back to waiting.
+    if (str_starts_with($refusedMsg, '[warning] Erasure request #' . $two . ' was not run, and nothing was erased. It is back at pending review.') === false
+        || request($two)['status'] !== 'pending_review'
+        || $record('GdprErasureRefused') !== [['userID' => ADM, 'activityDescription' => 'Erasure request #' . $two . ' for an e-mail address was not run; nothing was erased']]
+        || (int) one("SELECT COUNT(*) AS n FROM `tblErasureAudit` WHERE `requestID` = ? AND `details` = 'the run was refused before it began, so nothing was erased'", 'i', [$two])['n'] !== 1
+    ) {
+        $wrong[] = 'the refused run is not answered as refused';
     }
     $refusal = q('SELECT `errorTitle` FROM `tblErrors` WHERE `errorID` > ? AND `errorTitle` LIKE ?', 'is', [$errorsBefore, 'Erasure request #' . $two . ' is not %']);
     if ($refusal !== [['errorTitle' => 'Erasure request #' . $two . ' is not a request for an e-mail address that is being carried out, so nothing was changed.']]) {
@@ -5692,6 +5707,9 @@ $n1009Plants = [
     'N48 executeVisitorAddress()\'s refusal says "a visitor\'s e-mail address" again' => [
         '_core/GdprEraser.php', [" is not a request for an e-mail address that is being '" => " is not a request for a visitor\\'s e-mail address that is being '"],
         'the refusal is worded otherwise'],
+    'N48b the page treats a refused run like any other (#1032)' => [
+        '_apps/admin/erasure/process.php', ["if (isset(\$outcome['refused']) === true) {" => "if (isset(\$outcome['refused']) === true && false) {"],
+        'the refused run is not answered as refused'],
 ];
 foreach ($n1009Plants as $label => [$rel, $swaps, $expect]) {
     $path     = $plantFile($rel);

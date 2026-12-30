@@ -26168,3 +26168,12 @@ Technical record. Plan: `.claude-work/plan-uk-gov-services.md`; package notes `.
 - A read-back after a write can hide a missing pre-check: look at what else the request changed, not only at the row checked.
 - A completed erasure deletes the person's offboarding rows and takes the account number off the request: a test follows the request by `requestID`.
 - Blanking a row on read is only safe if no form is filled from it and saved back: the small-group save handlers read the stored row under a lock and keep its place columns.
+
+## 1.7.0, batch 3 (30 December 2026)
+
+- A test that copies `_retention-sweep.php` into a scratch folder lists the class files by hand, so every new `require` in the sweep must be added to those lists.
+- `check_translation_text_from_db.py` reads any 8-space-indented `'name' => [` in `ContentTranslation.php` as a translatable table.
+- PHP's built-in server with `PHP_CLI_SERVER_WORKERS` leaves its workers listening when only the first process is ended; end its children first.
+- `ORDER BY 1` on a one-column SELECT sorts by that column, not by age.
+- A page may not read `$_SESSION['flash_msg']`: hold the shared box with `$portalLeaveSharedFlash` and require `flash.php` where wanted.
+- A test that loads `PortalCheck` without the autoloader must list `App.php` and `Maintenance.php` too.

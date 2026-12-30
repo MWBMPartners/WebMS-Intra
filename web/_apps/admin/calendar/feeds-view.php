@@ -245,6 +245,28 @@ $breadcrumbs = [
     '“' . $trailName . '”' => '',
 ];
 $csrf = $esc(Auth::csrfToken());
+
+// 📍 #573: a decision on an imported date comes back to this page at
+//    `#events` or `#waiting`, and its message has to be printed in that
+//    section: at the top it is above the jump and off a phone's screen. The
+//    shared message box is held back here (before the header draws it) and
+//    drawn once inside the section. Any other message stays at the top.
+//    The handler's mark counts for a minute only: it is read on the page the
+//    redirect goes straight to, and a mark left by a redirect nobody followed
+//    must not move a later message. The page never reads the message itself
+//    (only the shared box does: check_shared_flash.py).
+$sectionMark = $_SESSION['flash_section'] ?? null;
+unset($_SESSION['flash_section']);
+$flashSection = (is_array($sectionMark) === true && isset($_SESSION['flash_msg']) === true
+    && (int) ($sectionMark['at'] ?? 0) >= time() - 60) ? (string) ($sectionMark['id'] ?? '') : '';
+$portalLeaveSharedFlash = in_array($flashSection, ['events', 'waiting'], true);
+/** Draw the message here when this is the section it belongs to. */
+$sectionMessage = static function (string $id) use ($flashSection): void {
+    if ($flashSection === $id) {
+        require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'flash.php';
+    }
+};
+
 require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'header.php';
 ?>
 <div class="container py-3" style="max-width:960px;">
@@ -377,6 +399,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
          =================================================================== -->
     <section id="events" class="mb-4" aria-labelledby="events-heading">
         <h2 class="h5" id="events-heading">Events <span class="text-muted small">(<?php echo $totalEvents; ?>)</span></h2>
+        <?php $sectionMessage('events'); ?>
         <?php if ($events['rows'] === []): ?>
             <p class="small text-muted"><?php echo $totalEvents === 0 ? 'This calendar has no imported events yet.' : 'There are no events on this page.'; ?></p>
         <?php else: ?>
@@ -624,6 +647,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
          =================================================================== -->
     <section id="waiting" class="mb-4" aria-labelledby="waiting-heading">
         <h2 class="h5" id="waiting-heading">Waiting for approval <span class="text-muted small">(<?php echo (int) $waitingRows['total']; ?>)</span></h2>
+        <?php $sectionMessage('waiting'); ?>
         <p class="small text-muted">
             Dates a rule or a choice would show more widely than this calendar's own setting — or, for a date the
             outside calendar marks private, to anyone but administrators. Until a date is approved, it keeps the

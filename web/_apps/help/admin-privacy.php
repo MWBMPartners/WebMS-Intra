@@ -119,6 +119,7 @@ $show = [
     <ul class="mb-3">
         <li>The automatic clear-out is done by a scheduled job. If the job is not set up (see <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/admin-safety'), ENT_QUOTES, 'UTF-8'); ?>">Keeping the Portal Safe</a>), nothing is cleared.</li>
         <li>A clear-out that deletes cannot be undone, except by restoring a backup. Each organisation's own figure may be shorter than the installation's, never longer.</li>
+        <li>The same job also deletes saved translations of announcements and project text that has since been deleted or changed. There is no period to set.</li>
     </ul>
     <h3 class="h5 mt-4">How to set the keeping periods</h3>
     <div class="list-group list-group-flush mb-3">
@@ -222,6 +223,8 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>
     <ul class="mb-3">
         <li><strong>A request cannot complete</strong> - Open its report. A line says which step failed and why. Run it again: a request put back to waiting can be run again. If one step can never succeed, use "Dealt with by hand" once you have done that part yourself.</li>
+        <li><strong>A request says its run stopped part way</strong> (it stays at "processing"): the run was cut off, for example by your web host's time limit. Every step it finished is saved and nothing is left half done. Press "Put back to waiting" (the portal refuses while a run has shown signs of life in the last quarter of an hour), then "Execute". Running it again carries on safely, because each step only does whatever is left. Giving-statement files deleted just before the stop may be missing from the report.</li>
+        <li><strong>A request says it was not run</strong>: it was refused before anything was erased, and it is back at pending review. The reason is on the Errors page.</li>
     </ul>
 </section>
 

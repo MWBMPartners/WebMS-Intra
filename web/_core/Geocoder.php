@@ -699,7 +699,41 @@ class Geocoder
      */
     private static function homeCacheKey(string $queryText): ?string
     {
-        return AddressFingerprint::withInstallationKey('geocode-home|forward|' . mb_strtolower(trim($queryText)));
+        return AddressFingerprint::withInstallationKey(self::homeCacheText($queryText));
+    }
+
+    /** What a home's key is made from, before the secret key is mixed in. */
+    private static function homeCacheText(string $queryText): string
+    {
+        return 'geocode-home|forward|' . mb_strtolower(trim($queryText));
+    }
+
+    /**
+     * 🗝️ Has the secret key been replaced, with no old key still held, while
+     * positions for homes are remembered (#1124)? TRUE means only that a row
+     * keyed with a lost key is POSSIBLE, never that one exists: a key change
+     * made on the portal empties the home rows (forgetAllHomeEntries), so a
+     * lost-key row is left only if that step failed. A row's age cannot settle
+     * it, because nothing keeps the moment of the change once the old keys are
+     * deleted. Say "may" wherever this is reported.
+     *
+     * WHAT IT CAN SEE: a change made on the portal's Encryption key page leaves
+     * the retired-keys file behind (even after its entries are deleted). A key
+     * file swapped by hand leaves no trace, and nothing here can know.
+     * THROWS when the table cannot be read, like forgetRemembered().
+     */
+    public static function replacedKeyLost(\mysqli $db): bool
+    {
+        $path = PORTAL_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . SecretSettings::RETIRED_FILE;
+        if (is_file($path) === false || SecretSettings::retiredKeys() !== []) {
+            return false;
+        }
+        $result = $db->query("SELECT 1 FROM `tblGeocodeCache` WHERE `addressKind` = 'home' LIMIT 1");
+        if ($result === false) {
+            throw new \RuntimeException('the remembered answers could not be read');
+        }
+
+        return $result->num_rows > 0;
     }
 
     /**
@@ -800,13 +834,21 @@ class Geocoder
      * for the caller to put in its audit line.
      *
      * The country box on the location forms accepts any two letters, so a
-     * look-up limited to a code that is not in the portal's list is not
-     * reached. That is the one stated limit; the keeping period removes such a
+     * look-up limited to a code that is not in the portal's list is reached
+     * only when the caller passes it in `$alsoCountries` (#1124: the eraser
+     * passes the code stored with a group or meeting place). A code typed for a
+     * look-up and never saved is not reached; the keeping period removes such a
      * row.
+     *
+     * Home keys are made with the current secret key AND every retired key still
+     * held (#1124): a key change empties the home rows, but the step that does
+     * so can fail, and those rows were keyed with the old key.
+     *
+     * @param list<string> $alsoCountries Codes stored beside the address.
      *
      * @return array{keys: list<string>, homeKeysMade: bool}
      */
-    public static function rememberedKeysFor(string $address): array
+    public static function rememberedKeysFor(string $address, array $alsoCountries = []): array
     {
         $address      = trim($address);
         $homeKeysMade = AddressFingerprint::hasInstallationKey();
@@ -814,13 +856,19 @@ class Geocoder
             return ['keys' => [], 'homeKeysMade' => $homeKeysMade];
         }
 
-        $keys = [];
-        foreach (array_merge([''], array_map('strval', array_keys(Countries::choices()))) as $country) {
+        $keys    = [];
+        $retired = SecretSettings::retiredKeys();
+        $codes   = array_merge([''], array_map('strval', array_keys(Countries::choices())), array_map('strval', $alsoCountries));
+        foreach (array_unique($codes) as $country) {
             $text = self::forwardKeyText($address, $country === '' ? null : $country);
             $keys[self::cacheKey('forward', $text)] = true;
             $home = self::homeCacheKey($text);
             if ($home !== null) {
                 $keys[$home] = true;
+            }
+            foreach ($retired as $old) {
+                // The same recipe as AddressFingerprint::withInstallationKey(), with the old key file's contents.
+                $keys[hash('sha256', $old['contents'] . '|' . self::homeCacheText($text))] = true;
             }
         }
 

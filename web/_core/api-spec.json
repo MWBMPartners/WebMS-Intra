@@ -4468,7 +4468,7 @@
                 "properties": {
                   "taskID": {
                     "type": "integer",
-                    "description": "Which task to mark finished. May be sent as `?id=` instead. **On a sign-in session only the task's assignee or an organisation administrator may complete it**; a bearer key holding the write scope may complete any task in its organisation. A task already completed answers **409**."
+                    "description": "Which task to mark finished. May be sent as `?id=` instead. **On a sign-in session only the task's assignee or an organisation administrator may complete it**; a bearer key holding the write scope may complete any task in its organisation. A task already completed answers **409**, and a deleted one **404**. Completing a repeating task also makes the next one: `data.nextTaskID` is its number, or `null` when none was made (the task does not repeat, its end date has passed, or the next date would be after 31 December 9999)."
                   }
                 }
               }
@@ -9035,7 +9035,7 @@
           "Tasks"
         ],
         "summary": "Mark a task complete (v1; `PUT`/`PATCH` alias the `complete` action)",
-        "description": "Requires scope `tasks:write` (bearer) or the assignee/admin session. **Legacy alias:** `POST /api/tasks/complete` (taskID in body).",
+        "description": "Requires scope `tasks:write` (bearer) or the assignee/admin session. A task already completed answers 409, and a deleted one 404. Completing a repeating task also makes the next one: `data.nextTaskID` is its number, or `null` when none was made. **Legacy alias:** `POST /api/tasks/complete` (taskID in body).",
         "security": [
           {
             "bearerAuth": []
@@ -9261,7 +9261,7 @@
           "Tasks"
         ],
         "summary": "Mark a task complete (v1; `PUT`/`PATCH` alias the `complete` action)",
-        "description": "Requires scope `tasks:write` (bearer) or the assignee/admin session. **Legacy alias:** `POST /api/tasks/complete` (taskID in body).",
+        "description": "Requires scope `tasks:write` (bearer) or the assignee/admin session. A task already completed answers 409, and a deleted one 404. Completing a repeating task also makes the next one: `data.nextTaskID` is its number, or `null` when none was made. **Legacy alias:** `POST /api/tasks/complete` (taskID in body).",
         "security": [
           {
             "bearerAuth": []

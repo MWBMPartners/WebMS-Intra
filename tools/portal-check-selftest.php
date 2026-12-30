@@ -773,6 +773,65 @@ check('P4 with every job just finished, the all-clear gives every allowance, as 
     . 'and 8 days (giving statements).');
 $db->query('DELETE FROM `tblScheduledJobRun`');
 
+echo "R. While the portal is closed, the jobs are paused on purpose (#818)\n";
+// Every job late, the health check included, then the same rows read with the
+// portal closed by its own switch. `App::settings()` is what the gate reads,
+// so the switch is put there directly: bootstrap is not loaded here.
+foreach (array_keys(ScheduledJobs::JOBS) as $job) {
+    ScheduledJobs::began($db, $job);
+    ScheduledJobs::finished($db, $job);
+}
+$db->query(
+    'UPDATE `tblScheduledJobRun` SET `startedAtUtc` = UTC_TIMESTAMP() - INTERVAL 3 DAY, '
+    . '`finishedAtUtc` = UTC_TIMESTAMP() - INTERVAL 3 DAY '
+    . "WHERE `jobKey` IN ('cron/webhook-retry', 'cron/health')"
+);
+$closed = new ReflectionProperty(\Portal\Core\App::class, 'settings');
+$jobsFindings = static function (mysqli $db): array {
+    $out = [];
+    foreach (inArea(PortalCheck::run($db, ORG), 'Scheduled jobs') as $one) {
+        $out[$one['what']] = $one;
+    }
+    return $out;
+};
+$lateWhat   = 'Some scheduled jobs have not run for longer than they should have.';
+$pausedWhat = 'Scheduled jobs are paused on purpose while the portal is closed.';
+$open = $jobsFindings($db);
+check('R0 premise: open, both late jobs are a PROBLEM and there is no paused note',
+    [$open[$lateWhat]['count'] ?? -1, isset($open[$pausedWhat])], [2, false]);
+$closed->setValue(null, ['portal' => ['maintenance' => ['active' => '1']]]);
+$shut = $jobsFindings($db);
+check('R1 closed: there is a NOTE saying the jobs are paused on purpose',
+    $shut[$pausedWhat]['severity'] ?? '', PortalCheck::NOTE);
+check('R2 closed: the paused job is listed in that note and not as late',
+    $shut[$pausedWhat]['examples'] ?? [],
+    ['Sending again the messages this portal sends to other systems (its webhooks) that failed first time — last ran 3 days ago']);
+check('R3 closed: the health check is still answered, so it being late is still a PROBLEM',
+    $shut[$lateWhat]['examples'] ?? [],
+    ['The health check this portal reports to whoever watches it — last ran 3 days ago']);
+// With nothing late at all there must still be no all-clear.
+$db->query('DELETE FROM `tblScheduledJobRun`');
+foreach (array_keys(ScheduledJobs::JOBS) as $job) {
+    ScheduledJobs::began($db, $job);
+    ScheduledJobs::finished($db, $job);
+}
+$shut = $jobsFindings($db);
+check('R4 closed with every job just finished: the paused note, and NO all-clear',
+    [array_keys($shut), $shut[$pausedWhat]['count'] ?? -1], [[$pausedWhat], 0]);
+// The mail job's older record must not warn either while closed.
+$db->query("DELETE FROM `tblScheduledJobRun` WHERE `jobKey` = 'cron/mail-queue'");
+$db->query('DELETE FROM `tblMailRouteState`');
+$db->query('INSERT INTO `tblMailRouteState` (`routeKey`, `jobLastRanAt`) VALUES (\'installation\', UTC_TIMESTAMP() - INTERVAL 2 HOUR)');
+$shut = $jobsFindings($db);
+check('R5 closed: the mail job that stopped with the closure is not a warning',
+    [isset($shut['The mail job has not run in the last 15 minutes.']), $shut[$pausedWhat]['count'] ?? -1], [false, 1]);
+$closed->setValue(null, []);
+$open = $jobsFindings($db);
+check('R6 and once open again it is a WARNING',
+    $open['The mail job has not run in the last 15 minutes.']['severity'] ?? '', PortalCheck::WARNING);
+$db->query('DELETE FROM `tblMailRouteState`');
+$db->query('DELETE FROM `tblScheduledJobRun`');
+
 echo "Q. A job whose app is switched off everywhere is neither a problem nor counted (#793 round 1)\n";
 // ⚠️ THE STATE THE SETUP GUIDE RECOMMENDS MUST NOT BE REPORTED AS A FAULT.
 //    `docs/INSTALL.md` step 6 says the giving-statements and reading-plan jobs

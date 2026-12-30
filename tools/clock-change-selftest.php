@@ -1587,13 +1587,30 @@ check('N02 onto the morning the clocks go forward in London, each unit keeps 01:
         I18n::wallClockMovedOn('2027-03-14 01:30:00', 'weeks', 2),
     ],
     array_fill(0, 5, '2027-03-28 01:30:00'));
-check('N03 a month-end rolls over as modify() does, as its docblock says: 31 Jan + 1 month is 3 March, 2 March in a leap year, and 29 Feb + 1 year is 1 March',
+check('N03 a month or year stops at the month\'s end (#1061): 31 Jan + 1 month is 28 Feb, 29 Feb in a leap year, and 29 Feb + 1 year is 28 Feb',
     [
         I18n::wallClockMovedOn('2027-01-31 09:00:00', 'months', 1),
         I18n::wallClockMovedOn('2028-01-31 09:00:00', 'months', 1),
         I18n::wallClockMovedOn('2028-02-29 09:00:00', 'years', 1),
     ],
-    ['2027-03-03 09:00:00', '2028-03-02 09:00:00', '2029-03-01 09:00:00']);
+    ['2027-02-28 09:00:00', '2028-02-29 09:00:00', '2029-02-28 09:00:00']);
+check('N04 the series\' own day is aimed for (D-307): 28 Feb with a day of 31 is 31 March, and 28 Feb with 29 is 29 Feb in a leap year',
+    [
+        I18n::wallClockMovedOn('2027-02-28 09:00:00', 'months', 1, 31),
+        I18n::wallClockMovedOn('2027-02-28 09:00:00', 'years', 1, 29),
+    ],
+    ['2027-03-31 09:00:00', '2028-02-29 09:00:00']);
+check('N05 nothing after 9999-12-31 (#1062), by any unit, however large the count; the last day itself is allowed',
+    [
+        I18n::wallClockMovedOn('9999-12-31 09:00:00', 'days', 1),
+        I18n::wallClockMovedOn('9999-12-25 09:00:00', 'weeks', 1),
+        I18n::wallClockMovedOn('9999-12-01 09:00:00', 'months', 1),
+        I18n::wallClockMovedOn('9999-01-01 09:00:00', 'years', 1),
+        I18n::wallClockMovedOn('2027-01-01 09:00:00', 'days', PHP_INT_MAX),
+        I18n::wallClockMovedOn('2027-01-01 09:00:00', 'years', PHP_INT_MAX),
+        I18n::wallClockMovedOn('9999-12-30 09:00:00', 'days', 1),
+    ],
+    [null, null, null, null, null, null, '9999-12-31 09:00:00']);
 
 // ── Section P: an event's span in words (I18n::eventSpanWords()) ────────────
 // The event page printed the first date and two times, so a weekend away read

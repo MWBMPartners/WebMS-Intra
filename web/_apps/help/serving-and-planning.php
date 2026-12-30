@@ -83,7 +83,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
-            <div><strong>Optionally tick Recurring</strong><p class="mb-0 small text-secondary">Choose how often, "Repeat every" (for example every 2 weeks) and an end date.</p></div>
+            <div><strong>Optionally tick Recurring</strong><p class="mb-0 small text-secondary">Choose how often, "Repeat every" (for example every 2 weeks) and an end date. A task that repeats on the 31st falls on the last day of shorter months.</p></div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">5</span>

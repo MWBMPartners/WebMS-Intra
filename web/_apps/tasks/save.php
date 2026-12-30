@@ -23,6 +23,7 @@ use Portal\Core\FormKeep;
 use Portal\Core\I18n;
 use Portal\Core\Logger;
 use Portal\Core\Site;
+use Portal\Core\TaskRecurrence;
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . Site::url('tasks'));
@@ -87,24 +88,6 @@ if ($reminderDate !== null) {
     $reminderDate = $reminderReading;
 }
 
-// 🔁 Reset reminderSent when the incoming reminderDate is in the future so
-//    an edited reminder re-fires (gap #439 write-path fix — previously an
-//    edited reminderDate never re-fired once reminderSent was already 1).
-//    NULL leaves the existing reminderSent value untouched via COALESCE.
-//
-//    "In the future" compares two readings on the ORGANISATION's clock as
-//    text (#1041): the reminder, and what that clock reads now. The old
-//    test, `strtotime($reminderDate) > time()`, read the reminder in PHP's
-//    default zone -- which start-up sets to this organisation's, so it
-//    agreed on every ordinary day -- and went wrong only inside the hour
-//    the clocks skip, where `strtotime()` moves the reading an hour on.
-$reminderSentReset = null;
-if ($reminderDate !== null
-    && strcmp($reminderDate, I18n::wallClockNow(new \DateTimeZone(Site::timezone($siteId)))) > 0
-) {
-    $reminderSentReset = 0;
-}
-
 $validPriorities = ['low', 'normal', 'high', 'urgent'];
 if (in_array($priority, $validPriorities, true) === false) {
     $priority = 'normal';
@@ -115,7 +98,7 @@ if ($taskId > 0) {
     //     (mirrors tasks/api/complete.php:49-53). Scoping by siteID alone let
     //     any logged-in member update any other member's task in-site.
     $authTask = null;
-    $authStmt = $mysqli->prepare('SELECT assignedToID, createdByID FROM tblTasks WHERE taskID = ? AND siteID = ? LIMIT 1');
+    $authStmt = $mysqli->prepare('SELECT assignedToID, createdByID, dueDate, reminderDate FROM tblTasks WHERE taskID = ? AND siteID = ? LIMIT 1');
     if ($authStmt !== false) {
         $authStmt->bind_param('ii', $taskId, $siteId);
         $authStmt->execute();
@@ -133,19 +116,37 @@ if ($taskId > 0) {
         exit();
     }
 
+    // 🔁 A reminder is re-armed exactly when the stored time CHANGED (#1061).
+    //    It used to be re-armed when the time was "in the future", which sent a
+    //    reminder twice when Save was pressed in the hour the clocks repeat, and
+    //    never sent one set to "just now". Compared to the minute: the box has
+    //    no seconds, so an untouched form must not count as a change.
+    $reminderChanged = substr((string) $authTask['reminderDate'], 0, 16) !== substr((string) $reminderDate, 0, 16) ? 1 : 0;
+
+    // 📅 The day of the month a repeating series belongs to (D-307) is set only
+    //    when the due date is typed or changed. Editing the title of the task
+    //    now due on 28 February must not turn the series' 31 into 28. With no
+    //    due date the series follows the reminder's own day, so a changed
+    //    reminder forgets the old number.
+    $dayChanges = (string) $dueDate !== (string) $authTask['dueDate']
+        || ($dueDate === null && $reminderChanged === 1) ? 1 : 0;
+    $recurrenceDay = TaskRecurrence::dayOfMonth($dueDate);
+
     // 📋 Update
     $stmt = $mysqli->prepare(
         'UPDATE tblTasks SET title = ?, description = ?, priority = ?, dueDate = ?, '
         . 'assignedToID = ?, reminderDate = ?, isRecurring = ?, recurrenceType = ?, '
-        . 'recurrenceInterval = ?, recurrenceEndDate = ?, reminderSent = COALESCE(?, reminderSent) '
+        . 'recurrenceInterval = ?, recurrenceEndDate = ?, `reminderSent` = IF(?, 0, `reminderSent`), '
+        . '`recurrenceDay` = IF(?, ?, `recurrenceDay`) '
         . 'WHERE taskID = ? AND siteID = ?'
     );
     if ($stmt !== false) {
         $stmt->bind_param(
-            'ssssisisisiii',
+            'ssssisisisiiiii',
             $title, $description, $priority, $dueDate,
             $assignedToId, $reminderDate, $isRecurring, $recurrenceType,
-            $recurrenceInterval, $recurrenceEndDate, $reminderSentReset, $taskId, $siteId
+            $recurrenceInterval, $recurrenceEndDate, $reminderChanged,
+            $dayChanges, $recurrenceDay, $taskId, $siteId
         );
         $stmt->execute();
         $stmt->close();
@@ -154,17 +155,18 @@ if ($taskId > 0) {
     $_SESSION['flash_msg']  = 'Task updated.';
 } else {
     // 📋 Create
+    $recurrenceDay = TaskRecurrence::dayOfMonth($dueDate);
     $stmt = $mysqli->prepare(
         'INSERT INTO tblTasks (siteID, title, description, priority, dueDate, assignedToID, '
-        . 'createdByID, reminderDate, isRecurring, recurrenceType, recurrenceInterval, recurrenceEndDate) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        . 'createdByID, reminderDate, isRecurring, recurrenceType, recurrenceInterval, recurrenceEndDate, `recurrenceDay`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     if ($stmt !== false) {
         $stmt->bind_param(
-            'issssiisisis',
+            'issssiisisisi',
             $siteId, $title, $description, $priority, $dueDate,
             $assignedToId, $userId, $reminderDate, $isRecurring,
-            $recurrenceType, $recurrenceInterval, $recurrenceEndDate
+            $recurrenceType, $recurrenceInterval, $recurrenceEndDate, $recurrenceDay
         );
         $stmt->execute();
         $stmt->close();

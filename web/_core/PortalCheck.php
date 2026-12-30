@@ -904,6 +904,21 @@ final class PortalCheck
             }
         }
 
+        // ⏸️ #818: WHILE THE PORTAL IS CLOSED THE JOBS ARE PAUSED ON PURPOSE.
+        //    Every scheduled address except `cron/health` gets the holding page
+        //    (Maintenance::blocks()) and records nothing, but a global
+        //    administrator can still open this page. Before this it called
+        //    those jobs stopped after 15 to 45 minutes and pointed at whatever
+        //    runs the scheduled tasks, which was not at fault. So while closed,
+        //    LATENESS is not held against a paused job: it goes into one note,
+        //    with when each last ran, so a job that had already stopped weeks
+        //    before can still be seen. Everything that does not come from the
+        //    passing of time (no token, a run that failed or died, a record
+        //    that cannot be read) is reported as usual, and there is NO
+        //    all-clear.
+        $paused     = Maintenance::isActive();
+        $pausedLate = [];
+
         $state     = ScheduledJobs::state($db);
         $overdue   = [];
         $diedPart  = [];
@@ -932,8 +947,15 @@ final class PortalCheck
                 continue;
             }
             if ($facts['status'] === ScheduledJobs::OVERDUE) {
-                $overdue[] = $words . ' — last ran '
+                $late = $words . ' — last ran '
                     . ScheduledJobs::howLongAgo((int) $facts['seconds']);
+                // The health check is the one job still answered while closed,
+                // so it being late is still a fault.
+                if ($paused === true && $jobKey !== 'cron/health') {
+                    $pausedLate[] = $late;
+                } else {
+                    $overdue[] = $late;
+                }
                 continue;
             }
             if ($facts['status'] === ScheduledJobs::DIED_PART_WAY) {
@@ -1059,7 +1081,11 @@ final class PortalCheck
                         continue;
                     }
                     if ($everRan !== '' && MailQueue::jobIsRunning($db) === false) {
-                        $mailStopped[] = $words;
+                        if ($paused === true) {
+                            $pausedLate[] = $words;
+                        } else {
+                            $mailStopped[] = $words;
+                        }
                         continue;
                     }
                 }
@@ -1292,6 +1318,25 @@ final class PortalCheck
             ];
         }
 
+        if ($paused === true) {
+            $findings[] = [
+                'severity' => self::NOTE,
+                'what'     => 'Scheduled jobs are paused on purpose while the portal is closed.',
+                'why'      => 'While the portal is closed, for maintenance or an upgrade for example, '
+                    . 'every scheduled job except the health check is turned away and does nothing. '
+                    . 'So this page does not report a paused job as late, and it cannot say that '
+                    . 'they are all working either.'
+                    . (count($pausedLate) > 0
+                        ? ' The jobs listed below have not run within the time allowed for them. If '
+                            . 'one last ran long before the portal was closed, it had stopped already.'
+                        : ''),
+                'todo'     => 'Nothing while the portal is closed. Open this page again a while after '
+                    . 'it has been opened.',
+                'count'    => count($pausedLate),
+                'examples' => array_slice($pausedLate, 0, self::EXAMPLES),
+            ];
+        }
+
         // ⚠️ THE ALL-CLEAR MUST EXCLUDE A JOB THAT IS STILL RUNNING, AND ITS
         //    SENTENCE MUST NOT COUNT ONE AS FINISHED. It used to say "All N of
         //    them recorded a finish" where N was every job, while a run that
@@ -1351,6 +1396,7 @@ final class PortalCheck
         $finishedWell = count($state) - count($running) - count($noToken) - count($notNeeded);
         if (count($overdue) === 0 && count($diedPart) === 0 && count($notKnown) === 0
             && count($broke) === 0 && count($unreadable) === 0 && count($mailStopped) === 0
+            && $paused === false
             && $finishedWell > 0) {
             // ⚠️ "EVERY" MUST MEAN EVERY, AND THE FIRST FIX MOVED A
             //    CONTRADICTION IN HERE RATHER THAN REMOVING IT. Token-less

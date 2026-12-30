@@ -2758,7 +2758,10 @@ return [
                     . ' way (capitals, spacing and line breaks aside) as an address the portal holds for the'
                     . ' person: their directory address, a Gift Aid declaration\'s address, and any small'
                     . ' group meeting place they are the named host of. That is its own step, before the rest'
-                    . ' of the erasure. Every other row (other people\'s, public places, and any address of'
+                    . ' of the erasure. An address shared with somebody else (a household, a church hall) is'
+                    . ' deleted too, which costs only one new look-up. Home positions made under an old secret'
+                    . ' key are looked for with the old keys still held; where no old key is held, the erasure'
+                    . ' record says that any such position could not be looked for. Every other row (other people\'s, public places, and any address of'
                     . ' theirs the portal no longer holds or never saved) is kept until the keeping period'
                     . ' below removes it. Rows for public places (venues, the organisation\'s own address)'
                     . ' are not personal.',
@@ -3414,10 +3417,14 @@ return [
                     . 'REPLACED in its row the next time anybody asks for that piece in that language; until '
                     . 'then the old translated words stay stored although nothing shows them. Once the '
                     . 'original is DELETED or stops being shown, its translation is not shown either (it can '
-                    . 'only be asked for through the original), but nothing removes the row',
-        'period'   => 'no time limit: nothing removes a row. A row is REPLACED the next time its piece is '
-                    . 'translated into the same language after the original was edited (#799); a row whose '
-                    . 'original is deleted, or never asked for again, is kept indefinitely though never shown',
+                    . 'only be asked for through the original). Each night the clear-out deletes the '
+                    . 'translations whose original has been deleted or whose words have since changed, if that '
+                    . 'scheduled job has been set up (#828). A translation of an original that is only '
+                    . 'unpublished or out of date is kept, because the words are unchanged and may be shown again',
+        'period'   => 'until the original is deleted or its words change, when the nightly clear-out deletes '
+                    . 'the translation (#828), if that scheduled job has been set up. A row is also replaced '
+                    . 'the next time its piece is translated into the same language after an edit (#799). '
+                    . 'Otherwise no time limit',
         'columns'  => ['translatedContent'],
     ],
     'tblTranslationUsage' => [
