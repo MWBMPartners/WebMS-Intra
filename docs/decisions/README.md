@@ -359,7 +359,11 @@ appended with its real date and a note that it was added later.
 | [D-301](301-only-the-uploader-is-sent-a-stored-photo.md) | 2026-12-26 | D-301 · Photos: only the person who uploaded one is sent the stored file | in force |
 | [D-302](302-one-handoff-at-docs-handoff-md.md) | 2026-12-27 | D-302 · One handoff, at docs/HANDOFF.md, for every AI tool | in force |
 | [D-303](303-the-portal-finishes-an-upgrade-by-itself.md) | 2026-12-17 | D-303 · The portal finishes an upgrade by itself | in force |
+| [D-304](304-the-twelve-bundles-for-1-7-0.md) | 2026-12-30 | D-304 · What goes into the build after 1.6.3 | in force |
+| [D-305](305-rehiring-removes-portal-wide-administrator-rights.md) | 2026-12-30 | D-305 · Rehiring removes old administrator rights across the whole portal | in force |
+| [D-306](306-home-positions-stay-out-unless-marked-not-a-home.md) | 2026-12-30 | D-306 · Map positions of possible homes stay out | in force |
+| [D-307](307-month-end-tasks-stay-at-month-end.md) | 2026-12-30 | D-307 · A monthly task due at month end stays there | in force |
 
-*303 decisions. This index is checked against the folder by
+*307 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*
