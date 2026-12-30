@@ -3219,14 +3219,22 @@ if (part('F1', 'With NO scheduled job the portal does as it did before the queue
             && $member['status'] === 302 && str_contains($member['location'], 'login') === true,
         'no token: HTTP ' . $none['status'] . ' ' . $none['body'] . '; wrong: HTTP ' . $wrong['status'] . ' ' . $wrong['location'] . '; right: HTTP ' . $right['status'] . ' ' . $right['body'] . '; an ordinary page: HTTP ' . $member['status'] . ' to ' . $member['location']
     );
-    // ONLY that one. Two other scheduled jobs, each called with its own right
-    // token, on the same beta copy. (This was a note, not a check: a second
-    // job added to the gate's open list went unnoticed.)
-    $reminders = cgi('GET', '/cron/event-reminders?key=' . $jobToken, [], '', ip(2), $beta);
+    // Every job's address is past the gate since #1148, so what keeps a
+    // stranger out of each is its own token. Two other jobs, on the same beta
+    // copy: a wrong token and none are refused by the job itself, the right
+    // one is answered.
+    $reminders  = cgi('GET', '/cron/event-reminders?key=' . $jobToken, [], '', ip(2), $beta);
+    $refused    = [];
+    foreach (['/cron/health', '/cron/health?token=' . strrev($jobToken), '/cron/event-reminders', '/cron/event-reminders?key=' . strrev($jobToken)] as $address) {
+        $answer = cgi('GET', $address, [], '', ip(2), $beta);
+        if ($answer['status'] !== 403 || $answer['location'] !== '') {
+            $refused[] = strtok($address, '?') . ': HTTP ' . $answer['status'] . ' ' . $answer['location'];
+        }
+    }
     ok(
-        'ONLY that one job is let past the staff gate: on the same beta copy two other scheduled jobs (cron/health and cron/event-reminders), each called with its right token, are still sent to the sign-in page, as they were before this package',
-        $other['status'] === 302 && str_contains($other['location'], 'login') === true && $reminders['status'] === 302 && str_contains($reminders['location'], 'login') === true,
-        'cron/health: HTTP ' . $other['status'] . '; cron/event-reminders: HTTP ' . $reminders['status']
+        'two other scheduled jobs (cron/health and cron/event-reminders) are let past the staff gate on the same beta copy too: each refuses no token and a wrong one itself (403, not the sign-in page), and answers its right one (#1148)',
+        $other['status'] === 200 && $reminders['status'] === 200 && $refused === [],
+        'right token: cron/health HTTP ' . $other['status'] . ' ' . $other['location'] . ', cron/event-reminders HTTP ' . $reminders['status'] . ' ' . $reminders['location'] . '; not refused: ' . implode('; ', $refused)
     );
 }
 
