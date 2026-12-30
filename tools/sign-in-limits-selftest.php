@@ -1218,10 +1218,16 @@ if (substr_count($authSource, $lockLine) !== 1 || $plantedSql === $lockSql) {
 }
 $errMark = (int) one('SELECT COALESCE(MAX(errorID), 0) AS m FROM tblErrors')['m'];
 file_put_contents($copyAuth, str_replace($lockLine, 'private const SIGN_IN_LOCK_SQL = "' . $plantedSql . '";', $authSource));
+// ⏱️ The built-in server's opcode cache is on (`opcache.enable_cli=0` does not
+//    reach it) and looks at a file's time at most every 2 seconds, so without
+//    this wait the request can run the copy compiled BEFORE the plant and sign
+//    the member in. Waited both ways, so later parts see the restored file.
+sleep(3);
 try {
     $faulty = tryPassword(ip(7), login('alpha'), $password);
 } finally {
     file_put_contents($copyAuth, $authSource);
+    sleep(3);
 }
 $faultRows = q('SELECT errorSeverity, errorCode, errorTitle, errorDetail FROM tblErrors WHERE errorID > ?', 'i', [$errMark]);
 $faultText = implode(' | ', array_map(static fn (array $r): string => (string) $r['errorTitle'] . ' / ' . (string) $r['errorDetail'], $faultRows));
