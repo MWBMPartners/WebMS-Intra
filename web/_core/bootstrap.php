@@ -806,6 +806,19 @@ if (headers_sent() === false) {
 
 \Portal\Core\App::init($mysqli, $SETTINGS);
 
+// 🕰️ The history of settings changes (#484). Only web requests: nothing run
+//    from the command line is a person. Whether anybody is signed in is asked
+//    at the moment of a write (no session has started yet here). Wrapped
+//    because files reach a shared host one at a time, and keeping a history
+//    must never stop a page.
+if (PHP_SAPI !== 'cli') {
+    try {
+        \Portal\Core\SettingsHistory::watch();
+    } catch (\Throwable $e) {
+        error_log('[WebMS-Intra] The history of settings changes could not be started: ' . get_class($e));
+    }
+}
+
 // 🌐 ---------------------------------------------------------------------------
 // 7b. Initialise Site context
 // -----------------------------------------------------------------------------

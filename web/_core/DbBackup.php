@@ -4517,6 +4517,13 @@ class DbBackup
                 $warnings[] = $heldMail;
             }
 
+            // 📣 And announcements that came back ticked and unsent (#1224):
+            //    see holdRestoredAnnouncements(). Inside the transaction too.
+            $heldNotices = $this->holdRestoredAnnouncements($order, $facts, $dryRun);
+            if ($heldNotices !== '') {
+                $warnings[] = $heldNotices;
+            }
+
             // 📱 The same for text messages that came back HELD for quiet
             //    hours (#610): see holdRestoredTexts().
             $heldTexts = $this->holdRestoredTexts($order, $dryRun);
@@ -4880,6 +4887,65 @@ class DbBackup
             . ($dryRun === true ? 'would be' : ($held === 1 ? 'has been' : 'have been')) . ' HELD, and will not be sent by '
             . ($held === 1 ? 'itself' : 'themselves') . ': the portal cannot tell whether ' . ($held === 1 ? 'it has' : 'they have')
             . ' been sent since, and sending again could mean a second copy. The health page counts held mail.';
+    }
+
+    /**
+     * 📣 At the end of a restore: announcements that came back ticked to be
+     * e-mailed and not yet e-mailed are stopped from going by themselves
+     * (#1224).
+     *
+     * WHY. The mail job claims an announcement by filling `emailedAt`. A
+     * snapshot taken before that moment brings the row back unclaimed, and the
+     * job would e-mail every member a SECOND time if it was still inside the
+     * three days. Before this, the restore said nothing about it. Emptying
+     * `emailLiveAt` is enough: AnnouncementMail counts the days from it, so a
+     * row without it is never due, and somebody who does want it sent unticks,
+     * saves, ticks and saves, which stamps it afresh.
+     *
+     * The stamp is emptied on EVERY ticked, unsent row. The number said is
+     * only those that were published, not deleted and had a stamp: the ones
+     * that could otherwise have gone by themselves.
+     *
+     * Called INSIDE the restore's transaction, as holdRestoredMail() is, so a
+     * rehearsal is undone and a failure stops and undoes the restore.
+     *
+     * WHAT THIS CANNOT DO: say which of them really went. Nor does it stop a
+     * DRAFT that was e-mailed after the snapshot from going again when somebody
+     * publishes it: publishing is what stamps it, and that is a person's act.
+     *
+     * @param list<string>                               $restored The tables just put back.
+     * @param array<string, array<string, array<mixed>>> $facts    columnFacts().
+     * @param bool                                       $dryRun   True in a rehearsal: only the wording changes.
+     *
+     * @return string A sentence for the person when any was held; '' otherwise.
+     */
+    private function holdRestoredAnnouncements(array $restored, array $facts, bool $dryRun): string
+    {
+        // namedIn() and forTable(): capitals ignored, see holdRestoredMail().
+        if (self::namedIn('tblAnnouncements', $restored) === false) {
+            return '';
+        }
+        // A database that has not had migration 524 has nothing to hold, and
+        // naming a column it lacks would stop the whole restore.
+        $columns = self::forTable($facts, 'tblAnnouncements');
+        if (isset($columns['emailMembers'], $columns['emailLiveAt'], $columns['emailedAt']) === false) {
+            return '';
+        }
+
+        $waiting = '`emailMembers` = 1 AND `emailedAt` IS NULL AND `emailLiveAt` IS NOT NULL';
+        $answer  = $this->ask('SELECT COUNT(*) FROM `tblAnnouncements` WHERE ' . $waiting . ' AND `isPublished` = 1 AND `isDeleted` = 0');
+        $held    = (int) ($answer->fetch_row()[0] ?? 0);
+        $answer->free();
+        // `updatedAt` = `updatedAt`: this is not an edit of the notice.
+        $this->ask('UPDATE `tblAnnouncements` SET `emailLiveAt` = NULL, `updatedAt` = `updatedAt` WHERE ' . $waiting);
+        if ($held < 1) {
+            return '';
+        }
+
+        return $held . ' announcement' . ($held === 1 ? ' ' : 's ') . 'ticked to be e-mailed to members had not been e-mailed when this snapshot was taken. '
+            . ($held === 1 ? 'It ' : 'They ') . ($dryRun === true ? 'would be' : ($held === 1 ? 'has been' : 'have been')) . ' HELD, and will not be e-mailed by '
+            . ($held === 1 ? 'itself' : 'themselves') . ': the portal cannot tell whether ' . ($held === 1 ? 'it has' : 'they have')
+            . ' been e-mailed since, and sending again could mean a second copy. To send one, open it for editing, untick the e-mail box and save, then tick it and save again.';
     }
 
     /**
@@ -6887,6 +6953,10 @@ class DbBackup
             //    sent (#610): see holdRestoredTexts().
             $heldTexts = $this->holdRestoredTexts([$table], false);
 
+            // 📣 This one can run too: no other table points at the
+            //    announcements table (#1224).
+            $heldNotices = $this->holdRestoredAnnouncements([$table], $facts, false);
+
             $translationKept = $this->keepThisMonthsTranslationUse($translationUse, false);
 
             $atCommit = true;
@@ -6912,6 +6982,9 @@ class DbBackup
             }
             if ($heldTexts !== '') {
                 $result['notice'] = trim(($result['notice'] ?? '') . ' ' . $heldTexts);
+            }
+            if ($heldNotices !== '') {
+                $result['notice'] = trim(($result['notice'] ?? '') . ' ' . $heldNotices);
             }
             if ($leftEmpty === true) {
                 $result['notice'] = trim(($result['notice'] ?? '') . ' ' . self::leftEmptyWords($table, false));

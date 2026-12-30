@@ -43,6 +43,11 @@
  *      short numbers are kept; an e-mail address written into a path is
  *      "[address]" in the stored page address and the headers, the page itself
  *      stays named. Before G, which silences headers.
+ *      #1119: an address encoded more than once in the path is found too (up
+ *      to three further decodings; the limit is asserted); the browser name is
+ *      cleaned in the activity log, the error log and the outside monitor's
+ *      event; the DebugBlocked record; and the alert e-mail's link (a child
+ *      PHP with a stand-in Mailer that records what it was handed).
  *   G  After `Logger::promiseAnonymity()` (#1044 round 2), an ordinary
  *      errorPlatform() line and an ordinary activity() record both name
  *      nobody, though the session names a member. Last, because the promise
@@ -258,8 +263,20 @@ foreach ($addrCases as $label => [$in, $want]) {
     $got = $ra($in);
     ew_check('H ' . $label, $got === $want, 'got: ' . $got);
 }
-// The stated limit, asserted so a change is seen: in the PATH, an address encoded TWICE is read once.
-ew_check('H the stated limit: a double-encoded address (%2540) in the path is NOT recognised', $ra('/x/a%2540b.co') === '/x/a%2540b.co');
+// #1119: encoded more than once. (This used to assert the opposite, as a stated limit.)
+$deeper = [
+    'encoded twice in the path'                  => ['/x/a%2540b.co', '/x/[address]'],
+    'encoded three times'                        => ['/x/a%252540b.co/y', '/x/[address]/y'],
+    'encoded four times'                         => ['/x/a%25252540b.co', '/x/[address]'],
+    'one plain and one encoded twice in a part'  => ['/x/a@b.co-c%2540d.org', '/x/[address]'],
+    'an encoded percent that hides no address'   => ['/x/50%2525-off', '/x/50%2525-off'],
+    'encoded twice as a parameter NAME'          => ['/x?a%2540b.co=1', '/x?[address]=1'],
+];
+foreach ($deeper as $label => [$in, $want]) {
+    $got = $ra($in);
+    ew_check('H ' . $label, $got === $want, 'got: ' . $got);
+}
+ew_check('H the stated limit: an address encoded FIVE times is NOT recognised', $ra('/x/a%2525252540b.co') === '/x/a%2525252540b.co', $ra('/x/a%2525252540b.co'));
 
 // Linear time, with the pattern JIT off (as part F).
 $child = PHP_BINARY . ' -d pcre.jit=0 -r ' . escapeshellarg(
@@ -289,6 +306,68 @@ foreach ($hdrs as $hn => $hv) {
 }
 ew_check('H the Referer keeps its host and path', $ref === 'https://portal.example.invalid/admin/users', $ref);
 unset($_SERVER['HTTP_REFERER'], $_SERVER['HTTP_X_PROBE']);
+
+// The referring address again, encoded twice in its path (#1119).
+$_SERVER['HTTP_REFERER'] = 'https://portal.example.invalid/unsubscribe/ref%2540example.com/x';
+Logger::errorPlatform('PHP', 'Error', '8', 'a fault reached from a link', 'detail');
+$row = $lastError();
+ew_check('H the referring address loses an address encoded twice in its path', $row !== null
+    && str_contains((string) $row['requestHeaders'], 'ref%') === false && str_contains((string) $row['requestHeaders'], '[address]') === true,
+    (string) ($row['requestHeaders'] ?? ''));
+unset($_SERVER['HTTP_REFERER']);
+
+// The browser name is text the sender writes (#1119).
+$plainBrowser = $_SERVER['HTTP_USER_AGENT'];
+$_SERVER['HTTP_USER_AGENT'] = 'probe/1.0 (+mailto:ua.probe@example.org)';
+$cleanName = 'probe/1.0 (+mailto:[address])';
+Logger::errorPlatform('PHP', 'Error', '8', 'a fault with a talkative browser', 'detail');
+$row = $lastError();
+ew_check('H the error log keeps the browser name without its address', $row !== null && (string) $row['userAgent'] === $cleanName
+    && str_contains((string) $row['requestHeaders'], 'ua.probe') === false, (string) ($row['userAgent'] ?? ''));
+$actFrom = (int) $db->query('SELECT COALESCE(MAX(`logID`), 0) FROM `tblActivityLogs`')->fetch_row()[0];
+Logger::activity('P1119Browser', 'an ordinary record');
+$act = $db->query('SELECT `userAgent`, `requestHeaders` FROM `tblActivityLogs` WHERE `logID` > ' . $actFrom . " AND `activityType` = 'P1119Browser'")->fetch_assoc();
+ew_check('H the activity log keeps the browser name without its address', is_array($act) === true && (string) $act['userAgent'] === $cleanName
+    && str_contains((string) $act['requestHeaders'], 'ua.probe') === false, json_encode($act) ?: '');
+// The event the outside monitor would be sent, built by the real method (nothing is sent).
+$_SERVER['HTTP_HOST'] = 'portal.example.invalid';
+$build   = new ReflectionMethod(\Portal\Core\ErrorMonitor::class, 'buildPayload');
+$payload = (string) json_encode($build->invoke(null, 'PHP', 'Error', '8', 'title', 'detail', null, 'test'), JSON_UNESCAPED_SLASHES);
+ew_check('H the outside monitor\'s event carries the browser name without its address', str_contains($payload, $cleanName) === true
+    && str_contains($payload, 'ua.probe') === false, $payload);
+
+// The record of somebody asking for debug output on a live portal (Debug.php).
+$_SERVER['REQUEST_URI'] = '/x/dbg%2540example.com?debug=true&q=dbg@example.com';
+$_GET['debug'] = 'true';
+$actFrom = (int) $db->query('SELECT COALESCE(MAX(`logID`), 0) FROM `tblActivityLogs`')->fetch_row()[0];
+\Portal\Core\Debug::isEnabled();
+unset($_GET['debug']);
+$act = $db->query('SELECT `activityDescription`, `userAgent`, `requestHeaders` FROM `tblActivityLogs` WHERE `logID` > ' . $actFrom . " AND `activityType` = 'DebugBlocked'")->fetch_assoc();
+ew_check('H the DebugBlocked record holds no address, in its words or anywhere else', is_array($act) === true
+    && str_contains((string) json_encode($act, JSON_UNESCAPED_SLASHES), 'example.com') === false
+    && str_ends_with((string) $act['activityDescription'], '/x/[address]?debug=[removed]&q=[removed]'), json_encode($act, JSON_UNESCAPED_SLASHES) ?: '');
+$_SERVER['HTTP_USER_AGENT'] = $plainBrowser;
+
+// The alert e-mail's link. A child PHP, so a stand-in Mailer can take the place
+// of the real one and hand back what Logger gave it; nothing is sent.
+$alertRoot = sys_get_temp_dir() . $sep . 'p1119-' . bin2hex(random_bytes(6));
+mkdir($alertRoot . $sep . '_backups', 0700, true);
+$script = '<?php namespace Portal\Core { class Mailer { public static function sendTemplated(string $to, string $s, string $t, array $v): bool { echo "LINK=", $v["url"], "\n"; return true; } } }'
+    . ' namespace { define("PORTAL_ROOT", ' . var_export($alertRoot, true) . ');'
+    . ' spl_autoload_register(function (string $c): void { require ' . var_export($core . $sep, true) . ' . substr($c, 12) . ".php"; });'
+    . ' $p = new ReflectionProperty(\Portal\Core\App::class, "settings"); $p->setValue(null, ["portal" => ["alerts" => ["severities" => "Critical", "recipients" => "keeper@example.invalid", "cooldown_minutes" => "0"]]]);'
+    . ' $_SERVER["REQUEST_URI"] = "/unsubscribe/al%2540example.com?q=al@example.com"; \Portal\Core\Logger::errorPlatform("PHP", "Critical", "1", "t", "d"); }';
+file_put_contents($alertRoot . $sep . 'alert.php', $script);
+$said = (string) shell_exec(PHP_BINARY . ' -d error_log=/dev/null ' . escapeshellarg($alertRoot . $sep . 'alert.php') . ' 2>&1');
+ew_check('H the alert e-mail\'s link holds no address', str_contains($said, "LINK=/unsubscribe/[address]?q=[removed]\n") === true, $said);
+foreach ((array) glob($alertRoot . $sep . '_backups' . $sep . '.*') as $left) {
+    if (is_file((string) $left) === true) {
+        unlink((string) $left);
+    }
+}
+unlink($alertRoot . $sep . 'alert.php');
+rmdir($alertRoot . $sep . '_backups');
+rmdir($alertRoot);
 $_SERVER['REQUEST_URI'] = '/prayer-requests/anonymous-save';
 
 // ErrorMonitor: nothing here can be sent to a service, so pin by PHP's own
@@ -345,11 +424,12 @@ $db->query('DELETE FROM `tblActivityLogs` WHERE `logID` > ' . $actMark);
 unset($_SESSION);
 
 // Tidy: the rows this run wrote.
+$db->query("DELETE FROM `tblActivityLogs` WHERE `activityType` IN ('P1119Browser', 'DebugBlocked')");
 $db->query('DELETE FROM `tblErrors` WHERE `errorID` > ' . $mark);
 
 echo "\n" . str_repeat('=', 78) . "\n";
 printf("%d passed, %d failed\n", $passes, $failures);
-const EW_EXPECTED_CHECKS = 50;
+const EW_EXPECTED_CHECKS = 62;
 if ($passes + $failures !== EW_EXPECTED_CHECKS) {
     printf("FAIL: %d checks were made, %d expected - a check was skipped or added without changing EW_EXPECTED_CHECKS\n", $passes + $failures, EW_EXPECTED_CHECKS);
     exit(1);

@@ -705,17 +705,23 @@ class Maintenance
                 return false;
             }
 
-            $stmt = App::db()->prepare(
-                "INSERT INTO `tblSettings` "
-                . "(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
-                . "VALUES " . $rows . " "
-                . "ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
+            $changed = (bool) DbServer::portalWrite(
+                ['portal.installed_version', 'portal.schema_newest'],
+                static function () use ($rows, $values): bool {
+                    $stmt = App::db()->prepare(
+                        "INSERT INTO `tblSettings` "
+                        . "(`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) "
+                        . "VALUES " . $rows . " "
+                        . "ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
+                    );
+                    $stmt->bind_param(str_repeat('s', count($values)), ...$values);
+                    $stmt->execute();
+                    // Per row: 1 = new, 2 = changed, 0 = it already said so.
+                    $changed = $stmt->affected_rows > 0;
+                    $stmt->close();
+                    return $changed;
+                }
             );
-            $stmt->bind_param(str_repeat('s', count($values)), ...$values);
-            $stmt->execute();
-            // Per row: 1 = new, 2 = changed, 0 = it already said so.
-            $changed = $stmt->affected_rows > 0;
-            $stmt->close();
         } catch (\Throwable $e) {
             // Not recorded. With nothing waiting the portal is open all the
             // same, and goes on asking until the button is pressed again.
@@ -848,6 +854,18 @@ class Maintenance
      * @param bool $active true → enable maintenance; false → release.
      */
     public static function setActive(bool $active, ?string $message = null): bool
+    {
+        $keys = ['portal.maintenance.active'];
+        if ($message !== null) {
+            $keys[] = 'portal.maintenance.message';
+        }
+        // 🕰️ This is the portal closing and reopening ITSELF (an upgrade, a
+        //    restore). A person switches maintenance on the settings page,
+        //    which writes its own rows and IS in the history (#484).
+        return (bool) DbServer::portalWrite($keys, static fn (): bool => self::writeActive($active, $message));
+    }
+
+    private static function writeActive(bool $active, ?string $message): bool
     {
         $db = App::db();
         try {

@@ -219,17 +219,21 @@ class Recordings
             $token  = bin2hex(random_bytes(32));
             $stored = \encrypt_setting($token);
 
-            $ins = $db->prepare(
-                'INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) '
-                . 'VALUES (?, ?, ?, ?, 1) '
-                . 'ON DUPLICATE KEY UPDATE settingValue = VALUES(settingValue)'
-            );
-            if ($ins !== false) {
-                $emptyDefault = '';
-                $ins->bind_param('isss', $siteId, $settingKey, $stored, $emptyDefault);
-                $ins->execute();
-                $ins->close();
-            }
+            // Made by the portal on first view, so it is nobody's change (#484).
+            // prepare() is inside too: that is where a settings write is noticed.
+            DbServer::portalWrite([$settingKey], static function () use ($db, $siteId, $settingKey, $stored): void {
+                $ins = $db->prepare(
+                    'INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) '
+                    . 'VALUES (?, ?, ?, ?, 1) '
+                    . 'ON DUPLICATE KEY UPDATE settingValue = VALUES(settingValue)'
+                );
+                if ($ins !== false) {
+                    $emptyDefault = '';
+                    $ins->bind_param('isss', $siteId, $settingKey, $stored, $emptyDefault);
+                    $ins->execute();
+                    $ins->close();
+                }
+            }, $siteId);
 
             return $token;
         } catch (\Throwable $e) {

@@ -112,13 +112,22 @@ final class AutoUpgrade
     private static function write(\mysqli $db, string $key, string $value): bool
     {
         try {
-            $stmt = $db->prepare(
-                'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
-                . "VALUES (NULL, ?, ?, '', 0) ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
-            );
-            $stmt->bind_param('ss', $key, $value);
-            $stmt->execute();
-            $stmt->close();
+            $store = static function () use ($db, $key, $value): void {
+                $stmt = $db->prepare(
+                    'INSERT INTO `tblSettings` (`siteID`, `settingKey`, `settingValue`, `defaultValue`, `isSensitive`) '
+                    . "VALUES (NULL, ?, ?, '', 0) ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
+                );
+                $stmt->bind_param('ss', $key, $value);
+                $stmt->execute();
+                $stmt->close();
+            };
+            // The state is the portal's own note about upgrading, so it is
+            // nobody's change (#484). The switch is a person's choice.
+            if ($key === self::STATE_SETTING) {
+                DbServer::portalWrite([$key], $store);
+            } else {
+                $store();
+            }
             return true;
         } catch (\Throwable $e) {
             return false;

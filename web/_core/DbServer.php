@@ -384,7 +384,7 @@ final class DbServer
             }
         }
         try {
-            $db = new mysqli($host, $user, $password, $database, $port);
+            $db = new WatchedMysqli($host, $user, $password, $database, $port);
         } finally {
             foreach ($restore as $setting => $value) {
                 if ($value !== false) {
@@ -421,6 +421,26 @@ final class DbServer
         }
 
         return $db;
+    }
+
+    /**
+     * A write the PORTAL makes on its own account to the settings it names:
+     * closing and reopening itself, a last-call time, the recorded version.
+     * The history of settings changes (#484) does not count it as the signed-in
+     * person's, and it does not start the watcher, which would otherwise credit
+     * them with whatever anybody else changed before the request ended.
+     * A change a PERSON chose must never be wrapped in this.
+     *
+     * Here, not on SettingsHistory, so that every caller reaches it without an
+     * autoloader.
+     *
+     * @param list<string> $keys   The settings written.
+     * @param int|null     $siteId The organisation whose rows they are; null
+     *                             for the installation-wide rows.
+     */
+    public static function portalWrite(array $keys, \Closure $write, ?int $siteId = null): mixed
+    {
+        return WatchedMysqli::unwatched($keys, $write, $siteId);
     }
 
     /**
@@ -1287,5 +1307,142 @@ final class DbServer
             'version'  => $m[1] . '.' . $m[2] . '.' . ($hasPatch === true ? $m[3] : '0'),
             'hasPatch' => $hasPatch,
         ];
+    }
+}
+
+/**
+ * 👀 The connection every part of the portal is given (#484, D-304).
+ *
+ * WHY IT EXISTS. Sixty-odd files write tblSettings, with well over a hundred
+ * statements. A history of settings changes built into each of them would be
+ * forgotten by the next new page, so the ONE connection watches instead: just
+ * before a statement that WRITES tblSettings is prepared or run, it tells the
+ * watcher, which reads the settings as they were (Portal\Core\SettingsHistory).
+ * With no watcher set it behaves exactly as mysqli does; the installer, scheduled
+ * jobs and anything run from the command line set none.
+ *
+ * It lives in this file because the installer has no autoloader and loads
+ * DbServer.php by hand.
+ *
+ * WHAT IT CANNOT SEE: the procedural spellings (mysqli_query($db, ...)) and a
+ * statement made with stmt_init() go past it. Nothing under web/ uses either
+ * (searched 30 December 2026; tools/settings-history-selftest.php fails if one
+ * appears).
+ */
+class WatchedMysqli extends mysqli
+{
+    /** @var (\Closure(string): void)|null Told the method name before a settings write. */
+    private static ?\Closure $watcher = null;
+
+    /** @var (\Closure(list<string>, ?int): void)|null Told which keys the portal wrote itself. */
+    private static ?\Closure $ownWrites = null;
+
+    private static int $unwatched = 0;
+
+    public static function watchSettingsWrites(?\Closure $watcher, ?\Closure $ownWrites = null): void
+    {
+        self::$watcher   = $watcher;
+        self::$ownWrites = $ownWrites;
+    }
+
+    /** See DbServer::portalWrite(), which is the way to call this. */
+    public static function unwatched(array $keys, \Closure $write, ?int $siteId = null): mixed
+    {
+        self::$unwatched++;
+        try {
+            return $write();
+        } finally {
+            self::$unwatched--;
+            if (self::$ownWrites !== null) {
+                try {
+                    (self::$ownWrites)($keys, $siteId);
+                } catch (\Throwable $e) {
+                    error_log('[WebMS-Intra] The settings-history watcher failed: ' . get_class($e));
+                }
+            }
+        }
+    }
+
+    /**
+     * Does this statement WRITE tblSettings?
+     *
+     * A read must answer no: reading is on every page, and a yes there would
+     * open a second connection on every request. So the statement's own verb
+     * is asked first, and then only the part of it that names what is written:
+     * an INSERT's target, an UPDATE's tables (up to SET, so a joined update
+     * counts), a DELETE's tables (up to WHERE, so a sub-query that only reads
+     * the settings does not). Capitals are ignored because some database
+     * servers ignore them in table names.
+     */
+    public static function writesSettings(string $sql): bool
+    {
+        if (stripos($sql, 'tblSettings') === false) {
+            return false;
+        }
+        // Step over leading comments, spaces and brackets to reach the verb.
+        $body = preg_replace('~^(?:\s+|\(|/\*.*?\*/|(?:--|#)[^\n]*\n)++~s', '', $sql) ?? $sql;
+        if (preg_match('~^(INSERT|REPLACE|UPDATE|DELETE|TRUNCATE|WITH)\b~i', $body, $m) !== 1) {
+            return false;
+        }
+        switch (strtoupper($m[1])) {
+            case 'INSERT':
+            case 'REPLACE':
+                return preg_match('~^\w+(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*+(?:\s+INTO)?\s+(?:`?\w+`?\s*\.\s*)?`?tblSettings\b~i', $body) === 1;
+            case 'UPDATE':
+                $head = preg_split('~\bSET\b~i', $body, 2)[0] ?? $body;
+                return preg_match('~\btblSettings\b~i', $head) === 1;
+            case 'DELETE':
+                $head = preg_split('~\bWHERE\b~i', $body, 2)[0] ?? $body;
+                return preg_match('~\btblSettings\b~i', $head) === 1;
+            case 'WITH':
+                return preg_match('~\b(?:UPDATE|DELETE\s+FROM|INSERT\s+INTO)\s+`?tblSettings\b~i', $body) === 1;
+            default:
+                return true;
+        }
+    }
+
+    /** Never throws: the history must not be able to stop a save. */
+    private function tell(string $sql, string $method): void
+    {
+        if (self::$watcher === null || self::$unwatched > 0) {
+            return;
+        }
+        try {
+            if (self::writesSettings($sql) === true) {
+                (self::$watcher)($method);
+            }
+        } catch (\Throwable $e) {
+            error_log('[WebMS-Intra] The settings-history watcher failed: ' . get_class($e));
+        }
+    }
+
+    public function prepare(string $query): \mysqli_stmt|false
+    {
+        $this->tell($query, 'prepare');
+        return parent::prepare($query);
+    }
+
+    public function query(string $query, int $result_mode = MYSQLI_STORE_RESULT): \mysqli_result|bool
+    {
+        $this->tell($query, 'query');
+        return parent::query($query, $result_mode);
+    }
+
+    public function real_query(string $query): bool
+    {
+        $this->tell($query, 'real_query');
+        return parent::real_query($query);
+    }
+
+    public function multi_query(string $query): bool
+    {
+        $this->tell($query, 'multi_query');
+        return parent::multi_query($query);
+    }
+
+    public function execute_query(string $query, ?array $params = null): \mysqli_result|bool
+    {
+        $this->tell($query, 'execute_query');
+        return parent::execute_query($query, $params);
     }
 }

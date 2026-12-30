@@ -1605,6 +1605,8 @@ When these merge, the 🛠️ markers above flip to ✅ without further edits to
 - Profile photos: a member's own, with a choice of who sees it.
 - Announcements: optional "Also e-mail members when this goes live" (sent once; members can opt out).
 - A whole repeating series can be put on the public website in one go.
+- History of settings changes: filter by setting; a History link beside each setting; secrets never shown; installation-wide changes visible to global administrators only.
+- Safeguarding pages name who opened a care case, recorded a DBS check and checked each child in and out; "Collected today" list.
 
 ## Tracked but not started
 

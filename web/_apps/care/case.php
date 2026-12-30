@@ -12,8 +12,8 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
-use Portal\Core\GdprEraser;
 use Portal\Core\Markdown;
+use Portal\Core\RecordedBy;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -35,9 +35,12 @@ if ($caseId <= 0) {
 
 $case = null;
 $stmt = $db->prepare(
+    // 🧾 Who opened the case (#928), by the same rule as the visitor below.
     'SELECT c.caseID, c.category, c.summary, c.status, c.openedAt, c.closedAt, '
-    . "       COALESCE(u.fullName, c.personName, '(unknown)') AS personName "
+    . "       COALESCE(u.fullName, c.personName, '(unknown)') AS personName, "
+    . '       ' . RecordedBy::nameSql('o', 'c.openedByName') . ' AS openerName '
     . 'FROM tblCareCase c LEFT JOIN tblUsers u ON u.userID = c.personUserID '
+    . 'LEFT JOIN tblUsers o ON o.userID = c.openedByID '
     . 'WHERE c.caseID = ? AND c.siteID = ? LIMIT 1'
 );
 if ($stmt !== false) {
@@ -73,19 +76,12 @@ $stmt = $db->prepare(
     // 🧾 WHOSE NAME IS SHOWN (#703, the owner's decision D-016). An erasure now
     //    KEEPS who made a visit: the number stays and the name written when
     //    the visit was recorded (`visitedByName`) stays. But the visitor's own
-    //    account is emptied, so its `fullName` reads "[Deleted User]". So:
-    //      - while the account is live, its CURRENT name, so somebody who has
-    //        changed their name is not shown under the old one;
-    //      - once the account has been emptied by an erasure, or is missing,
-    //        the name kept on the visit;
-    //      - neither (a visit whose visitor was erased before #703, when the
-    //        number was emptied too): the page's own "Somebody no longer
-    //        recorded" below.
-    //    `GdprEraser::emptiedAccountSql()` is the ONE test of "emptied by an
-    //    erasure"; it is asked rather than copied.
+    //    account is emptied (and a merged-away one is renamed), so
+    //    `RecordedBy::nameSql()` decides between the two names. Neither (a
+    //    visit whose visitor was erased before #703, when the number was
+    //    emptied too): the page's own "Somebody no longer recorded" below.
     'SELECT v.visitID, v.visitedAt, v.kind, v.notes, v.followUpAt, '
-    . '       CASE WHEN u.userID IS NULL OR ' . GdprEraser::emptiedAccountSql('u') . ' '
-    . '            THEN v.visitedByName ELSE u.fullName END AS visitorName '
+    . '       ' . RecordedBy::nameSql('u', 'v.visitedByName') . ' AS visitorName '
     . 'FROM tblCareVisit v LEFT JOIN tblUsers u ON u.userID = v.visitedByID '
     . 'WHERE v.caseID = ? ORDER BY v.visitedAt DESC'
 );
@@ -111,7 +107,7 @@ $csrf = Auth::csrfToken();
 </div>
 
 <h1 class="mb-1"><?php echo htmlspecialchars((string) $case['personName'], ENT_QUOTES, 'UTF-8'); ?></h1>
-<p class="text-muted"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $case['category']), ENT_QUOTES, 'UTF-8'); ?> &middot; opened <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $case['openedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?> &middot; status: <strong><?php echo htmlspecialchars((string) $case['status'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
+<p class="text-muted"><?php echo htmlspecialchars(\Portal\Core\PlainLabels::value((string) $case['category']), ENT_QUOTES, 'UTF-8'); ?> &middot; opened <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $case['openedAt'], 'j M Y'), ENT_QUOTES, 'UTF-8'); ?> &middot; status: <strong><?php echo htmlspecialchars((string) $case['status'], ENT_QUOTES, 'UTF-8'); ?></strong> &middot; Opened by: <strong><?php echo htmlspecialchars((string) ($case['openerName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></strong></p>
 <p><?php echo htmlspecialchars((string) $case['summary'], ENT_QUOTES, 'UTF-8'); ?></p>
 
 <div class="card mb-3">

@@ -445,7 +445,7 @@ class Logger
         try {
             $headersJson = json_encode(self::requestHeaders());
             $ip          = self::clientIp();
-            $ua          = $_SERVER['HTTP_USER_AGENT'] ?? '';
+            $ua          = self::recordableBrowserName();
 
             // 🔏 A fingerprint, never the identifier; the named facts, never
             //    the session. Both are null when there is no session. See
@@ -1003,6 +1003,28 @@ class Logger
     }
 
     /**
+     * 🧭 THE ONE WAY THIS REQUEST'S BROWSER NAME BECOMES SAFE TO RECORD OR
+     * SEND (#1119): the User-Agent with any e-mail address replaced.
+     *
+     * The browser name is text the sender writes, so it can hold anything, an
+     * address included ("bot (+mailto:someone@example.org)", or somebody
+     * probing the portal with a member's address). It was stored as sent in
+     * the activity log and the error log, and sent as written to the outside
+     * error monitor. An ordinary browser's name has no "@" in it, so what the
+     * lists show for a real browser is unchanged.
+     *
+     * WHAT IT CANNOT SEE: an address written encoded ("%40") or in another
+     * disguise, and any other kind of personal detail (see
+     * withoutAddresses()). Rows written before this change are not cleaned.
+     * The sign-in device lists keep their own copy (Auth, RememberedSignIn),
+     * shown to the person it belongs to; this does not change them.
+     */
+    public static function recordableBrowserName(): string
+    {
+        return self::withoutAddresses((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+    }
+
+    /**
      * The shared body behind the methods above.
      *
      * Written once rather than twice on purpose. Two copies of this would drift
@@ -1092,6 +1114,10 @@ class Logger
                 $headersJson = $namesNobody === true ? null : json_encode(self::requestHeaders());
                 $ip          = $namesNobody === true ? null : self::clientIp();
                 $ua          = $namesNobody === true ? null : ($_SERVER['HTTP_USER_AGENT'] ?? '');
+                // #1119: without any e-mail address. The line above is kept as it
+                // is (check_activity_naming_nobody.py pins it: nothing of the
+                // sender when the form promised anonymity).
+                $ua          = $ua === null ? null : self::recordableBrowserName();
                 // Without a scheduled job's token: see withoutJobToken().
                 $url         = self::requestAddress();
 
@@ -1492,8 +1518,10 @@ class Logger
      * WHAT IT CANNOT SEE, said plainly:
      *   - a name, a telephone number or anything else written in the PATH is
      *     kept (only e-mail addresses are taken out of it);
-     *   - in the path, an address encoded twice (`%2540`) is read once, so it
-     *     is not recognised; nor is one with no dot after the @;
+     *   - in a path part or a parameter name, an address encoded up to
+     *     ADDRESS_EXTRA_LOOKS further times is found (#1119) and the whole
+     *     part becomes "[address]"; one encoded more often than that is not
+     *     recognised, nor is one with no dot after the @;
      *   - a name typed as a parameter NAME is kept;
      *   - a value of 1 to 5 digits is kept, whatever it stood for.
      * It does not clean rows written before this change.
@@ -1547,9 +1575,20 @@ class Logger
     }
 
     /**
+     * How many MORE times a part of an address is decoded, only to LOOK for an
+     * e-mail address encoded more than once (`%2540`, #1119). A small fixed
+     * number, so a long chain of `%2525...` cannot make this do unbounded work.
+     */
+    private const ADDRESS_EXTRA_LOOKS = 3;
+
+    /**
      * One piece of an address (a path part, a parameter name or a value): read
-     * ONCE as written on the wire, cleaned by withoutAddresses(), and put back
+     * once as written on the wire, cleaned by withoutAddresses(), and put back
      * only if that changed it. Anything else keeps its original bytes.
+     *
+     * The extra decoding below is for DETECTION only: what it decodes is never
+     * stored. When an address shows up only after decoding again, the bytes it
+     * sits in cannot be cut out of the original, so the whole part goes.
      */
     private static function cleanedAddressPart(string $part, bool $isPath): string
     {
@@ -1558,6 +1597,23 @@ class Logger
         }
         $decoded = $isPath === true ? rawurldecode($part) : urldecode($part);
         $cleaned = self::withoutAddresses($decoded);
+
+        // Asked of the decoded text, not the cleaned one: "[address]" left by
+        // the cleaning would sit against an encoded "@" and hide the second
+        // address beside it. A part that changes again when decoded and holds
+        // an address at that depth goes whole.
+        $look = $decoded;
+        for ($i = 0; $i < self::ADDRESS_EXTRA_LOOKS; $i++) {
+            $next = rawurldecode($look);
+            if ($next === $look) {
+                break;
+            }
+            if (self::withoutAddresses($next) !== $next) {
+                return '[address]';
+            }
+            $look = $next;
+        }
+
         if ($cleaned === $decoded) {
             return $part;
         }

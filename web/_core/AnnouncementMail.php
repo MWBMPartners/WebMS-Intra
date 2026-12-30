@@ -35,9 +35,10 @@
  *   - Stop a waiting message because its READER changed (switched off, left,
  *     or turned these e-mails off). Erasing a person does remove theirs.
  *   - Prove anybody received it: the page says "put in the queue", no more.
- *   - Know about a restore: a backup taken before an announcement was e-mailed
- *     brings it back unclaimed, and it can go a second time if it is still
- *     inside the three days.
+ *   - Know about a restore. A backup taken before an announcement was e-mailed
+ *     brings it back unclaimed, so DbBackup empties `emailLiveAt` on restored
+ *     rows that are ticked and unsent (holdRestoredAnnouncements()). A DRAFT
+ *     e-mailed after the backup can still go again if somebody publishes it.
  *
  * @package   Portal\Core
  * @author    MWBM Partners Ltd (t/a MWservices)

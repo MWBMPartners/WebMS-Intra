@@ -26183,3 +26183,10 @@ Technical record. Plan: `.claude-work/plan-uk-gov-services.md`; package notes `.
 - A step that queues mail inside a transaction uses `MailQueue::add()`, not `Mailer::send()`: when the queue cannot take a message `send()` sends it at once, and a rollback then sends it again.
 - A "claim once" update counts changed rows, so two runs in the same second can hide a missing guard from a test.
 - `tblUsers.emailAddress` is unique, so two accounts share a mailbox only through stray spaces.
+
+## 1.7.0, batch 5 (30 December 2026)
+
+- Writing a row with a foreign key to `tblSites` takes a shared lock on the organisation's row; asking for `lockMappingOf()` (exclusive) after it deadlocks two such requests. Take the lock first.
+- To force that in a test: hold the row `FOR UPDATE`, send both requests, wait for two `LOCK WAIT`s, release.
+- Settings history is watched at the one connection (`DbServer::connect()`), not in each page. "Before" and "after" are read on a second connection, which sees only committed data and leaves the page's `insert_id` alone.
+- Compare decrypted secrets: re-encrypting the same value is not a change.

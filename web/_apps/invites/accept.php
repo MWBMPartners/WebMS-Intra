@@ -97,6 +97,14 @@ if ($valid === false) {
     exit();
 }
 
+// 🔁 Two saves at the same moment can make the database give up on one of them
+//    (1213, a deadlock; 1205, it waited too long for the other). Nothing of
+//    that one is kept, and neither means a name or an address is taken (#1114),
+//    which is what the page used to say.
+$tryAgain = 'Something else was being saved at the same moment, so nothing was done. Please try again.';
+$clashed  = static fn (\Throwable $e): bool => $e instanceof \mysqli_sql_exception
+    && ($e->getCode() === 1213 || $e->getCode() === 1205);
+
 // 👤 Does the invited address already belong to an account (people sweep P2)?
 //    Only the person SIGNED IN AS that account is told so, and only they are
 //    offered "Accept". Everybody else holding the link (signed out, signed in
@@ -132,8 +140,19 @@ if ($existing !== null && $signedInAs > 0 && $signedInAs === (int) $existing['us
             $inviterId      = (int) ($invite['createdByID'] ?? 0);
             $refusedHandOut = false;
             $refused        = 'This invitation cannot be accepted as it stands. Please ask the person who invited you.';
-            $db->begin_transaction();
             try {
+                $db->begin_transaction();
+                // 🔒 D-093's question first, before anything is written (#1114). It
+                //    takes a lock on the organisation's row. Adding the membership
+                //    takes a weaker (shared) lock on that same row, so two
+                //    acceptances that each wrote first and asked afterwards each
+                //    waited for the other: a deadlock. Asked first, the second
+                //    simply waits its turn.
+                if (($intendedRole === 'volunteer' || $intendedRole === 'staff')
+                    && PublicWebsiteSetup::whyRoleChangeRefusedUnderLock($db, $inviterId, $inviteSiteId, [$intendedRole]) !== '') {
+                    $refusedHandOut = true;
+                    throw new \RuntimeException('Role hand-out refused (D-093)');
+                }
                 if (AccountMerge::mergedAwayUnderLock($db, $existingId) === true) {
                     throw new \RuntimeException('The account was merged away');
                 }
@@ -186,11 +205,6 @@ if ($existing !== null && $signedInAs > 0 && $signedInAs === (int) $existing['us
                     $stmt->execute();
                     $stmt->close();
                 } elseif ($intendedRole === 'volunteer' || $intendedRole === 'staff') {
-                    // D-093, asked of the inviter under the lock, as for a new account.
-                    if (PublicWebsiteSetup::whyRoleChangeRefusedUnderLock($db, $inviterId, $inviteSiteId, [$intendedRole]) !== '') {
-                        $refusedHandOut = true;
-                        throw new \RuntimeException('Role hand-out refused (D-093)');
-                    }
                     $roleId = 0;
                     foreach (Roles::forSite($db, $inviteSiteId) as $roleRow) {
                         if ($roleRow['roleKey'] === $intendedRole) {
@@ -215,7 +229,7 @@ if ($existing !== null && $signedInAs > 0 && $signedInAs === (int) $existing['us
                     PublicWebsiteSetup::recordHandOutRefused($inviterId > 0 ? $inviterId : null, $inviteSiteId, 'an invitation being accepted');
                 }
                 Logger::errorPlatform('Invites', 'Warning', 'INVITE_EXISTING_REFUSED', $e->getMessage(), '');
-                $problem = $refused;
+                $problem = $clashed($e) === true ? $tryAgain : $refused;
             }
         }
     }
@@ -371,6 +385,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 //    deliberate, since intendedRole is read fresh here, at
                 //    acceptance time, not frozen at send time.
                 $intendedRole = (string) ($invite['intendedRole'] ?? 'user');
+                $inviteSiteId = (int) $invite['siteID'];
+                $inviterId    = (int) ($invite['createdByID'] ?? 0);
+
+                // 🔒 D-093, asked of the INVITER (the person handing the role out)
+                //    a second time, on facts read under the lock: a global
+                //    administrator may have pointed "Set up the public website"
+                //    at this role since the invitation was saved. Asked BEFORE
+                //    anything is written (#1114): see the same question above for
+                //    an existing member. It used to come after the new account and
+                //    membership were written, and two acceptances at once then
+                //    deadlocked and one was told their username was taken.
+                if ($intendedRole === 'volunteer' || $intendedRole === 'staff') {
+                    $whyNot = PublicWebsiteSetup::whyRoleChangeRefusedUnderLock($db, $inviterId, $inviteSiteId, [$intendedRole]);
+                    if ($whyNot !== '') {
+                        $refusedHandOut = true;
+                        $refusedWhy     = 'This invitation cannot be accepted as it stands. Please ask the person who invited you.';
+                        throw new \RuntimeException('Role hand-out refused (D-093)');
+                    }
+                }
+
                 $stmt = $db->prepare(
                     'INSERT INTO tblUsers (fullName, emailAddress, isActive, isAdmin) '
                     . 'VALUES (?, ?, 1, 0)'
@@ -386,7 +420,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Site membership (tblUserSites) — isSiteAdmin=1 only for
                 // an "admin" invitation, and only for THIS site.
                 $isSiteAdmin = ($intendedRole === 'admin') ? 1 : 0;
-                $inviteSiteId = (int) $invite['siteID'];
                 $stmt = $db->prepare(
                     'INSERT INTO tblUserSites (userID, siteID, isSiteAdmin, isActive) VALUES (?, ?, ?, 1)'
                 );
@@ -405,17 +438,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 //    Read fresh at acceptance, like "admin" above, so an
                 //    invitation sent before this fix is honoured too.
                 if ($intendedRole === 'volunteer' || $intendedRole === 'staff') {
-                    $inviterId = (int) ($invite['createdByID'] ?? 0);
-                    // D-093, asked of the INVITER (the person handing the role
-                    // out) a second time, on facts read under the lock: a
-                    // global administrator may have pointed "Set up the public
-                    // website" at this role since the invitation was saved.
-                    $whyNot = PublicWebsiteSetup::whyRoleChangeRefusedUnderLock($db, $inviterId, $inviteSiteId, [$intendedRole]);
-                    if ($whyNot !== '') {
-                        $refusedHandOut = true;
-                        $refusedWhy     = 'This invitation cannot be accepted as it stands. Please ask the person who invited you.';
-                        throw new \RuntimeException('Role hand-out refused (D-093)');
-                    }
+                    // D-093 was asked above, before the first write.
                     $roleId = 0;
                     foreach (Roles::forSite($db, $inviteSiteId) as $roleRow) {
                         if ($roleRow['roleKey'] === $intendedRole) {
@@ -554,6 +577,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Logger::errorPlatform('Invites', 'Warning', 'INVITE_ROLE_REFUSED', $e->getMessage(), '');
                     $flash = $refusedWhy;
                     $flashType = 'danger';
+                } elseif ($clashed($e) === true) {
+                    Logger::errorPlatform('Invites', 'Warning', 'INVITE_ACCEPT_CLASH', $e->getMessage(), '');
+                    $flash = $tryAgain;
+                    $flashType = 'warning';
                 } else {
                     // 🔐 Public pre-auth page — never reflect the raw exception
                     // message (table/column names on a duplicate-key, etc.) back
@@ -656,6 +683,7 @@ $passwordPolicy = Auth::passwordPolicy();
 .portal-invite .card-body{overflow-wrap:anywhere;}
 .portal-invite .form-control,.portal-invite .btn{min-height:44px;}
 .flash{padding:.5rem .75rem;border-radius:.375rem;margin-bottom:1rem;}
+.flash-warning{background:var(--bs-warning-bg-subtle);color:var(--bs-warning-text-emphasis);border:1px solid var(--bs-warning-border-subtle);}
 .flash-danger{background:var(--bs-danger-bg-subtle);color:var(--bs-danger-text-emphasis);border:1px solid var(--bs-danger-border-subtle);}
 </style>
 </head>

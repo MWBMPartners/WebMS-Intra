@@ -1786,7 +1786,8 @@ CREATE TABLE IF NOT EXISTS `tblAuditTrail` (
     KEY `idx_audit_site` (`siteID`),
     KEY `idx_audit_date` (`createdAt`),
     KEY `idx_audit_action` (`action`, `tableName`),
-    KEY `idx_audit_apikey` (`apiKeyID`)
+    KEY `idx_audit_apikey` (`apiKeyID`),
+    KEY `idx_audit_table_field` (`tableName`, `fieldName`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 COMMENT='Detailed audit trail with before/after change tracking';
 
@@ -14197,4 +14198,7 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── from 524_announcement_email.sql (#1224; columns are in tblAnnouncements above) ──
 INSERT INTO `tblMigrations` (`filename`) VALUES ('524_announcement_email.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('525_settings_history_index.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

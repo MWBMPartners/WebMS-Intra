@@ -1131,6 +1131,14 @@ $activeTab = isset($advancedTabs[$askedTab]) === true ? $askedTab : (string) arr
                                     <?php if ($settingName !== (string) $row['settingKey']): ?>
                                         <code class="d-block small text-secondary text-break"><?php echo htmlspecialchars($row['settingKey'], ENT_QUOTES, 'UTF-8'); ?></code>
                                     <?php endif; ?>
+                                    <?php /* 🕰️ #484. Not offered for the installation's rows to one
+                                             organisation's administrator: the History page would
+                                             show them nothing. */ ?>
+                                    <?php if ($row['siteID'] !== null || $isRoot === true): ?>
+                                        <a class="d-inline-block small" data-history="1"
+                                           href="<?php echo htmlspecialchars(Site::url('admin/audit?table=tblSettings&setting=' . rawurlencode((string) $row['settingKey'])), ENT_QUOTES, 'UTF-8'); ?>"
+                                           aria-label="History of <?php echo htmlspecialchars($settingName, ENT_QUOTES, 'UTF-8'); ?>">History</a>
+                                    <?php endif; ?>
                                 </div>
                                 <div class="col-12 col-md-4 text-break">
                                     <span class="d-md-none fw-semibold">Value: </span>

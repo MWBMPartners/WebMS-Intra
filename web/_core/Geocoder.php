@@ -651,12 +651,15 @@ class Geocoder
             }
 
             $now = (string) microtime(true);
-            $upd = $db->prepare("UPDATE tblSettings SET settingValue = ? WHERE settingKey = 'geo.nominatim.lastCallAt' AND siteID IS NULL");
-            if ($upd !== false) {
-                $upd->bind_param('s', $now);
-                $upd->execute();
-                $upd->close();
-            }
+            // The portal's own note, not a change anybody chose (#484).
+            DbServer::portalWrite(['geo.nominatim.lastCallAt'], static function () use ($db, $now): void {
+                $upd = $db->prepare("UPDATE tblSettings SET settingValue = ? WHERE settingKey = 'geo.nominatim.lastCallAt' AND siteID IS NULL");
+                if ($upd !== false) {
+                    $upd->bind_param('s', $now);
+                    $upd->execute();
+                    $upd->close();
+                }
+            });
         } catch (\Throwable $e) {
             // 🛡️ Best-effort — proceed without throttling rather than fatal.
             error_log('Geocoder::throttle() failed: ' . $e->getMessage());

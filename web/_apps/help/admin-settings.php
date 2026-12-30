@@ -131,6 +131,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>Each section is a folded card; press its heading to open or close it.</li>
+        <li>Changes made to settings on the portal's pages are kept: who, when, from what to what. Secret values are never shown. Upgrades, scheduled jobs and changes made with an API key are not listed, and a very large batch (a restored backup, say) is noted as one line. See <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('admin/audit'), ENT_QUOTES, 'UTF-8'); ?>">History, Changes made</a>, or press "History" beside a setting in Advanced. Changes to settings for the whole installation are shown to a global administrator only.</li>
         <li>Some questions are about the whole installation, others about just this organisation. If you can see a note "This organisation has its own answer", this organisation has chosen differently from the installation. A global administrator can tick "Use the same answer as the whole installation" to go back to following it.</li>
         <li>A setting with no topic page is not necessarily unimportant: it may live on its own screen (see the next section).</li>
     </ul>

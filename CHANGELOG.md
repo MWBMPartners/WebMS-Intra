@@ -3,6 +3,18 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.7.0, batch 5 (30 December 2026; D-304)
+
+- **Settings history:** every change made on a page to a setting is kept (who, when, from what to what), in History,
+  Changes made, filtered by setting; secret values are never recorded (#484). A settings group page no longer stores
+  the typed value as a new setting's default.
+- **Safeguarding:** care cases, DBS checks and children's check-in show who recorded each entry, and check-in lists
+  the children collected today (#928).
+- **Fixed:** two people accepting an invitation at the same moment could be told to try a different username (#1114).
+- **Fixed:** more e-mail addresses are kept out of recorded errors and the error monitor (#1119).
+- **Fixed:** restoring a backup no longer sends announcement e-mails again, and merging two accounts keeps the photo
+  you uploaded.
+
 ### Version 1.7.0, batch 4 (30 December 2026; D-304)
 
 - **Profile photos:** members can add their own, choose who sees it ("Only me" to start with) and remove it; hidden

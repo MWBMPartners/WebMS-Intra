@@ -1901,7 +1901,14 @@ final class MailRoutes
             if ($passes !== true) {
                 return self::$rechecked = $passes === false ? 'fails' : 'cannot-tell';
             }
-            if (self::setCertificateCheck($db, self::CHECK_ON) === false) {
+            // The portal's own doing, so it is not put down to whoever happens
+            // to be signed in (#484). Wrapped HERE, not inside
+            // setCertificateCheck(), which also carries people's own choices.
+            $stored = DbServer::portalWrite(
+                ['mail.smtp.certCheck'],
+                static fn (): bool => self::setCertificateCheck($db, self::CHECK_ON)
+            );
+            if ($stored === false) {
                 // Not switched back: the message about to go follows the
                 // stored rule, as before. The reason is in the error log.
                 return self::$rechecked = 'cannot-tell';

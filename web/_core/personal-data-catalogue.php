@@ -1952,7 +1952,11 @@ return [
                     . ' E-MAIL ADDRESS in here — measured, and not the telephone or postal address'
                     . ' an earlier draft of this claimed. Who acted, when, which'
                     . ' table and which record all remain, so the trail still shows the account'
-                    . ' was changed. The owner chose anonymising over deleting on 2 November 2026',
+                    . ' was changed. The owner chose anonymising over deleting on 2 November 2026.'
+                    . ' It also holds the history of settings changes (#484): who changed which setting,'
+                    . ' when, and the value before and after. A secret value is never stored in it, and'
+                    . ' e-mail addresses are removed from values. Who made a change is detached like any'
+                    . ' other entry; other words an organisation typed into a setting stay',
         'columns'  => ['userID', 'ipAddress', 'oldValue', 'newValue', 'changeSet'],
             'notEmptiedHere' => [
             // 🧾 All three are EMPTIED ELSEWHERE, following the same pattern as

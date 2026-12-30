@@ -175,10 +175,11 @@ class ErrorMonitor
                 'url'         => self::currentUrl(),
                 'method'      => $_SERVER['REQUEST_METHOD']   ?? 'GET',
                 'headers'     => [
-                    'User-Agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+                    // Without any e-mail address (#1119): the sender writes this.
+                    'User-Agent' => Logger::recordableBrowserName(),
                 ],
             ],
-            'server_name' => $_SERVER['SERVER_NAME'] ?? gethostname() ?: 'portal',
+            'server_name' => Logger::withoutAddresses((string) ($_SERVER['SERVER_NAME'] ?? gethostname() ?: 'portal')),
         ];
         if ($userId !== null) {
             $payload['user'] = ['id' => (string) $userId];
@@ -263,7 +264,8 @@ class ErrorMonitor
     private static function currentUrl(): string
     {
         $scheme = (($_SERVER['HTTPS'] ?? '') !== '' && (string) ($_SERVER['HTTPS'] ?? '') !== 'off') ? 'https' : 'http';
-        $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'unknown');
+        // The host is a request header too, so it is cleaned like the rest (#1119).
+        $host   = Logger::withoutAddresses((string) ($_SERVER['HTTP_HOST'] ?? 'unknown'));
         $asked  = (string) ($_SERVER['REQUEST_URI'] ?? '/');
         // strcspn(): how many characters come before the first "?" or "#".
         $uri    = Logger::recordableAddress(substr($asked, 0, strcspn($asked, '?#')));

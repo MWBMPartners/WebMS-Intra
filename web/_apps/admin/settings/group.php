@@ -233,11 +233,14 @@ if ($isValidPost === true && $mayChangePortalWideSettings === false) {
         foreach ($toWrite as $key => $value) {
             $stmt = $db->prepare(
                 'INSERT INTO tblSettings (siteID, settingKey, settingValue, defaultValue, isSensitive) '
-                . 'VALUES (NULL, ?, ?, ?, 0) '
+                . 'VALUES (NULL, ?, ?, NULL, 0) '
                 . 'ON DUPLICATE KEY UPDATE settingValue = VALUES(settingValue)'
             );
             if ($stmt !== false) {
-                $stmt->bind_param('sss', $key, $value, $value);
+                // #484: the default is only ever the SHIPPED one (the rows
+                // already exist with it). The typed value used to be stored
+                // here as the default too.
+                $stmt->bind_param('ss', $key, $value);
                 $stmt->execute();
                 $stmt->close();
             }

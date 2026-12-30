@@ -804,7 +804,7 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($smWebSrc,
             $smCode .= $smToken;
         }
     }
-    $smHits = preg_match_all('/\bnew\s+\\\\?(mysqli|PDO)\b|\bmysqli_(connect|init|real_connect)\s*\(|->\s*real_connect\s*\(/i', $smCode);
+    $smHits = preg_match_all('/\bnew\s+\\\\?(mysqli|WatchedMysqli|PDO)\b|\bmysqli_(connect|init|real_connect)\s*\(|->\s*real_connect\s*\(/i', $smCode);
     if ($smHits > 0) {
         $smOpeners[substr((string) $smPath, strlen($smWebSrc) + 1)] = $smHits;
     }

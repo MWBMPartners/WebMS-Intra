@@ -56,6 +56,13 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- **Before upgrading a test copy:** on beta and alpha copies, scheduled jobs now run. A test copy holding real people's details, with its scheduled jobs already set up, will start sending real reminders and statements. Switch the jobs off first if you do not want that.
+- Restoring a backup never sends announcement e-mails again by itself.
+
+- The portal now keeps a history of settings changes: who changed what, when, and what it was before. Secret values are never recorded.
+- Care cases, DBS checks and children's check-in now show who recorded each entry.
+- Two people accepting an invitation at the same moment no longer get a wrong message about their username, and e-mail addresses are kept out of more error records.
+
 - Members can add their own profile photo, choose who sees it, and remove it at any time.
 - You can e-mail an announcement to your members when it goes live, and members can switch those e-mails off. Deleting or unpublishing it stops any still waiting to go.
 - A whole repeating series can be put on the public website, or taken off, in one go.

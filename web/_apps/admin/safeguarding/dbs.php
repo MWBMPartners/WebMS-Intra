@@ -34,6 +34,7 @@ use Portal\Core\AccountGuard;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
+use Portal\Core\RecordedBy;
 use Portal\Core\Settings;
 use Portal\Core\Site;
 
@@ -53,11 +54,25 @@ $requireForCoords = (string) Settings::get('safeguarding.dbs_required_for_coordi
 //    tblUserSites, the same as the save handler above.
 [$scopeSql, $scopeTypes, $scopeValues] = AccountGuard::memberScopeSql('u.userID');
 
+// 🛡️ #928: whose recorder may be NAMED to this viewer. A DBS check belongs to a
+//    person, not an organisation, so the recorder may be a worker of another
+//    organisation only. The name is given when the viewer sees every account
+//    (memberScopeSql answers '' then) or the recorder has a membership row
+//    here, active or ended. Nothing about the person CHECKED widens it: an
+//    earlier version also named the recorder when that person belonged nowhere
+//    else, and Remove deletes a membership row, so a person moved from one
+//    organisation to another carried the first one's worker's name with them.
+[$recorderSql, $recorderTypes, $recorderValues] = AccountGuard::memberScopeSql('d.recordedByID', true);
+$mayName = $recorderSql === '' ? '1' : $recorderSql;
+
 // 📋 Per-user latest DBS status. LEFT JOIN ensures users with no DBS row
 //     still appear (as Missing).
 $users = [];
 $sql = 'SELECT u.userID, u.fullName, u.emailAddress AS email, '
-     . '       d.dbsCheckID, d.dbsType, d.referenceNumber, d.issuedDate, d.expiresAt, d.status '
+     . '       d.dbsCheckID, d.dbsType, d.referenceNumber, d.issuedDate, d.expiresAt, d.status, '
+     // 🧾 Who recorded the latest check (#928, D-016), and whether to say.
+     . '       ' . RecordedBy::nameSql('r', 'd.recordedByName') . ' AS recorderName, '
+     . '       ' . $mayName . ' AS mayNameRecorder '
      . 'FROM tblUsers u '
      . 'LEFT JOIN ( '
      . '    SELECT d1.* FROM tblDbsChecks d1 '
@@ -65,13 +80,17 @@ $sql = 'SELECT u.userID, u.fullName, u.emailAddress AS email, '
      . '        SELECT userID, MAX(dbsCheckID) AS latest FROM tblDbsChecks GROUP BY userID '
      . '    ) d2 ON d1.dbsCheckID = d2.latest '
      . ') d ON d.userID = u.userID '
+     . 'LEFT JOIN tblUsers r ON r.userID = d.recordedByID '
      . 'WHERE u.isActive = 1 '
      . ($scopeSql !== '' ? 'AND ' . $scopeSql . ' ' : '')
      . 'ORDER BY u.fullName ASC';
 $stmt = $mysqli->prepare($sql);
 if ($stmt !== false) {
-    if ($scopeSql !== '') {
-        $stmt->bind_param($scopeTypes, ...$scopeValues);
+    // The select list's placeholders come before the WHERE clause's.
+    $types  = $recorderTypes . $scopeTypes;
+    $values = array_merge($recorderValues, $scopeValues);
+    if ($types !== '') {
+        $stmt->bind_param($types, ...$values);
     }
     $stmt->execute();
     $result = $stmt->get_result();
@@ -115,6 +134,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             elseif ($daysLeft <= $warningDays)        { $status = 'warning'; }
             else                                       { $status = 'valid'; }
         }
+        $recordedBy = 'Somebody no longer recorded';
+        if ($missing === false && $u['recorderName'] !== null) {
+            // One wording for every withheld name: an erasure or Remove deletes
+            // membership rows, so the page cannot say where somebody belonged.
+            $recordedBy = (int) $u['mayNameRecorder'] === 1 ? (string) $u['recorderName'] : 'Name not shown here';
+        }
         $badgeClass = ['valid' => 'bg-success', 'warning' => 'bg-warning text-dark', 'expired' => 'bg-danger', 'revoked' => 'bg-dark', 'missing' => 'bg-secondary'][$status];
         $badgeText  = ['valid' => 'Valid · ' . $daysLeft . 'd left', 'warning' => 'Expires in ' . $daysLeft . 'd', 'expired' => 'Expired', 'revoked' => 'Revoked', 'missing' => 'No DBS on record'][$status];
     ?>
@@ -128,6 +153,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         &middot; Ref: <code><?php echo htmlspecialchars((string) ($u['referenceNumber'] ?? '—'), ENT_QUOTES, 'UTF-8'); ?></code>
                         &middot; Issued: <?php echo htmlspecialchars(date('j M Y', strtotime((string) $u['issuedDate'])), ENT_QUOTES, 'UTF-8'); ?>
                         &middot; Expires: <?php echo htmlspecialchars(date('j M Y', $expiresTs), ENT_QUOTES, 'UTF-8'); ?>
+                        &middot; Recorded by: <?php echo htmlspecialchars($recordedBy, ENT_QUOTES, 'UTF-8'); ?>
                     </div>
                 <?php else: ?>
                     <div class="small text-muted"><?php echo htmlspecialchars((string) $u['email'], ENT_QUOTES, 'UTF-8'); ?></div>

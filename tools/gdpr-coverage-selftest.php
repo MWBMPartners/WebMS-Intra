@@ -3167,10 +3167,15 @@ check(
 // Joined up, then every run of spaces made one, because the SQL's own spacing
 // for readability is not what is being pinned.
 $casePage = (string) gc_replace('/\s+/', ' ', gc_replace("/'\s*\.\s*'/", '', $codeOnly((string) @file_get_contents(__DIR__ . '/../web/_apps/care/case.php'))));
+// Since #928 the choice is made in ONE place, Portal\Core\RecordedBy, so two
+// things are pinned: the page asks it, and its rule is whole.
+$recordedBy = (string) gc_replace('/\s+/', ' ', $codeOnly((string) @file_get_contents(__DIR__ . '/../web/_core/RecordedBy.php')));
 check(
     'the pastoral page shows the kept name once the visitor\'s account has been emptied, and the live name before (#703)',
-    str_contains($casePage, "CASE WHEN u.userID IS NULL OR ' . GdprEraser::emptiedAccountSql('u') . ' THEN v.visitedByName ELSE u.fullName END AS visitorName")
-        && str_contains($casePage, 'use Portal\Core\GdprEraser;'),
+    str_contains($casePage, "RecordedBy::nameSql('u', 'v.visitedByName') . ' AS visitorName")
+        && str_contains($casePage, 'use Portal\Core\RecordedBy;')
+        && str_contains($recordedBy, "return '(' . \$alias . '.userID IS NULL' . ' OR ' . GdprEraser::emptiedAccountSql(\$alias) . ' OR ' . AccountMerge::mergedAwaySql(\$alias) . ')';")
+        && str_contains($recordedBy, "return 'CASE WHEN ' . self::goneSql(\$alias) . ' THEN ' . \$keptColumn . ' ELSE ' . \$alias . '.fullName END';"),
     'web/_apps/care/case.php no longer chooses the kept name for an emptied account, so the page would show "[Deleted User]"'
 );
 

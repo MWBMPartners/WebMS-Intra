@@ -2802,14 +2802,9 @@ final class Capabilities
             return 'failed';
         }
 
-        Logger::audit(
-            'tblSettings',
-            0,
-            'update',
-            ['settingKey' => self::LOCK_SETTING_KEY, 'settingValue' => $before],
-            ['settingKey' => self::LOCK_SETTING_KEY, 'settingValue' => $value],
-            $actorId
-        );
+        // The before and after are in the history of settings changes (#484),
+        // as the installation's. No audit line of its own here: that one was
+        // filed under whichever organisation happened to be open.
         Logger::activity(
             'CapabilityLocksChange',
             'The installation now reserves these capabilities: '

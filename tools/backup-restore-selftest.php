@@ -129,6 +129,8 @@
  *   24  A value that is not on its column's list of choices: the snapshot is
  *       taken and SAYS it cannot be put back whole, naming the table, the
  *       column and how many; mended, a new snapshot goes back exactly
+ *   35  A restore never e-mails an announcement by itself: a ticked, unsent
+ *       one comes back with no "went live" moment, and the answer says so
  *   (The numbers are not in order of running: 5, 7, 9 and 11 need the large
  *   table and run last.)
  *   (15, an older release meeting a new snapshot, was run once by hand against
@@ -202,6 +204,8 @@ const BRS_FIXTURE_TABLES = [
     // it. tblRestoreHeldRows is NOT here: its heldID starts at 1 and so can
     // never be above BRS_ID, and proof 27 clears its own rows by snapshot name.
     'tblSites'                  => 'siteID',
+    // Proof 35's own announcements.
+    'tblAnnouncements'          => 'announcementID',
 ];
 
 /** Scratch tables, children before parents. `brs_types_copy` has no `tbl` prefix ON PURPOSE: the backup leaves it alone. */
@@ -5887,6 +5891,104 @@ function brs_proof34(): void
 }
 
 /**
+ * PROOF 35 (#1224). A restore never e-mails an announcement by itself.
+ *
+ * A snapshot taken before an announcement's e-mails went brings the row back
+ * with `emailedAt` empty, and the mail job would send it to every member a
+ * second time. So a restore empties `emailLiveAt` (no stamp, never due) on
+ * every restored row that is ticked and unsent, and says how many published
+ * ones that was and how to send one.
+ *
+ * WHY A FULL-DATABASE COMPARISON LEAVES `tblAnnouncements` OUT HERE: this is
+ * the one table the restore now changes on purpose, so its rows are read
+ * column by column below instead. No other proof makes an announcement, so
+ * their comparisons are unaffected.
+ *
+ * ALSO: a database that has not had migration 524 (no `emailLiveAt`) is still
+ * restored, whole and by one table, with nothing said.
+ */
+function brs_proof35(): void
+{
+    $backup = brs_backup('p35');
+    $w      = Brs::$writer;
+    $rows   = static function () use ($w): array {
+        $out = [];
+        $rs  = $w->query('SELECT `announcementID`, `emailMembers`, `emailLiveAt`, `emailedAt`, `updatedAt` FROM `tblAnnouncements` '
+            . 'WHERE `announcementID` >= 970000 ORDER BY `announcementID`');
+        while (($row = $rs->fetch_assoc()) !== null) {
+            $out[(int) $row['announcementID']] = $row;
+        }
+
+        return $out;
+    };
+    $stamps = static fn (): array => array_map(static fn (array $r): ?string => $r['emailLiveAt'], $rows());
+    // 970951 waiting to go; 970952 already e-mailed; 970953 not ticked;
+    // 970954 a ticked draft never stamped; 970955 deleted while waiting.
+    foreach ([
+        970951 => [1, 0, 1, "'2026-01-02 09:00:00'", 'NULL'],
+        970952 => [1, 0, 1, "'2026-01-02 09:00:00'", "'2026-01-02 09:05:00'"],
+        970953 => [1, 0, 0, "'2026-01-02 09:00:00'", 'NULL'],
+        970954 => [0, 0, 1, 'NULL', 'NULL'],
+        970955 => [1, 1, 1, "'2026-01-02 09:00:00'", 'NULL'],
+    ] as $id => [$published, $deleted, $ticked, $live, $sent]) {
+        $w->query('INSERT INTO `tblAnnouncements` (`announcementID`, `siteID`, `title`, `slug`, `body`, `isPublished`, `isDeleted`, '
+            . '`emailMembers`, `emailLiveAt`, `emailedAt`, `createdAt`, `updatedAt`) VALUES (' . $id . ", 1, 'Proof 35', 'brs-p35-" . $id
+            . "', 'Body', " . $published . ', ' . $deleted . ', ' . $ticked . ', ' . $live . ', ' . $sent . ", '2026-01-01 09:00:00', '2026-01-01 09:00:00')");
+    }
+    $inSnapshot = $rows();
+    $everything = brs_fingerprint();
+    $taken      = $backup->snapshot('proof 35');
+    if (brs_check($taken['success'] === true && count($inSnapshot) === 5, 'a snapshot is taken with the five announcements', brs_say($taken)) === false) {
+        return;
+    }
+    $dir   = (string) $taken['directory'];
+    $held  = [970951 => null, 970952 => '2026-01-02 09:00:00', 970953 => '2026-01-02 09:00:00', 970954 => null, 970955 => null];
+    $said  = static function (string $text): bool {
+        return str_contains($text, '1 announcement ') && str_contains($text, 'untick') && str_contains($text, 'save');
+    };
+    $others = static fn (): string => brs_differences(array_diff_key($everything, ['tblAnnouncements' => 1]), brs_fingerprint(['tblAnnouncements']));
+
+    $rehearsal = $backup->restoreAll($dir, true);
+    $words     = implode(' | ', (array) ($rehearsal['warnings'] ?? []));
+    brs_check(($rehearsal['success'] ?? false) === true && $said($words) === true && str_contains($words, 'would be') === true,
+        'the rehearsal says one announcement would be held, and how to send it', brs_say($rehearsal));
+    brs_checkSame($everything, 'and the rehearsal changed nothing');
+
+    $real  = $backup->restoreAll($dir);
+    $words = implode(' | ', (array) ($real['warnings'] ?? []));
+    brs_check(($real['success'] ?? false) === true && $said($words) === true && str_contains($words, 'has been HELD') === true,
+        'a whole restore says one announcement has been held, and how to send it', brs_say($real));
+    brs_check($stamps() === $held, 'every ticked, unsent announcement has lost its stamp; a sent one and an unticked one keep theirs', brs_say($stamps()));
+    brs_check(array_column($rows(), 'updatedAt') === array_column($inSnapshot, 'updatedAt'), 'and no "last changed" moment moved', brs_say($rows()));
+    brs_check($others() === '', 'and every other table is as it was', $others());
+
+    $w->query('UPDATE `tblAnnouncements` SET `emailLiveAt` = NULL WHERE `announcementID` >= 970000');
+    $one = $backup->restoreTable($dir, 'tblAnnouncements');
+    brs_check(($one['success'] ?? false) === true && $said((string) ($one['notice'] ?? '')) === true,
+        'a one-table restore says the same in its notice', brs_say($one));
+    brs_check($stamps() === $held, 'and empties the same stamps', brs_say($stamps()));
+
+    // A database that has not had migration 524.
+    $w->query('ALTER TABLE `tblAnnouncements` DROP COLUMN `emailLiveAt`');
+    try {
+        $older = $backup->snapshot('proof 35, before 524');
+        if (brs_check($older['success'] === true, 'a snapshot of a database without the column is taken', brs_say($older)) === true) {
+            foreach (['rehearsal' => true, 'restore' => false] as $name => $dry) {
+                $answer = $backup->restoreAll((string) $older['directory'], $dry);
+                brs_check(($answer['success'] ?? false) === true && str_contains(implode(' ', (array) ($answer['warnings'] ?? [])), 'announcement') === false,
+                    'without the column, a whole ' . $name . ' still works and says nothing about announcements', brs_say($answer));
+            }
+            $answer = $backup->restoreTable((string) $older['directory'], 'tblAnnouncements');
+            brs_check(($answer['success'] ?? false) === true && str_contains((string) ($answer['notice'] ?? ''), 'announcement') === false,
+                'and so does a one-table restore', brs_say($answer));
+        }
+    } finally {
+        brs_runMigration('524_announcement_email.sql');
+    }
+    $w->query('DELETE FROM `tblAnnouncements` WHERE `announcementID` >= 970000');
+}
+
+/**
  * PROOF 33 (#1226). Uploaded logos travel with a snapshot.
  *
  * A logo is a file; the database holds only its name. Before this, a restore
@@ -5998,6 +6100,7 @@ $proofs = [
     31 => ['A snapshot taken before migration 290 puts no remembered map answer back (#1037, D-183)', 'brs_proof31', false],
     32 => ['A whole restore moves every account\'s sign-in number, so every session ends (#1137)', 'brs_proof32', false],
     33 => ['Uploaded logos travel with a snapshot and are checked before a restore (#1226)', 'brs_proof33', false],
+    35 => ['A restore never e-mails an announcement by itself (#1224)', 'brs_proof35', false],
     // These four need the large table, so they run together at the end.
     5  => ['A large table under a fixed memory limit (#579)', 'brs_proof5', true],
     7  => ['A snapshot that fails or is killed is never counted as a backup', 'brs_proof7', true],

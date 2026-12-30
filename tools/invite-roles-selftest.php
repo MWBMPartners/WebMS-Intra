@@ -37,18 +37,24 @@
  *     with the copy as text, never as markup, a developer view shows the
  *     change log, a copy without the file says so with no server path, and a
  *     member is refused (#1168).
+ *  T. #1114. Two acceptances for one organisation at the SAME moment, over two
+ *     web servers, for two new accounts and for two existing members: both
+ *     succeed. The test holds the organisation's row while both arrive, which
+ *     is what made the old order deadlock every time. A clash the database
+ *     does report is told as "please try again", never as a taken username.
  *  G. PLANTS. Each new guard is switched off in a COPY of the page and the
  *     matching check must go red; the copy is put back byte for byte.
  *
  * WHAT IT CANNOT PROVE
  * --------------------
- *  - Two people accepting at once (the harness runs one worker).
+ *  - Other orders in which two acceptances can clash than the one T drives.
  *  - That a sentence is TRUE: that is a person's judgement at review.
  *  - It proves the lock is ASKED, not that it blocks: see
  *    tools/public-website-tick-selftest.php for the lock itself.
  *
  * Usage:  SELFTEST_DB_NAME=selftest_x SELFTEST_DB_PORT=… [SELFTEST_DB_PASS=…] \
  *         [SELFTEST_WEB_PORT=9939] php tools/invite-roles-selftest.php
+ *         (it also uses the port after that one, for section T)
  *         The database must already hold web/_sql/full_schema.sql. Needs curl,
  *         proc_open and a mail setup that does not hang (mail is best-effort).
  * Exit:   0 only when every check ran and passed; 1 on a failure; 2 refused.
@@ -76,7 +82,7 @@ $sep    = DIRECTORY_SEPARATOR;
 $repo   = dirname(__DIR__);
 $passed = 0;
 $failed = 0;
-$state  = ['proc' => null, 'child' => null];
+$state  = ['proc' => null, 'proc2' => null, 'child' => null];
 
 function refuse(string $why): never
 {
@@ -179,9 +185,11 @@ spl_autoload_register(static function (string $class) use ($repo, $sep): void {
 $child = sys_get_temp_dir() . $sep . 'invite-roles-' . bin2hex(random_bytes(6));
 $state['child'] = $child;
 register_shutdown_function(static function () use (&$state): void {
-    if (is_resource($state['proc']) === true) {
-        proc_terminate($state['proc']);
-        proc_close($state['proc']);
+    foreach (['proc', 'proc2'] as $which) {
+        if (is_resource($state[$which]) === true) {
+            proc_terminate($state[$which]);
+            proc_close($state[$which]);
+        }
     }
     if ($state['child'] !== null && is_file($state['child'] . DIRECTORY_SEPARATOR . 'invite-roles.marker') === true) {
         $it = new RecursiveIteratorIterator(
@@ -852,14 +860,208 @@ foreach (['revokedAt' => 'withdrawn', 'acceptedAt' => 'already used'] as $column
 }
 
 // =============================================================================
+// T. #1114: two acceptances for one organisation at the same moment
+// =============================================================================
+head('T. Two invitations accepted at once: both succeed, and a clash is never "username taken" (#1114)');
+// A second web server over the same copy, so two requests really do overlap.
+$port2 = $port + 1;
+$probe = @fsockopen('127.0.0.1', $port2, $errNo, $errText, 0.5);
+if (is_resource($probe) === true) {
+    fclose($probe);
+    refuse("something already answers on port {$port2}");
+}
+$state['proc2'] = proc_open(
+    [PHP_BINARY, '-d', 'session.save_path=' . $child . $sep . 'sessions', '-d', 'error_log=' . $child . $sep . 'php-errors2.log',
+        '-d', 'log_errors=1', '-d', 'display_errors=0', '-d', 'max_execution_time=120',
+        '-d', 'opcache.enable=0', '-d', 'opcache.enable_cli=0',
+        '-S', '127.0.0.1:' . $port2, '-t', $child . $sep . 'web' . $sep . 'public_html', $child . $sep . 'router.php'],
+    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $child . $sep . 'server2.log', 'a'], 2 => ['file', $child . $sep . 'server2.log', 'a']],
+    $pipes2,
+    $child,
+    $env
+);
+for ($i = 0; $i < 80; $i++) {
+    $probe = @fsockopen('127.0.0.1', $port2, $errNo, $errText, 0.5);
+    if (is_resource($probe) === true) {
+        fclose($probe);
+        break;
+    }
+    usleep(250000);
+}
+
+/** A request on its own cookie jar; returns the curl handle without running it unless $run. */
+$make = static function (int $onPort, string $jarFile, string $path, ?array $post) {
+    $handle = curl_init('http://127.0.0.1:' . $onPort . $path);
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 90,
+        CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*', CURLOPT_COOKIEJAR => $jarFile, CURLOPT_COOKIEFILE => $jarFile,
+    ]);
+    if ($post !== null) {
+        curl_setopt($handle, CURLOPT_POST, true);
+        curl_setopt($handle, CURLOPT_POSTFIELDS, http_build_query($post));
+    }
+
+    return $handle;
+};
+/** One request on its own jar: [status, body]. The cookies are written when the handle goes. */
+$fetch = static function (int $onPort, string $jarFile, string $path, ?array $post = null) use ($make): array {
+    $handle = $make($onPort, $jarFile, $path, $post);
+    $body   = (string) curl_exec($handle);
+    $status = (int) curl_getinfo($handle, CURLINFO_HTTP_CODE);
+    unset($handle);
+
+    return ['status' => $status, 'body' => $body];
+};
+/**
+ * Hold the organisation's row, send both posts, wait until both are waiting on
+ * a database lock, then let go. Returns each answer and how many were seen waiting.
+ */
+$together = static function (\Closure $handlesFor) use ($dbHost, $dbUser, $dbPass, $dbName, $dbPort, $db, $site): array {
+    $blocker = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
+    $blocker->begin_transaction();
+    $blocker->query('SELECT `siteID` FROM `tblSites` WHERE `siteID` = ' . (int) $site . ' FOR UPDATE');
+    $multi   = curl_multi_init();
+    $handles = $handlesFor();
+    foreach ($handles as $handle) {
+        curl_multi_add_handle($multi, $handle);
+    }
+    $seen    = 0;
+    $released = false;
+    $deadline = microtime(true) + 20;
+    do {
+        curl_multi_exec($multi, $running);
+        if ($released === false) {
+            $seen = max($seen, one($db, "SELECT COUNT(*) FROM `information_schema`.`innodb_trx` WHERE `trx_state` = 'LOCK WAIT'"));
+            if ($seen >= 2 || microtime(true) > $deadline) {
+                $blocker->rollback();
+                $released = true;
+            }
+        }
+        curl_multi_select($multi, 0.2);
+    } while ($running > 0);
+    if ($released === false) {
+        $blocker->rollback();
+    }
+    $blocker->close();
+    $answers = [];
+    foreach ($handles as $handle) {
+        $answers[] = ['status' => (int) curl_getinfo($handle, CURLINFO_HTTP_CODE), 'body' => (string) curl_multi_getcontent($handle)];
+        curl_multi_remove_handle($multi, $handle);
+    }
+    unset($handles, $handle);
+
+    return ['seen' => $seen, 'answers' => $answers];
+};
+$newPair = static function () use ($seedInvite, $fetch, $make, $tokenOn, $together, $port, $port2, $child, $sep, $password, $db): array {
+    $ready = [];
+    foreach ([$port, $port2] as $i => $onPort) {
+        [$token, $email] = $seedInvite('volunteer', IR_ORG);
+        $jarFile = $child . $sep . 'pair' . $i . '-' . bin2hex(random_bytes(4)) . '.txt';
+        $form = $fetch($onPort, $jarFile, '/auth/invite?token=' . $token);
+        $ready[] = ['port' => $onPort, 'jar' => $jarFile, 'token' => $token, 'email' => $email, 'post' => [
+            'csrf_token' => $tokenOn($form['body']), 'token' => $token, 'fullName' => 'Selftest invited',
+            'username' => 'p2epair' . substr($token, 0, 10), 'password' => $password, 'passwordConfirm' => $password,
+        ]];
+    }
+    $got = $together(static fn (): array => array_map(
+        static fn (array $r) => $make($r['port'], $r['jar'], '/auth/invite?token=' . $r['token'], $r['post']), $ready));
+    $accounts = 0;
+    foreach ($ready as $r) {
+        $accounts += one($db, 'SELECT COUNT(*) FROM `tblUserRoles` ur JOIN `tblUsers` u ON u.`userID` = ur.`userID` WHERE u.`emailAddress` = ?', 's', [$r['email']]);
+    }
+
+    return $got + ['accounts' => $accounts];
+};
+$memberPair = static function () use ($seedInvite, $fetch, $make, $tokenOn, $together, $port, $port2, $child, $sep, $password, $db, $site): array {
+    $ready = [];
+    foreach ([$port, $port2] as $i => $onPort) {
+        $mark  = bin2hex(random_bytes(4));
+        $email = 'p2e-mem' . $i . '-' . $mark . '@p2e.invalid';
+        run($db, 'INSERT INTO `tblUsers` (`fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, ?, 1, 0, 0, NOW())', 'ss', ['Selftest member', $email]);
+        $uid = (int) $db->insert_id;
+        run($db, 'INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, ?, 1, 0, 0)', 'ii', [$site, $uid]);
+        run($db, 'INSERT INTO `tblLocalAccounts` (`userID`, `username`, `passwordHash`, `isVerified`) VALUES (?, ?, ?, 1)', 'iss', [$uid, 'p2emem' . $mark, password_hash($password, PASSWORD_DEFAULT)]);
+        $jarFile = $child . $sep . 'mem' . $i . '-' . $mark . '.txt';
+        $login = $fetch($onPort, $jarFile, '/login');
+        $fetch($onPort, $jarFile, '/login', ['csrf_token' => $tokenOn($login['body']), 'username' => 'p2emem' . $mark, 'password' => $password]);
+        // A member numbered between the two. Without one, both new memberships
+        // would fall in the same gap of the index, and whether the two then
+        // clash THERE (before the organisation's row) depends on who arrives
+        // first - which made this check pass or fail by chance.
+        if ($i === 0) {
+            run($db, 'INSERT INTO `tblUsers` (`fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, ?, 1, 0, 0, NOW())', 'ss', ['Selftest between', 'p2e-mid-' . $mark . '@p2e.invalid']);
+            run($db, 'INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, ?, 1, 0, 0)', 'ii', [$site, (int) $db->insert_id]);
+        }
+        [$token] = $seedInvite('volunteer', IR_ORG);
+        run($db, 'UPDATE `tblInvitation` SET `email` = ? WHERE `tokenHash` = ?', 'ss', [$email, hash('sha256', $token)]);
+        // Not a member here yet, so accepting adds the membership.
+        run($db, 'DELETE FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ?', 'ii', [$uid, $site]);
+        $form = $fetch($onPort, $jarFile, '/auth/invite?token=' . $token);
+        $ready[] = ['port' => $onPort, 'jar' => $jarFile, 'token' => $token, 'uid' => $uid,
+            'post' => ['csrf_token' => $tokenOn($form['body']), 'token' => $token]];
+    }
+    $got = $together(static fn (): array => array_map(
+        static fn (array $r) => $make($r['port'], $r['jar'], '/auth/invite?token=' . $r['token'], $r['post']), $ready));
+    $accounts = 0;
+    foreach ($ready as $r) {
+        $accounts += one($db, 'SELECT COUNT(*) FROM `tblUserRoles` WHERE `userID` = ? AND `siteID` = ?', 'ii', [$r['uid'], $site]);
+    }
+
+    return $got + ['accounts' => $accounts];
+};
+$bothDone = static fn (array $g): bool => $g['seen'] >= 2 && $g['accounts'] === 2
+    && $g['answers'][0]['status'] === 302 && $g['answers'][1]['status'] === 302;
+$short = static fn (array $g): string => 'waiting seen ' . $g['seen'] . ', roles ' . $g['accounts'] . ', HTTP '
+    . $g['answers'][0]['status'] . '/' . $g['answers'][1]['status'];
+$g = $newPair();
+check('T1 two NEW people accepting at once both get their account and role', $bothDone($g), $short($g));
+$g = $memberPair();
+check('T2 two EXISTING members accepting at once are both added with their role', $bothDone($g), $short($g));
+
+// A clash the database reports: 1213 (deadlock), raised by a trigger on the membership write.
+$clash = static function (bool $existing) use ($db, $site, $seedInvite, $accept, $fetch, $tokenOn, $port, $child, $sep, $password): array {
+    $mark = bin2hex(random_bytes(4));
+    [$token, $email] = $seedInvite('user', IR_ORG);
+    $jarFile = $child . $sep . 'clash-' . $mark . '.txt';
+    if ($existing === true) {
+        run($db, 'INSERT INTO `tblUsers` (`fullName`, `emailAddress`, `isActive`, `isAdmin`, `isRootAdmin`, `createdAt`) VALUES (?, ?, 1, 0, 0, NOW())', 'ss', ['Selftest member', $email]);
+        $uid = (int) $db->insert_id;
+        run($db, 'INSERT INTO `tblUserSites` (`siteID`, `userID`, `isActive`, `isSiteAdmin`, `isSiteRootAdmin`) VALUES (?, ?, 1, 0, 0)', 'ii', [$site, $uid]);
+        run($db, 'INSERT INTO `tblLocalAccounts` (`userID`, `username`, `passwordHash`, `isVerified`) VALUES (?, ?, ?, 1)', 'iss', [$uid, 'p2ecl' . $mark, password_hash($password, PASSWORD_DEFAULT)]);
+        $login = $fetch($port, $jarFile, '/login');
+        $fetch($port, $jarFile, '/login', ['csrf_token' => $tokenOn($login['body']), 'username' => 'p2ecl' . $mark, 'password' => $password]);
+        run($db, 'DELETE FROM `tblUserSites` WHERE `userID` = ? AND `siteID` = ?', 'ii', [$uid, $site]);
+    }
+    $form = $fetch($port, $jarFile, '/auth/invite?token=' . $token);
+    $fields = ['csrf_token' => $tokenOn($form['body']), 'token' => $token] + ($existing === true ? []
+        : ['fullName' => 'Selftest invited', 'username' => 'p2ecl' . $mark, 'password' => $password, 'passwordConfirm' => $password]);
+    $db->query('DROP TRIGGER IF EXISTS `p2e_clash`');
+    $db->query("CREATE TRIGGER `p2e_clash` BEFORE INSERT ON `tblUserSites` FOR EACH ROW "
+        . "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'selftest clash'");
+    $answer = $fetch($port, $jarFile, '/auth/invite?token=' . $token, $fields);
+    $db->query('DROP TRIGGER IF EXISTS `p2e_clash`');
+    $spent = one($db, 'SELECT COUNT(*) FROM `tblInvitation` WHERE `tokenHash` = ? AND `acceptedAt` IS NOT NULL', 's', [hash('sha256', $token)]);
+
+    return ['says' => str_contains($answer['body'], 'at the same moment, so nothing was done'),
+        'taken' => str_contains($answer['body'], 'Try a different username'), 'spent' => $spent, 'status' => $answer['status']];
+};
+$clashOk = static fn (array $c): bool => $c['says'] === true && $c['taken'] === false && $c['spent'] === 0 && $c['status'] === 200;
+$c = $clash(false);
+check('T3 a clash while a NEW account is made says "please try again", not that the username is taken; the link stays usable', $clashOk($c), json_encode($c) ?: '');
+$c = $clash(true);
+check('T4 the same for an EXISTING member', $clashOk($c), json_encode($c) ?: '');
+
+// =============================================================================
 // G. PLANTS — every new guard switched off in the copy, and its check must go red
 // =============================================================================
 head('G. Plants: each guard, removed in a copy of the page, turns its check red');
-$plant = static function (string $label, string $file, string $from, string $to, callable $redWhen) use ($child, $sep): bool {
+$plant = static function (string $label, string $file, string|array $from, string|array $to, callable $redWhen) use ($child, $sep): bool {
     $path = $child . $sep . 'web' . $sep . str_replace('/', $sep, $file);
     $orig = (string) file_get_contents($path);
-    if (substr_count($orig, $from) !== 1) {
-        return check("G {$label}: the line to plant is present exactly once", false, 'found ' . substr_count($orig, $from));
+    foreach ((array) $from as $one) {
+        if (substr_count($orig, $one) !== 1) {
+            return check("G {$label}: the line to plant is present exactly once", false, 'found ' . substr_count($orig, $one));
+        }
     }
     file_put_contents($path, str_replace($from, $to, $orig));
     try {
@@ -890,6 +1092,19 @@ $plant('dropping the under-lock ask turns C4 (saved before the re-pointing) red'
 
         return $nothingWritten($preFix2[1], $preFix2[0]);
     });
+// #1114: the question put back where it was (after the first writes), which T must catch.
+$pointSetUpAt([]);
+$ask = 'PublicWebsiteSetup::whyRoleChangeRefusedUnderLock($db, $inviterId, $inviteSiteId, [$intendedRole])';
+$plant('asking after the writes for a new account turns T1 (two at once) red', '_apps/invites/accept.php',
+    ["\$whyNot = {$ask};\n                    if", '// D-093 was asked above, before the first write.'],
+    ["\$whyNot = '';\n                    if", "{$ask};"], static fn (): bool => $bothDone($newPair()));
+$plant('asking after the writes for an existing member turns T2 red', '_apps/invites/accept.php',
+    ["&& {$ask} !== '') {", "} elseif (\$intendedRole === 'volunteer' || \$intendedRole === 'staff') {\n"],
+    ['&& false) {', "} elseif (\$intendedRole === 'volunteer' || \$intendedRole === 'staff') {\n                    {$ask};\n"],
+    static fn (): bool => $bothDone($memberPair()));
+$pointSetUpAt(['volunteer']);
+$plant('dropping the clash wording turns T3 red', '_apps/invites/accept.php',
+    '} elseif ($clashed($e) === true) {', '} elseif (false) {', static fn (): bool => $clashOk($clash(false)));
 $plant('dropping the save-time ask turns C1 (refused at save) red', '_apps/invites/save.php',
     '$whyNot = PublicWebsiteSetup::whyRoleChangeRefused($db, $userId, $siteId, [$role]);', "\$whyNot = '';",
     static function () use ($sendFor, $db): bool {

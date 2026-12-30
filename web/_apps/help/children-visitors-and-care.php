@@ -101,6 +101,8 @@ $show = [
     <ul class="mb-3">
         <li>Parents: keep the badge code safe and do not share it.</li>
         <li>Details about children are only seen by people trusted with that role.</li>
+        <li>The check-in page shows who checked each child in, and lists the children collected today with who checked them in and out.</li>
+        <li>For administrators: the DBS checks page shows who recorded each person&#x27;s latest check. Where the portal has several organisations, the recorder is named to an organisation only while it holds a membership record for them, active or ended; otherwise it reads &ldquo;Name not shown here&rdquo;, including after that worker has been removed or erased. A global administrator sees every name.</li>
     </ul>
 </section>
 <?php endif; ?>
@@ -199,6 +201,7 @@ $show = [
     <ul class="mb-3">
         <li>You see it only if you have been given the care role.</li>
         <li>Notes are kept private to that team.</li>
+        <li>Each case shows who opened it, and each contact shows who made it.</li>
         <li>If you are the person being cared for, you can ask what is held about you from <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('account/my-data'), ENT_QUOTES, 'UTF-8'); ?>">My data</a>.</li>
     </ul>
 </section>

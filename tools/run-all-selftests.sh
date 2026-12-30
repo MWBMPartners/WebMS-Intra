@@ -407,6 +407,8 @@ task-recurrence|tools/task-recurrence-selftest.php|selftest_taskrecur|web:task-r
 erasure-killed|tools/erasure-killed-selftest.php|selftest_erasurekilled|SELFTEST_WEB_PORT=9898
 profile-photo|tools/profile-photo-selftest.php|selftest_profilephoto|SELFTEST_WEB_PORT=9902
 announcement-mail|tools/announcement-mail-selftest.php|selftest_announcemail|SELFTEST_WEB_PORT=9904
+safeguarding-recorded-by|tools/safeguarding-recorded-by-selftest.php|selftest_recordedby|SELFTEST_WEB_PORT=9906
+settings-history|tools/settings-history-selftest.php|selftest_sethist|SELFTEST_WEB_PORT=9908
 mail-pages|tools/mail-pages-selftest.php|selftest_mailpages|web:mail-pages SELFTEST_WEB_PORT=9580
 mail-queue|tools/mail-queue-selftest.php|selftest_mailqueue|web:mail-queue SELFTEST_WEB_PORT=9585
 mail-queue-pages|tools/mail-queue-pages-selftest.php|selftest_mailqueuepages|web:mail-queue-pages SELFTEST_WEB_PORT=9800 SELFTEST_MAIL_PORT=9801

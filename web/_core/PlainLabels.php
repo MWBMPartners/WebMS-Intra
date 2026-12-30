@@ -87,6 +87,10 @@ final class PlainLabels
     /** A table name ("tblEventRSVPs") as words ("Event rsvps"), for the change history. */
     public static function table(string $raw): string
     {
+        // The history of settings changes (#484).
+        if (strcasecmp($raw, 'tblSettings') === 0) {
+            return 'Portal settings';
+        }
         if (preg_match('/^tbl[A-Za-z0-9_]+$/', $raw) !== 1) {
             return $raw;
         }

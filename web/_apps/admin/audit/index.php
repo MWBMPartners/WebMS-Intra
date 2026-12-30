@@ -7,6 +7,9 @@
  * Displays before/after change history for database records. Admin only.
  * Gained a `source` (session/apikey) badge + bearer key-prefix lookup in
  * #323 Phase 2 — LEFT JOINs tblApiKeys on tblAuditTrail.apiKeyID.
+ * Since #484 it also shows the history of settings changes (tableName
+ * 'tblSettings', written by Portal\Core\SettingsHistory). The entries for the
+ * WHOLE installation's settings are a global administrator's only.
  *
  * @package   Portal\Admin
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -51,14 +54,30 @@ $page         = max(1, (int) (is_string($_GET['page'] ?? null) ? $_GET['page'] :
 $perPage      = 50;
 $offset       = ($page - 1) * $perPage;
 
+// ⚙️ One setting's history (#484): the "History" link beside each setting.
+$filterSetting = is_string($_GET['setting'] ?? null) ? trim($_GET['setting']) : '';
+
+// 🔐 #484: a history row with no organisation is normally shown to every
+//    administrator. A SETTING with no organisation is the whole installation's,
+//    and one organisation's administrator must not read it. The same words go
+//    into the count, the list and both drop-downs, so none of them can differ.
+// Rows named 'settingValue' are an earlier release's record of a reservation
+// for the WHOLE installation, filed under whichever organisation was open.
+$hidden = App::isRootAdmin() === true ? '' : " AND NOT (a.tableName = 'tblSettings' AND (a.siteID IS NULL OR COALESCE(a.fieldName, '') = 'settingValue'))";
+
 // 📋 Build query
-$where  = 'WHERE (a.siteID = ? OR a.siteID IS NULL)';
+$where  = 'WHERE (a.siteID = ? OR a.siteID IS NULL)' . $hidden;
 $params = [$siteId];
 $types  = 'i';
 
 if ($filterTable !== '') {
     $where  .= ' AND a.tableName = ?';
     $params[] = $filterTable;
+    $types   .= 's';
+}
+if ($filterSetting !== '') {
+    $where  .= " AND a.tableName = 'tblSettings' AND a.fieldName = ?";
+    $params[] = $filterSetting;
     $types   .= 's';
 }
 if ($filterAction !== '') {
@@ -110,7 +129,8 @@ if ($stmt !== false) {
 // 📋 Get distinct table names for filter
 $tables = [];
 $tStmt = $mysqli->prepare(
-    'SELECT DISTINCT tableName FROM tblAuditTrail WHERE siteID = ? OR siteID IS NULL ORDER BY tableName'
+    'SELECT DISTINCT a.tableName FROM tblAuditTrail a WHERE (a.siteID = ? OR a.siteID IS NULL)'
+    . $hidden . ' ORDER BY a.tableName'
 );
 if ($tStmt !== false) {
     $tStmt->bind_param('i', $siteId);
@@ -120,6 +140,26 @@ if ($tStmt !== false) {
         $tables[] = $tRow['tableName'];
     }
     $tStmt->close();
+}
+
+// ⚙️ The settings that have a history this person may see.
+$settingNames = [];
+$nStmt = $mysqli->prepare(
+    'SELECT DISTINCT a.fieldName FROM tblAuditTrail a WHERE (a.siteID = ? OR a.siteID IS NULL)'
+    . $hidden . " AND a.tableName = 'tblSettings' AND a.fieldName IS NOT NULL ORDER BY a.fieldName"
+);
+if ($nStmt !== false) {
+    $nStmt->bind_param('i', $siteId);
+    $nStmt->execute();
+    $nResult = $nStmt->get_result();
+    while ($nRow = $nResult->fetch_assoc()) {
+        $settingNames[] = (string) $nRow['fieldName'];
+    }
+    $nStmt->close();
+}
+// A "History" link for a setting nobody has changed yet still shows its name.
+if ($filterSetting !== '' && in_array($filterSetting, $settingNames, true) === false) {
+    $settingNames[] = $filterSetting;
 }
 
 // 📄 Include shared header template
@@ -148,6 +188,20 @@ require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
             <?php endforeach; ?>
         </select>
     </div>
+    <?php if ($settingNames !== []): ?>
+    <div class="col-md-3">
+        <label for="auditSetting" class="form-label visually-hidden">Which setting</label>
+        <select class="form-select" id="auditSetting" name="setting">
+            <option value="">Any setting</option>
+            <?php foreach ($settingNames as $name): ?>
+                <option value="<?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>"
+                        <?php echo ($filterSetting === $name ? 'selected' : ''); ?>>
+                    <?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>
+                </option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <?php endif; ?>
     <div class="col-md-3">
         <label for="auditAction" class="form-label visually-hidden">Kind of change</label>
         <select class="form-select" id="auditAction" name="action">
@@ -238,11 +292,11 @@ require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
                     <?php elseif ($entry['fieldName'] !== null): ?>
                         <strong><?php echo htmlspecialchars($entry['fieldName'], ENT_QUOTES, 'UTF-8'); ?>:</strong>
                         <?php if ($entry['oldValue'] !== null): ?>
-                            <span class="text-danger"><?php echo htmlspecialchars(mb_strimwidth($entry['oldValue'], 0, 50, '...'), ENT_QUOTES, 'UTF-8'); ?></span>
+                            <span class="text-danger" title="<?php echo htmlspecialchars($entry['oldValue'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(mb_strimwidth($entry['oldValue'], 0, 50, '...'), ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>
                         <?php if ($entry['newValue'] !== null): ?>
                             <i class="fa-solid fa-arrow-right mx-1 text-muted"></i>
-                            <span class="text-success"><?php echo htmlspecialchars(mb_strimwidth($entry['newValue'], 0, 50, '...'), ENT_QUOTES, 'UTF-8'); ?></span>
+                            <span class="text-success" title="<?php echo htmlspecialchars($entry['newValue'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(mb_strimwidth($entry['newValue'], 0, 50, '...'), ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endif; ?>
                     <?php elseif ($entry['action'] === 'create' && $entry['newValue'] !== null): ?>
                         <span class="text-muted">Record created</span>
@@ -265,6 +319,9 @@ require dirname(__DIR__) . DIRECTORY_SEPARATOR . '_history-tabs.php';
         }
         if ($filterAction !== '') {
             $qParams['action'] = $filterAction;
+        }
+        if ($filterSetting !== '') {
+            $qParams['setting'] = $filterSetting;
         }
         ?>
         <nav aria-label="History pagination" class="mt-3">

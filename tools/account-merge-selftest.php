@@ -1081,6 +1081,37 @@ check('I3 the merge completes', $merge($jk, $jd, false) === 'completed');
 check('I4 the kept account keeps its own photo, and the duplicate\'s FILE is deleted (no orphan nothing could find)',
     is_file($photoRoot . $sep . '_uploads' . $sep . $p2) && is_file($photoRoot . $sep . '_uploads' . $sep . $p3) === false);
 
+// 📸 #798: an uploaded photo is decided on its own. The kept account has only a
+//    sign-in picture ADDRESS (avatarPath), so it has no uploaded photo, and the
+//    duplicate's upload is the person's only one: it moves, and the kept
+//    account's choice of who sees a photo stays.
+$lk = $user('PhotoKept3'); $member($lk, $siteA);
+$ld = $user('PhotoDup3');  $member($ld, $siteA);
+$p4 = $file('upload3-' . $tag . '.png');
+$p5 = $file('signin3-' . $tag . '.png');
+$address = 'https://lh3.googleusercontent.com/a/made-up-' . $tag;
+$db->query("UPDATE `tblUsers` SET `avatarPath` = '{$address}', `visibilityPhoto` = 'private' WHERE `userID` = {$lk}");
+$db->query("UPDATE `tblUsers` SET `avatarPath` = '{$p5}', `displayPhoto` = '{$p4}', `visibilityPhoto` = 'members' WHERE `userID` = {$ld}");
+check('I4a the merge completes', $merge($lk, $ld, false) === 'completed');
+$after = q($db, "SELECT `avatarPath`, `displayPhoto`, `visibilityPhoto` FROM `tblUsers` WHERE `userID` = {$lk}")[0];
+check('I4b a kept account with only a sign-in picture address takes the duplicate\'s uploaded photo, file and all',
+    ($after['displayPhoto'] ?? '') === $p4 && is_file($photoRoot . $sep . '_uploads' . $sep . $p4), json_encode($after));
+check('I4c ...keeping its own picture address and its own choice of who sees the photo',
+    ($after['avatarPath'] ?? '') === $address && ($after['visibilityPhoto'] ?? '') === 'private', json_encode($after));
+check('I4d ...and the duplicate\'s other picture file, which did not move, is deleted',
+    is_file($photoRoot . $sep . '_uploads' . $sep . $p5) === false);
+// The kept account has an uploaded photo of its own: it stays, the duplicate's goes.
+$mk3 = $user('PhotoKept4'); $member($mk3, $siteA);
+$md3 = $user('PhotoDup4');  $member($md3, $siteA);
+$p6 = $file('upload4k-' . $tag . '.png');
+$p7 = $file('upload4d-' . $tag . '.png');
+$db->query("UPDATE `tblUsers` SET `displayPhoto` = '{$p6}' WHERE `userID` = {$mk3}");
+$db->query("UPDATE `tblUsers` SET `displayPhoto` = '{$p7}' WHERE `userID` = {$md3}");
+check('I4e the merge completes', $merge($mk3, $md3, false) === 'completed');
+check('I4f a kept account with its own uploaded photo keeps it, and the duplicate\'s file is deleted',
+    (q($db, "SELECT `displayPhoto` FROM `tblUsers` WHERE `userID` = {$mk3}")[0]['displayPhoto'] ?? '') === $p6
+    && is_file($photoRoot . $sep . '_uploads' . $sep . $p6) && is_file($photoRoot . $sep . '_uploads' . $sep . $p7) === false);
+
 // A REAL erasure of the kept account after a merge reaches what was the duplicate's.
 spl_autoload_register(static function (string $class) use ($coreDir): void {
     if (str_starts_with($class, 'Portal\\Core\\') === true && is_file($coreDir . substr($class, 12) . '.php') === true) {

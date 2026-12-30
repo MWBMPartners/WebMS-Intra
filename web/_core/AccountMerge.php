@@ -1639,29 +1639,40 @@ final class AccountMerge
         $raw = self::one($db, 'SELECT `notifyPrefs` FROM `tblUsers` WHERE `userID` = ?', $dupId)['notifyPrefs'] ?? null;
         NotifyPrefs::stricterInsideTransaction($db, $keptId, $raw === null ? null : (string) $raw);
 
-        // 🖼️ The photo (finding 4). If the kept account has none, the
-        //    duplicate's moves to it — the person's own photo, now reachable by
-        //    an erasure of the kept account. Otherwise its file is deleted after
-        //    the commit: once the columns below are emptied nothing could ever
-        //    find it again.
+        // 🖼️ The photos (finding 4). Whatever moves is then reachable by an
+        //    erasure of the kept account. Whatever does not has its file deleted
+        //    after the commit: once the columns below are emptied nothing could
+        //    ever find it again.
+        //
+        //    The UPLOADED photo (`displayPhoto`, #798) is decided on its own: it
+        //    moves when the kept account has uploaded none. It used to be
+        //    decided together with `avatarPath`, so a kept account holding only
+        //    a Microsoft or Google picture ADDRESS counted as "has a photo" and
+        //    the duplicate's own upload was deleted. `visibilityPhoto` is not
+        //    touched: who may see a photo stays the kept account's choice.
+        //    `avatarPath` still moves only when the kept account has neither.
         $photos = [];
         $dup    = self::one($db, 'SELECT `avatarPath`, `displayPhoto` FROM `tblUsers` WHERE `userID` = ?', $dupId) ?? [];
         $kept   = self::one($db, 'SELECT `avatarPath`, `displayPhoto` FROM `tblUsers` WHERE `userID` = ?', $keptId) ?? [];
-        $hasOwn = trim((string) ($kept['avatarPath'] ?? '')) !== '' || trim((string) ($kept['displayPhoto'] ?? '')) !== '';
-        $dupHas = trim((string) ($dup['avatarPath'] ?? '')) !== '' || trim((string) ($dup['displayPhoto'] ?? '')) !== '';
-        if ($dupHas === true && $hasOwn === false) {
-            $stmt = $db->prepare('UPDATE `tblUsers` SET `avatarPath` = ?, `displayPhoto` = ? WHERE `userID` = ?');
-            $a    = $dup['avatarPath'] ?? null;
-            $p    = $dup['displayPhoto'] ?? null;
-            $stmt->bind_param('ssi', $a, $p, $keptId);
-            $stmt->execute();
-            $stmt->close();
-        } elseif ($dupHas === true) {
-            $photos = array_values(array_unique(array_filter(
-                [trim((string) ($dup['avatarPath'] ?? '')), trim((string) ($dup['displayPhoto'] ?? ''))],
-                static fn (string $v): bool => $v !== ''
-            )));
+        $dupAvatar  = trim((string) ($dup['avatarPath'] ?? ''));
+        $dupUpload  = trim((string) ($dup['displayPhoto'] ?? ''));
+        $keptAvatar = trim((string) ($kept['avatarPath'] ?? ''));
+        $keptUpload = trim((string) ($kept['displayPhoto'] ?? ''));
+        $moveUpload = $dupUpload !== '' && $keptUpload === '';
+        $moveAvatar = $dupAvatar !== '' && $keptAvatar === '' && $keptUpload === '';
+        if ($moveUpload === true) {
+            self::run($db, 'UPDATE `tblUsers` SET `displayPhoto` = ? WHERE `userID` = ?', (string) $dup['displayPhoto'], $keptId);
         }
+        if ($moveAvatar === true) {
+            self::run($db, 'UPDATE `tblUsers` SET `avatarPath` = ? WHERE `userID` = ?', (string) $dup['avatarPath'], $keptId);
+        }
+        if ($moveUpload === false && $dupUpload !== '') {
+            $photos[] = $dupUpload;
+        }
+        if ($moveAvatar === false && $dupAvatar !== '') {
+            $photos[] = $dupAvatar;
+        }
+        $photos = array_values(array_unique($photos));
 
         self::closeDuplicate($db, $dupId);
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Capabilities;
+use Portal\Core\RecordedBy;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -44,11 +45,15 @@ if ($q !== '') {
     $stmt->close();
 }
 
-// Active check-ins (badge codes shown so parents can match)
+// Active check-ins (badge codes shown so parents can match).
+// 🧾 Which helper checked a child in or out (#928, D-111): RecordedBy decides
+//    between the account's name and the one kept on the check-in.
 $open = [];
 $stmt = $mysqli->prepare(
-    'SELECT kc.checkinID, kc.badgeCode, kc.checkedInAt, k.fullName, k.allergies '
+    'SELECT kc.checkinID, kc.badgeCode, kc.checkedInAt, k.fullName, k.allergies, '
+    . '       ' . RecordedBy::nameSql('i', 'kc.checkedInByName') . ' AS inName '
     . 'FROM tblKidCheckins kc JOIN tblKidProfiles k ON k.childID = kc.childID '
+    . 'LEFT JOIN tblUsers i ON i.userID = kc.checkedInByID '
     . 'WHERE k.siteID = ? AND kc.checkedOutAt IS NULL '
     . 'ORDER BY kc.checkedInAt DESC LIMIT 100'
 );
@@ -56,6 +61,33 @@ $stmt->bind_param('i', $siteId);
 $stmt->execute();
 $result = $stmt->get_result();
 while ($r = $result->fetch_assoc()) { $open[] = $r; }
+$stmt->close();
+
+// 🚪 Collected today (#928). A collected child leaves the list above and was on
+//    no page at all, so nobody could look up who handed them over. "Today" is
+//    the organisation's own day. The stored moments are UTC, so the day is
+//    turned into two UTC moments; `+1 day` follows the clocks, so a day of 23
+//    or 25 hours is still one whole day.
+$dayStart = new DateTimeImmutable('today', new DateTimeZone(Site::timezone()));
+$utc      = new DateTimeZone('UTC');
+$fromUtc  = $dayStart->setTimezone($utc)->format('Y-m-d H:i:s');
+$toUtc    = $dayStart->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s');
+
+$collected = [];
+$stmt = $mysqli->prepare(
+    'SELECT kc.checkedInAt, kc.checkedOutAt, k.fullName, '
+    . '       ' . RecordedBy::nameSql('i', 'kc.checkedInByName') . ' AS inName, '
+    . '       ' . RecordedBy::nameSql('o', 'kc.checkedOutByName') . ' AS outName '
+    . 'FROM tblKidCheckins kc JOIN tblKidProfiles k ON k.childID = kc.childID '
+    . 'LEFT JOIN tblUsers i ON i.userID = kc.checkedInByID '
+    . 'LEFT JOIN tblUsers o ON o.userID = kc.checkedOutByID '
+    . 'WHERE k.siteID = ? AND kc.checkedOutAt >= ? AND kc.checkedOutAt < ? '
+    . 'ORDER BY kc.checkedOutAt DESC'
+);
+$stmt->bind_param('iss', $siteId, $fromUtc, $toUtc);
+$stmt->execute();
+$result = $stmt->get_result();
+while ($r = $result->fetch_assoc()) { $collected[] = $r; }
 $stmt->close();
 
 $pageTitle = 'Kids Check-In Terminal';
@@ -127,12 +159,35 @@ if (isset($_SESSION['kids_badge_issued']) === true) {
                     <?php if (!empty($o['allergies'])): ?>
                         <span class="badge bg-danger ms-1" aria-label="Allergy alert" title="Allergy on file"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
                     <?php endif; ?>
-                    <div class="small text-muted">in @ <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $o['checkedInAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?></div>
+                    <div class="small text-muted">in @ <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $o['checkedInAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?> by <?php echo htmlspecialchars((string) ($o['inName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?></div>
                 </div>
             </div>
         <?php endforeach; ?>
         </div>
     <?php endif; ?>
+
+    <div class="card mt-4" data-kids-collected>
+        <div class="card-body">
+            <h2 class="h6">Collected today (<?php echo count($collected); ?>)</h2>
+            <?php if (count($collected) === 0): ?>
+                <p class="text-muted small mb-0">No children collected today.</p>
+            <?php else: ?>
+                <div class="portal-data-list">
+                <?php foreach ($collected as $c): ?>
+                    <div class="portal-data-row">
+                        <div class="portal-data-row-main">
+                            <strong><?php echo htmlspecialchars((string) $c['fullName'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                            <div class="small text-muted">
+                                in @ <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $c['checkedInAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?> by <?php echo htmlspecialchars((string) ($c['inName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?>
+                                &middot; out @ <?php echo htmlspecialchars(\Portal\Core\I18n::formatMoment((string) $c['checkedOutAt'], 'H:i'), ENT_QUOTES, 'UTF-8'); ?> by <?php echo htmlspecialchars((string) ($c['outName'] ?? 'Somebody no longer recorded'), ENT_QUOTES, 'UTF-8'); ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
 
     <hr>
     <p class="small text-muted">Parent picking up? Go to <a href="<?php echo htmlspecialchars(Site::url('kids/checkout'), ENT_QUOTES, 'UTF-8'); ?>">checkout</a> and enter the badge code.</p>

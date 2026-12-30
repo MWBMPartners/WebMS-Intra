@@ -948,6 +948,28 @@ if (brs_check($count === 1, 'the fault is planted in the scratch copy of the cla
     brs_check($same === true, 'the database is identical: closing the connection undid every row the rehearsal wrote', brs_differences($state, brs_fingerprint()));
 }
 
+// A restore, and putting kept rows back, really change settings, and the history
+// of settings changes (#484) is meant to say so. Those rows, and only those,
+// are lifted out before a whole-database comparison. A row about the portal
+// closing or reopening itself is NOT allowed.
+$historyIds = static fn (): array => array_column(Brs::$writer->query("SELECT auditID FROM tblAuditTrail WHERE tableName = 'tblSettings'")->fetch_all(MYSQLI_ASSOC), 'auditID');
+$takeHistory = static function (array $before, array $expected) use ($historyIds): void {
+    $new = array_values(array_diff($historyIds(), $before));
+    if ($new === []) {
+        brs_check($expected === [], 'the history of settings changes has no new row, where ' . (implode(', ', $expected) ?: 'none') . ' was expected');
+        return;
+    }
+    $list = implode(',', array_map('intval', $new));
+    $names = array_column(Brs::$writer->query('SELECT fieldName FROM tblAuditTrail WHERE auditID IN (' . $list . ')')->fetch_all(MYSQLI_ASSOC), 'fieldName');
+    sort($names);
+    brs_check(
+        $names === $expected,
+        'the history of settings changes names exactly what really changed (' . (implode(', ', $expected) ?: 'nothing') . ')',
+        'found: ' . implode(', ', $names)
+    );
+    Brs::$writer->query('DELETE FROM tblAuditTrail WHERE auditID IN (' . $list . ')');
+};
+
 echo "\nH2. The connection's own settings cannot be put back after a check or a restore\n";
 // Planted the same way: in the scratch copy of the class, for one press each.
 $planted = str_replace(
@@ -961,6 +983,7 @@ if (brs_check($count === 1, 'the fault is planted in the scratch copy of the cla
     foreach (['a check' => ['check_snapshot', 'This snapshot can be restored.', 'The rehearsal itself finished, and it changed nothing.', 'The portal is STILL CLOSED to everyone else'],
               'a restore that WORKED' => ['restore_full', 'Snapshot put back in full:', 'The restore itself FINISHED and is permanent.', 'is now as the snapshot held it']] as $what => [$action, $done, $how, $portalWords]) {
         file_put_contents($classFile, $planted);
+        $historyBefore = $historyIds();
         $answer = bps_press($jar['root'], ['action' => $action, 'name' => $good]);
         file_put_contents($classFile, $original);
         $words = bps_text($answer['body']);
@@ -980,6 +1003,7 @@ if (brs_check($count === 1, 'the fault is planted in the scratch copy of the cla
         brs_check(bps_newLines() === [], 'no line was written to the activity log on the closed connection', brs_say(bps_newLines()));
         bps_setPortal(false, '');
         bps_settle();
+        brs_check($historyIds() === $historyBefore, $what . ': nothing is added to the history of settings changes, the portal closing itself included');
         $same = brs_waitFor(static fn (): bool => brs_differences($state, brs_fingerprint()) === '', 30);
         brs_check($same === true, 'the database is as it should be: ' . ($action === 'check_snapshot' ? 'identical' : 'every value as the snapshot held it, which is how it stood'), brs_differences($state, brs_fingerprint()));
     }
@@ -2733,6 +2757,7 @@ brs_check(
 // about this section's rows and not about the lines the page writes for itself.
 bps_settle();
 $hrBefore = brs_fingerprint();
+$hrHistory = $historyIds();
 
 // A snapshot THAT DOES NOT SAY IT COVERS THE WHOLE DATABASE, which is the one
 // thing that makes a restore hold the three tables back. Taken by pressing the
@@ -2988,6 +3013,7 @@ brs_clearHeldRows();
 //    it was before the restore. A row put back with a changed value, a lost
 //    column or a re-stamped date fails here and nowhere else — that is how the
 //    re-stamped `updatedAt` of #694 was found.
+$takeHistory($hrHistory, ['org.address.line1']);
 brs_checkSame($hrBefore, 'and every value of every table is exactly as it was before the restore');
 
 // P5. The mixed answer: a row that cannot go back is SAID so, and stays.
@@ -3112,6 +3138,7 @@ brs_check(
     'mended: ' . $hrMended . ' of ' . $hrOrgSettings
 );
 bps_settle();
+$takeHistory($hrHistory, []);
 brs_checkSame($hrBefore, 'the database is back to how this section found it, and the holding table is empty');
 Brs::$writer->query('DELETE FROM tblTotpBackupCodes WHERE codeID >= 970950');
 Brs::$writer->query('DELETE FROM tblUsers WHERE userID >= 970950');
