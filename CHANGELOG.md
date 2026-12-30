@@ -3,6 +3,11 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.7.0 (30 December 2026)
+
+- Version number set to 1.7.0, covering the five batches below (D-304).
+- The sign-in limits self-test now waits for the test server's compiled-page cache around its planted fault.
+
 ### Version 1.7.0, batch 5 (30 December 2026; D-304)
 
 - **Settings history:** every change made on a page to a setting is kept (who, when, from what to what), in History,

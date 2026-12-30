@@ -56,6 +56,8 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- This update is version 1.7.0.
+
 - **Before upgrading a test copy:** on beta and alpha copies, scheduled jobs now run. A test copy holding real people's details, with its scheduled jobs already set up, will start sending real reminders and statements. Switch the jobs off first if you do not want that.
 - Restoring a backup never sends announcement e-mails again by itself.
 
