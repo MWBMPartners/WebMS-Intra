@@ -11,6 +11,7 @@
  *
  * Tables included:
  *   tblUsers              (your profile)
+ *   your own profile photo file, when you added one (#798)
  *   tblLocalAccounts      (username, NOT the password hash)
  *   tblLinkedAccounts     (SSO links)
  *   tblWebAuthnCredentials (passkey labels, NOT public-key material)
@@ -165,6 +166,7 @@ use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\GdprEraser;
 use Portal\Core\Logger;
+use Portal\Core\ProfilePhoto;
 use Portal\Core\MailQueue;
 use Portal\Core\Site;
 
@@ -259,6 +261,30 @@ $payload = [
             'SELECT * FROM tblUsers WHERE userID = ? LIMIT 1',
             ['totpSecret']
         ),
+        // 📸 #798: your own photo, as the portal holds it (hidden details were
+        //    removed before it was stored). Built from the file, not from a
+        //    query. A photo recorded but unreadable says so: never "none".
+        'profilePhoto' => (static function () use ($userId, $mysqli): array {
+            $stmt = $mysqli->prepare('SELECT `displayPhoto`, `visibilityPhoto`, `visibilityName` FROM `tblUsers` WHERE `userID` = ?');
+            $stmt->bind_param('i', $userId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc() ?? [];
+            $stmt->close();
+            if (ProfilePhoto::isOwnValue($row['displayPhoto'] ?? null) === false) {
+                return [];
+            }
+            $file  = ProfilePhoto::fileOf($row['displayPhoto']);
+            $bytes = $file === null ? false : @file_get_contents($file['path']);
+            if ($file === null || $bytes === false) {
+                return ['note' => 'A photo is recorded for you, but the file could not be read.'];
+            }
+
+            return [
+                'whoCanSeeIt' => ProfilePhoto::seenByWords($row['visibilityPhoto'], $row['visibilityName']),
+                'fileType'    => $file['mime'],
+                'pictureBase64' => base64_encode($bytes),
+            ];
+        })(),
         'localAccount' => $fetchUserRows(
             'SELECT localID, userID, username, isVerified, createdAt FROM tblLocalAccounts WHERE userID = ? LIMIT 1'
         ),
@@ -1198,6 +1224,10 @@ foreach (['textMessagesSentToYou', 'aiAssistantUse', 'eventAnswers', 'newsletter
 $printCopy = isset($_GET['format']) === true && $_GET['format'] === 'print';
 if ($printCopy === true) {
     Logger::activity('DataExport', 'User opened a printable copy of their data');
+    // 📸 #798: thousands of letters of encoded picture mean nothing on paper.
+    if (isset($payload['data']['profilePhoto']['pictureBase64']) === true) {
+        $payload['data']['profilePhoto']['pictureBase64'] = 'Your photo is included in the downloaded file.';
+    }
     header('Cache-Control: no-store');
     $pageTitle   = 'Your data, to read or print';
     $pageSection = 'account';

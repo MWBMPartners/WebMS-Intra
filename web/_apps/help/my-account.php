@@ -106,9 +106,19 @@ $show = [
             <div><strong>Press Update Password</strong><p class="mb-0 small text-secondary">You are signed out on every other browser and device, which is a good thing if you suspect someone else knew the old one.</p></div>
         </div>
     </div>
+    <h3 class="h5 mt-4">Your photo</h3>
+    <p>Under "Your photo" on My account, choose a JPEG, PNG or WebP picture, choose "Who can see it?" and press Upload photo. A new photo starts as "Only me", so choose "Other members" if you want others to see it.</p>
+    <ul class="mb-3">
+        <li>Hidden details, such as where the picture was taken, are removed before it is saved. A picture they cannot be removed from is refused.</li>
+        <li>The photo is made smaller before it is saved (512 pixels on its longest side). If the server cannot do that, choose a smaller picture.</li>
+        <li>"Only me" still lets administrators of your organisation see it. An administrator of your organisation can remove it; if you belong to more than one organisation, only a global administrator can. Nobody but you can add or change it.</li>
+        <li>"Other members" means signed-in members of an organisation you belong to. If your name is hidden in the Member Directory, they do not see your photo.</li>
+        <li>To hide it, change "Who can see it" and press Save choice. To take it away, press Remove photo.</li>
+        <li>It is in "Download a copy" of your data, and is deleted if your account is erased. The portal's database backups do not include photo files.</li>
+    </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">Settings and choices you have</h3>
     <div class="portal-data-list mb-3">
-        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Profile picture</strong></div><div class="col-12 col-md-8">Comes from your profile. Pictures fetched from an outside company are controlled in "Outside services" below.</div></div>
+        <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Profile picture</strong></div><div class="col-12 col-md-8">Your own photo if you have added one (see "Your photo" above). Pictures fetched from an outside company are controlled in "Outside services" below.</div></div>
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Browsers that stay signed in</strong></div><div class="col-12 col-md-8">Lists every browser you ticked "Stay signed in" on, with when it was last used. Press "Sign out everywhere else" to end every other browser you are signed in on, and every kept sign-in as well, this browser's included: this browser stays signed in until you close it, and then asks for your sign-in again. Nobody else, an administrator included, can see anything that would let them use one.</div></div>
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Linked accounts</strong></div><div class="col-12 col-md-8">If you sign in with Microsoft 365 or Google, they are listed. You can link one or unlink it, as long as another way of signing in remains.</div></div>
         <div class="portal-data-row"><div class="col-12 col-md-4"><strong>Account information</strong></div><div class="col-12 col-md-8">Shows when your account was created, when you last signed in, and your roles. You cannot edit roles: an administrator does that.</div></div>

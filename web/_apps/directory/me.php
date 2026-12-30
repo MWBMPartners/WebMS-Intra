@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\ProfilePhoto;
 use Portal\Core\Site;
 
 // 📍 #456 Chunk B — coords capture on the owner edit surface. Needs both
@@ -32,7 +33,7 @@ $u = null;
 $stmt = $db->prepare(
     'SELECT displayBio, displayPhone, displayAddress, latitude, longitude, what3words, visibilityCoords, '
     . '       visibilityName, visibilityRoles, visibilityEmail, visibilityPhone, visibilityAddress, '
-    . '       visibilityBio, visibilityPhoto, `phoneNumber` '
+    . '       visibilityBio, visibilityPhoto, `phoneNumber`, displayPhoto '
     . 'FROM tblUsers WHERE userID = ? LIMIT 1'
 );
 if ($stmt !== false) {
@@ -71,6 +72,16 @@ $visRow = function (string $field, string $label, string $current, string $help 
 
 <h1 class="mb-3"><i class="fa-solid fa-user-pen me-2"></i>My directory profile</h1>
 <p class="text-muted">Update what you share and who sees it.</p>
+
+<div class="d-flex align-items-center gap-3 mb-3" data-own-photo>
+    <?php if (ProfilePhoto::isOwnValue($u['displayPhoto'] ?? null) === true): ?>
+        <img src="<?php echo htmlspecialchars(ProfilePhoto::url($userId, (string) $u['displayPhoto']), ENT_QUOTES, 'UTF-8'); ?>" alt="Your photo" width="64" height="64" class="portal-avatar portal-avatar-lg">
+        <span class="small text-muted"><?php echo htmlspecialchars(ProfilePhoto::seenByWords($u['visibilityPhoto'] ?? null, $u['visibilityName'] ?? null), ENT_QUOTES, 'UTF-8'); ?></span>
+    <?php else: ?>
+        <span class="small text-muted">You have not added a photo.</span>
+    <?php endif; ?>
+    <a class="btn btn-sm btn-outline-secondary" href="<?php echo htmlspecialchars(Site::url('account') . '#acc-photo', ENT_QUOTES, 'UTF-8'); ?>">Add or change your photo</a>
+</div>
 
 <?php
 // 💬 THE SAVE HANDLER'S MESSAGE IS PRINTED HERE (#1030). directory/save.php

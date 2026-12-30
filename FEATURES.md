@@ -1602,6 +1602,9 @@ When these merge, the 🛠️ markers above flip to ✅ without further edits to
 - Retention: saved translations of deleted or changed text are cleared nightly; stopped erasure runs are pointed out.
 - Repeating tasks remember their day of the month; completion is safe to press twice.
 - Web addresses card: shared support e-mail address (global administrators).
+- Profile photos: a member's own, with a choice of who sees it.
+- Announcements: optional "Also e-mail members when this goes live" (sent once; members can opt out).
+- A whole repeating series can be put on the public website in one go.
 
 ## Tracked but not started
 

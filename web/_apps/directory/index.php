@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 use Portal\Core\App;
 use Portal\Core\Auth;
+use Portal\Core\ProfilePhoto;
 use Portal\Core\Site;
 
 Auth::ensureSession();
@@ -26,7 +27,7 @@ $q = trim((string) ($_GET['q'] ?? ''));
 // 🔍 Search — name LIKE only (privacy by default). Result rows respect
 //    per-field visibility at display time.
 $users = [];
-$sql = 'SELECT u.userID, u.fullName, u.displayBio, u.displayPhone, u.emailAddress AS email, u.displayAddress, u.displayPhoto, '
+$sql = 'SELECT u.userID, u.fullName, u.displayBio, u.displayPhone, u.emailAddress AS email, u.displayAddress, u.displayPhoto, u.isActive, '
      . '       u.visibilityName, u.visibilityRoles, u.visibilityEmail, u.visibilityPhone, u.visibilityAddress, '
      . '       u.visibilityBio, u.visibilityPhoto '
      . 'FROM tblUsers u '
@@ -105,6 +106,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <div class="col-md-4">
                 <div class="card h-100">
                     <div class="card-body">
+                        <?php
+                        // 📸 #798: only where this viewer may see it (ProfilePhoto).
+                        $photoAddress = ProfilePhoto::listAddress($u, $userId, $isAdmin);
+                        if ($photoAddress !== null): ?>
+                            <img src="<?php echo htmlspecialchars($photoAddress, ENT_QUOTES, 'UTF-8'); ?>" alt="" width="64" height="64" loading="lazy" class="portal-avatar portal-avatar-lg mb-2" data-member-photo="<?php echo $uid; ?>">
+                        <?php endif; ?>
                         <h2 class="h6 mb-1">
                             <a href="<?php echo htmlspecialchars(Site::url('directory/profile'), ENT_QUOTES, 'UTF-8'); ?>?id=<?php echo $uid; ?>" class="text-decoration-none">
                                 <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?>

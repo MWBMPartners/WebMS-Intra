@@ -8,6 +8,11 @@
  * fields (status, category, type, visibility, featured). Admins can select
  * individual events or use "select all" to apply changes in one operation.
  *
+ * 🌐 THE PUBLIC WEBSITE (#844). Somebody `PublicWebsite::mayPublish()` allows can also put the
+ * chosen dates on the public website, take them off, and set or remove the From and Until
+ * dates. `Portal\Core\PublicWebsite` judges every chosen date and records every change; one
+ * refused date refuses the whole save. Each row in the list shows its present state.
+ *
  * ♻️ HIDDEN DATES (#691; the owner's decisions D-143 to D-147). Below the list, the page shows every
  * HIDDEN date of the series — a date a pattern change removed, or one deleted on its own —
  * with a button to bring each back: AS A DRAFT, or STILL CANCELLED / STILL POSTPONED if it
@@ -35,6 +40,7 @@ use Portal\Core\EventCancelReason;
 use Portal\Core\HiddenSeriesDates;
 use Portal\Core\I18n;
 use Portal\Core\Logger;
+use Portal\Core\PublicWebsite;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -259,7 +265,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $paramValues[] = (int) $bulkIsFeatured;
     }
 
-    if (count($setClauses) === 0) {
+    // 🌐 THE PUBLIC WEBSITE (#844). Only fields that ARRIVED with something in
+    //    them are acted on: "— No change —" and an empty date box are "leave it
+    //    as it is" (#677), so REMOVING the dates needs its own tick. Nothing is
+    //    judged here; each chosen date is judged below, under the lock, by
+    //    `PublicWebsite::judgeEventFields()`, which refuses a value that is not
+    //    one (an array, a bad date) and a change by somebody who may not.
+    $websiteArrived = [];
+    $websiteShow    = $_POST['bulkWebsiteShow'] ?? '';
+    if ($websiteShow !== '') {
+        $websiteArrived['showOnWebsite'] = $websiteShow;
+    }
+    foreach (['bulkWebsiteFrom' => 'websiteFrom', 'bulkWebsiteUntil' => 'websiteUntil'] as $websiteBox => $websiteField) {
+        $websiteRaw = $_POST[$websiteBox] ?? '';
+        // Spaces only is an empty box too: judged, it would read as "no date"
+        // and remove the stored one.
+        if (is_string($websiteRaw) === false || trim($websiteRaw) !== '') {
+            $websiteArrived[$websiteField] = is_string($websiteRaw) === true ? $websiteRaw : false;
+        }
+    }
+    if (($_POST['bulkWebsiteClearDates'] ?? '') === '1') {
+        // Both at once is two answers to one question; guessing would either
+        // throw away the typed date or keep one somebody asked to remove.
+        if (isset($websiteArrived['websiteFrom']) === true || isset($websiteArrived['websiteUntil']) === true) {
+            $_SESSION['flash_msg']  = 'Either type new website dates or tick "Remove the From and Until dates", not both. Nothing was changed.';
+            $_SESSION['flash_type'] = 'warning';
+            header('Location: ' . Site::url('calendar/manage/series-edit') . '?seriesID=' . $seriesID);
+            exit();
+        }
+        $websiteArrived['websiteFrom']  = '';
+        $websiteArrived['websiteUntil'] = '';
+    }
+    // Asked LIVE of the database, so a role taken away counts at once.
+    $websiteMayNow = $websiteArrived !== [] && PublicWebsite::mayPublish($mysqli, (int) ($userId ?? 0), $siteId) === true;
+
+    // The other boxes' UPDATE runs only when one of them changes something.
+    $hasOtherFields = count($setClauses) > 0;
+
+    if ($hasOtherFields === false && $websiteArrived === []) {
         $_SESSION['flash_msg']  = 'No fields to update. Select at least one field to change.';
         $_SESSION['flash_type'] = 'warning';
         header('Location: ' . Site::url('calendar/manage/series-edit') . '?seriesID=' . $seriesID);
@@ -325,6 +368,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     //    from its own count.
     $reasonCleared = 0;
     $reasonTook    = 0;
+    $websiteChanges = [];
     $mysqli->begin_transaction();
     try {
         $matchStmt = $mysqli->prepare(
@@ -363,6 +407,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
         }
 
+        // 🌐 #844. EVERY chosen date is read under the lock and judged BEFORE
+        //    anything is written: a date's own stored values decide whether it
+        //    changes, and whether the new From and Until are the right way round
+        //    with the one it keeps. One refusal refuses the whole save.
+        if ($websiteArrived !== []) {
+            $webStmt = $mysqli->prepare(
+                'SELECT `eventID`, `eventName`, `startDateTime`, `showOnWebsite`, `websiteFrom`, `websiteUntil` FROM `tblEvents` '
+                . 'WHERE `eventID` IN (' . $placeholders . ') AND `seriesID` = ? AND `siteID` = ? AND `isDeleted` = 0 '
+                . 'AND `externalFeedID` IS NULL ORDER BY `startDateTime`, `eventID` FOR UPDATE'
+            );
+            $webStmt->bind_param(str_repeat('i', count($validIds)) . 'ii', ...array_merge(array_values($validIds), [$seriesID, $siteId]));
+            $webStmt->execute();
+            $webRows = $webStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $webStmt->close();
+
+            foreach ($webRows as $webRow) {
+                $judged = PublicWebsite::judgeEventFields($websiteArrived, $webRow, $websiteMayNow);
+                if ($judged['ok'] === false) {
+                    // Rolled back FIRST: the record of the refusal must not be
+                    // part of the change that is being thrown away.
+                    $mysqli->rollback();
+                    PublicWebsite::recordRefusal(
+                        (int) $webRow['eventID'],
+                        (string) $webRow['eventName'],
+                        $judged,
+                        $userId === null ? null : (int) $userId,
+                        'the series Bulk Edit page'
+                    );
+                    $_SESSION['flash_msg']  = 'The date ' . I18n::formatDate($webRow['startDateTime'], 'medium') . ': ' . $judged['reason'];
+                    $_SESSION['flash_type'] = 'danger';
+                    header('Location: ' . Site::url('calendar/manage/series-edit') . '?seriesID=' . $seriesID);
+                    exit();
+                }
+                if ($judged['changed'] === true) {
+                    $websiteChanges[] = [(int) $webRow['eventID'], (string) $webRow['eventName'], $judged];
+                }
+            }
+        }
+
         // 💬 How many of the chosen dates really CHANGE status (read under the same
         //    lock, before the write), so a bulk change that alters nothing announces
         //    nothing. Used after the commit for ONE chat notice per bulk change, never
@@ -379,10 +462,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $chgStmt->close();
         }
 
-        $stmt = $mysqli->prepare($sql);
-        $stmt->bind_param($paramTypes, ...$paramValues);
-        $stmt->execute();
-        $stmt->close();
+        if ($hasOtherFields === true) {
+            $stmt = $mysqli->prepare($sql);
+            $stmt->bind_param($paramTypes, ...$paramValues);
+            $stmt->execute();
+            $stmt->close();
+        }
+
+        // 🌐 Only the dates that really change are written, with the values the
+        //    class judged for EACH of them.
+        foreach ($websiteChanges as [$webEventID, , $judged]) {
+            $webWrite = $mysqli->prepare(
+                'UPDATE `tblEvents` SET `showOnWebsite` = ?, `websiteFrom` = ?, `websiteUntil` = ?, `updatedByID` = ? '
+                . 'WHERE `eventID` = ? AND `seriesID` = ? AND `siteID` = ? AND `isDeleted` = 0 AND `externalFeedID` IS NULL'
+            );
+            $webWrite->bind_param(
+                'issiiii',
+                $judged['values']['showOnWebsite'],
+                $judged['values']['websiteFrom'],
+                $judged['values']['websiteUntil'],
+                $userId,
+                $webEventID,
+                $seriesID,
+                $siteId
+            );
+            $webWrite->execute();
+            $webWrite->close();
+        }
 
         // Only when a status was chosen: with "No change" no reason can
         // change either (a typed reason was refused above).
@@ -424,13 +530,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // 🌐 #844: each date's change is recorded, after the commit.
+    foreach ($websiteChanges as [$webEventID, $webEventName, $judged]) {
+        PublicWebsite::recordChange($webEventID, $webEventName, $judged['changes'], $userId === null ? null : (int) $userId, 'the series Bulk Edit page');
+    }
+    $websiteSaid = '';
+    if ($websiteArrived !== []) {
+        $websiteCount = count($websiteChanges);
+        $websiteSaid  = $websiteCount === 0
+            ? 'No chosen date needed changing for the public website.'
+            : 'Public website settings changed on ' . ($websiteCount === 1 ? '1 date.' : $websiteCount . ' dates.')
+                . ' A date shows there only while it is ticked, Published, marked Public and inside its website dates.';
+    }
+
     Logger::activity(
         'SeriesBulkEdit',
         'Bulk updated ' . $matched . ' event(s) in series #' . $seriesID,
         $userId
     );
 
-    $_SESSION['flash_msg']  = $matched . ' event(s) updated successfully.'
+    $_SESSION['flash_msg']  = ($hasOtherFields === false ? $websiteSaid : $matched . ' event(s) updated successfully.')
         . ($reasonTook > 0
             ? ' ' . ($reasonTook === 1 ? '1 date now carries' : $reasonTook . ' dates now carry') . ' the reason you gave.'
             : '')
@@ -439,7 +558,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? '1 date lost the reason it had for being cancelled or postponed'
                 : $reasonCleared . ' dates lost the reasons they had for being cancelled or postponed')
                 . ', because a reason is kept only while a date is cancelled or postponed.'
-            : '');
+            : '')
+        . ($hasOtherFields === true && $websiteSaid !== '' ? ' ' . $websiteSaid : '');
     $_SESSION['flash_type'] = 'success';
     header('Location: ' . Site::url('calendar/manage/series-edit') . '?seriesID=' . $seriesID);
     exit();
@@ -452,6 +572,7 @@ $events = [];
 $stmt = $mysqli->prepare(
     'SELECT e.eventID, e.eventName, e.startDateTime, e.endDateTime, e.status, '
     . 'e.isPublic, e.isFeatured, e.categoryID, e.typeID, '
+    . 'e.showOnWebsite, e.websiteFrom, e.websiteUntil, '
     . 'c.categoryName, t.typeName '
     // Imported events are read-only (#514 D5); this keeps them off the bulk-edit checkbox list, since
     // nothing here can save a change to one.
@@ -508,6 +629,11 @@ if ($stmtType !== false) {
     }
     $stmtType->close();
 }
+
+// 🌐 #844: the website boxes are drawn only for somebody the handler would
+//    accept them from. Everybody who can open this page still SEES each date's
+//    state in the list.
+$mayPublishWebsite = PublicWebsite::mayPublish($mysqli, (int) ($userId ?? 0), $siteId);
 
 // 📋 Flash message
 $flashMsg  = $_SESSION['flash_msg']  ?? '';
@@ -633,6 +759,41 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         Use with Status set to Cancelled or Postponed: every chosen date then shows members this reason. Leave it empty to keep each date's own reason. Dates set to Draft or Published lose their reason.
                     </div>
                 </div>
+                <?php if ($mayPublishWebsite === true): ?>
+                <div class="col-12">
+                    <p class="fw-semibold mb-2"><i class="fa-solid fa-globe me-1"></i> The organisation's public website</p>
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="bulkWebsiteShow">Show on the public website</label>
+                            <select name="bulkWebsiteShow" id="bulkWebsiteShow" class="form-select form-select-sm" aria-describedby="bulkWebsiteHelp">
+                                <option value="">— No change —</option>
+                                <option value="1">Show</option>
+                                <option value="0">Do not show</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <label class="form-label" for="bulkWebsiteFrom">From (optional)</label>
+                            <input type="date" name="bulkWebsiteFrom" id="bulkWebsiteFrom" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <label class="form-label" for="bulkWebsiteUntil">Until (optional)</label>
+                            <input type="date" name="bulkWebsiteUntil" id="bulkWebsiteUntil" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input type="checkbox" name="bulkWebsiteClearDates" value="1" id="bulkWebsiteClearDates" class="form-check-input">
+                                <label class="form-check-label" for="bulkWebsiteClearDates">Remove the From and Until dates</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bulkWebsiteHelp" class="form-text">
+                        Every chosen date gets the same choice and the same From and Until dates. An empty box means no change.
+                        A date shows there only while it is ticked here, Published, marked Public, and today is between its two
+                        website dates. Those dates are compared with today, not with the date of the event. Taking a date off
+                        can take up to an hour to reach every copy, and a copy somebody has already taken cannot be pulled back.
+                    </div>
+                </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -659,6 +820,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                 <div class="col-12 col-md-4">
                     <span class="d-md-none fw-semibold">Event: </span>
                     <strong><?php echo htmlspecialchars($ev['eventName'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                    <?php
+                    // 🌐 The SWITCH's state, said as the switch (#844): "on the
+                    //    website" would be untrue while the date is a draft, not
+                    //    "Public" or outside its website dates.
+                    $webWords = (int) $ev['showOnWebsite'] === 1 ? 'ticked' : 'not ticked';
+                    if ($ev['websiteFrom'] !== null || $ev['websiteUntil'] !== null) {
+                        $webWords .= ' (from ' . ($ev['websiteFrom'] ?? 'any day') . ' until ' . ($ev['websiteUntil'] ?? 'any day') . ')';
+                    }
+                    ?>
+                    <span class="d-block small text-secondary" data-website-state="<?php echo (int) $ev['eventID']; ?>">Public website: <?php echo htmlspecialchars($webWords, ENT_QUOTES, 'UTF-8'); ?></span>
                 </div>
                 <div class="col-12 col-md-2">
                     <span class="d-md-none fw-semibold">Date: </span>

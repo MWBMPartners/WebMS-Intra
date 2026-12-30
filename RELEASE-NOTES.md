@@ -56,6 +56,11 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- Members can add their own profile photo, choose who sees it, and remove it at any time.
+- You can e-mail an announcement to your members when it goes live, and members can switch those e-mails off. Deleting or unpublishing it stops any still waiting to go.
+- A whole repeating series can be put on the public website, or taken off, in one go.
+- Fixed: some see-through pictures turned black, or phone photos sideways, when made smaller.
+
 - Erasing somebody's personal details no longer runs out of time on slower hosting, and saved translations of deleted text are cleared away every night.
 - A task repeating at the end of the month stays at the end of the month, and completing one twice no longer makes two.
 - The result of approving an imported date now appears where you are looking, and the shared support e-mail address can be changed on a page again.

@@ -3,6 +3,16 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.7.0, batch 4 (30 December 2026; D-304)
+
+- **Profile photos:** members can add their own, choose who sees it ("Only me" to start with) and remove it; hidden
+  details such as location are stripped and the stored picture is made smaller; erasure deletes it (#798).
+- **Announcements:** an announcement can be e-mailed to members once, when it goes live (off by default; members can
+  opt out); deleting, unpublishing or unticking stops e-mails still waiting (#1224, part of #662).
+- **Calendar:** a whole repeating series can be put on the public website, or taken off, in one go (#844).
+- **Fixed:** see-through pictures made smaller no longer turn black, and phone photos are no longer stored sideways on
+  a server without PHP's `exif` extension (notices and profile photos).
+
 ### Version 1.7.0, batch 3 (30 December 2026; D-304)
 
 - **Erasure:** a run asks for more time than PHP's usual 30 seconds; the requests list says when a run stopped part

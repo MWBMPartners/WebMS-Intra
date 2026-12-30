@@ -364,6 +364,17 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         moderation page and on its edit form, because approving it publishes it: to approve it you must
         tick a box beside <em>Approve</em> to confirm.
     </p>
+    <?php // 📅 #844: series-edit.php, judged date by date by PublicWebsite::judgeEventFields(). ?>
+    <p>
+        <strong>A whole repeating series at once:</strong> open
+        <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('calendar/manage/series'), ENT_QUOTES, 'UTF-8'); ?>">Manage &rarr; Series</a>,
+        open the series' bulk edit page, tick the dates (the box at the top of the list ticks them all), set
+        <em>Show on the public website</em> to <em>Show</em> or <em>Do not show</em>, type From and Until dates
+        if you want them, and press <em>Apply Bulk Update</em>. An empty box means no change; to take the dates
+        off, tick <em>Remove the From and Until dates</em>. If one date cannot take the change (for example, its
+        own Until date is before the new From date), nothing on any date is changed and the page says why.
+        A date that is still a draft is not on the website until it is published.
+    </p>
     <p class="text-muted small">
         Three things to know. The portal's own pages &mdash; the event's page, the calendar a signed-out
         visitor sees, and the calendar feed people subscribe to &mdash; follow the &ldquo;Public&rdquo; box,

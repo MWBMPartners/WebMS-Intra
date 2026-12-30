@@ -705,6 +705,17 @@ check('A5 its card draws ONE switch, "Event reminders", with its marker, and no 
     $card['found'] === true && $card['switches'] === ['eventReminders'] && $card['markers'] === ['eventReminders'],
     'switches ' . $fmt($card['switches']) . ', markers ' . $fmt($card['markers']));
 
+// 📢 #1224 brought the "Announcements" switch back. A "no" stored before it
+//    was taken off the page (#569) still counts.
+$setStored('{"announcementsNew": false}');
+$old = $formOn($http('GET', '/account/notifications')['body'], 'account/notifications/save');
+check('A6 the Announcements switch is drawn, and a "no" stored long ago shows unticked',
+    in_array('announcementsNew', $old['markers'], true) === true && isset($old['fields']['prefs[announcementsNew]']) === false,
+    'markers ' . $fmt($old['markers']));
+$http('POST', '/account/notifications/save', $old['fields']);
+check('A7 ...and saving the page as drawn keeps it off', ($stored()['announcementsNew'] ?? null) === false, $fmt($stored()));
+$setStored(null);
+
 // =============================================================================
 echo "\nB. Saving on the full page keeps every key it does not draw\n";
 // =============================================================================

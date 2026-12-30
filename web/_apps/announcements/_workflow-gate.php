@@ -43,6 +43,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\Logger;
 use Portal\Core\Site;
 use Portal\Core\Workflow;
@@ -119,11 +120,13 @@ function announcements_workflow_gate_publish(
     // 🛟 Fail-open (#443 decision 4): no active/steppable definition ⇒
     // publish directly rather than block the user. Never a security
     // boundary — an editorial convenience gate only.
+    $liveBefore = AnnouncementMail::liveState($db, $announcementId);
     $pubStmt = $db->prepare('UPDATE tblAnnouncements SET isPublished = 1 WHERE announcementID = ? AND siteID = ?');
     if ($pubStmt !== false) {
         $pubStmt->bind_param('ii', $announcementId, $siteId);
         $pubStmt->execute();
         $pubStmt->close();
+        AnnouncementMail::noteLive($db, $announcementId, $liveBefore);
     }
     Logger::errorPlatform(
         'Workflow',

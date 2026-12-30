@@ -36,6 +36,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
@@ -65,7 +66,7 @@ if (App::isAdmin() !== true) {
 $keepTyped = static function (): int {
     $id   = is_numeric($_POST['announcementID'] ?? null) === true ? (int) $_POST['announcementID'] : 0;
     $text = static fn (string $key): string => is_string($_POST[$key] ?? null) === true ? $_POST[$key] : '';
-    $_SESSION['announcement_draft'] = ['id' => $id, 'title' => $text('title'), 'body' => $text('body')];
+    $_SESSION['announcement_draft'] = ['id' => $id, 'title' => $text('title'), 'body' => $text('body'), 'email' => isset($_POST['emailMembers'])];
 
     return $id;
 };
@@ -86,6 +87,10 @@ $body           = trim((string) ($_POST['body'] ?? ''));
 $priority       = $_POST['priority'] ?? 'normal';
 $isPinned       = isset($_POST['isPinned']) === true ? 1 : 0;
 $isPublished    = isset($_POST['isPublished']) === true ? 1 : 0;
+// ✉️ #1224. Only a form that DREW the box may change it (#677): an unticked
+//    box and no box look the same.
+$emailShown     = isset($_POST['emailMembersShown']) === true;
+$emailMembers   = isset($_POST['emailMembers']) === true ? 1 : 0;
 $publishAt      = \Portal\Core\I18n::momentFromLocalInput(is_string($_POST['publishAt'] ?? null) === true ? $_POST['publishAt'] : '');
 $expiresAt      = \Portal\Core\I18n::momentFromLocalInput(is_string($_POST['expiresAt'] ?? null) === true ? $_POST['expiresAt'] : '');
 
@@ -147,6 +152,10 @@ if ($announcementId > 0) {
         $isPublished = 0; // withhold until approved
     }
 
+    // 🟢 #1224 — how it stood before, so only a change that makes it live (or
+    //    ticks it) starts the e-mail's three days.
+    $liveBefore = AnnouncementMail::liveState($mysqli, $announcementId);
+
     $stmt = $mysqli->prepare(
         'UPDATE tblAnnouncements SET title = ?, slug = ?, body = ?, priority = ?, '
         . 'isPinned = ?, isPublished = ?, publishAt = ?, expiresAt = ?, updatedByID = ? '
@@ -163,6 +172,18 @@ if ($announcementId > 0) {
         $stmt->close();
     }
 
+    // ✉️ Unticking after it was queued stops what is still waiting (below);
+    //    ticking again never sends it again (`emailedAt` stays).
+    if ($emailShown === true) {
+        $mail = $mysqli->prepare(
+            'UPDATE `tblAnnouncements` SET `emailMembers` = ? WHERE `announcementID` = ? AND `siteID` = ?'
+        );
+        $mail->bind_param('iii', $emailMembers, $announcementId, $siteId);
+        $mail->execute();
+        $mail->close();
+    }
+    AnnouncementMail::noteLive($mysqli, $announcementId, $liveBefore);
+
     Logger::activity('AnnouncementUpdated', 'Updated announcement: ' . $title, $userId);
 
     if ($isPublishRequest === true) {
@@ -171,6 +192,9 @@ if ($announcementId > 0) {
         $_SESSION['flash_msg']  = 'Announcement updated.';
         $_SESSION['flash_type'] = 'success';
     }
+
+    // ✋ #1224 — if this save withdrew it, what is still waiting must not go.
+    $_SESSION['flash_msg'] .= AnnouncementMail::stoppedWords(AnnouncementMail::stopWithdrawn($mysqli, $announcementId));
 } else {
     // 📋 Create new
     // 🔍 Ensure slug is unique
@@ -195,18 +219,19 @@ if ($announcementId > 0) {
     }
 
     $stmt = $mysqli->prepare(
-        'INSERT INTO tblAnnouncements (siteID, title, slug, body, priority, isPinned, isPublished, publishAt, expiresAt, createdByID) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO tblAnnouncements (siteID, title, slug, body, priority, isPinned, isPublished, publishAt, expiresAt, createdByID, emailMembers) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     if ($stmt !== false) {
         $stmt->bind_param(
-            'issssiissi',
+            'issssiissii',
             $siteId, $title, $slug, $body, $priority,
-            $isPinned, $isPublished, $publishAt, $expiresAt, $userId
+            $isPinned, $isPublished, $publishAt, $expiresAt, $userId, $emailMembers
         );
         $stmt->execute();
         $announcementId = (int) $mysqli->insert_id;
         $stmt->close();
+        AnnouncementMail::noteLive($mysqli, $announcementId, null);
     }
 
     Logger::activity('AnnouncementCreated', 'Created announcement: ' . $title, $userId);

@@ -90,7 +90,7 @@ $show = [
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">3</span>
-            <div><strong>For each of Name, E-mail, Phone, Address, map pin, Bio, Roles and leadership (and Photo, where shown) choose "Only me and administrators" or "All members"</strong><p class="mb-0 small text-secondary">Out of the box your name, bio and roles are shared with members, and your e-mail, phone, address and map pin are private.</p></div>
+            <div><strong>For each of Name, E-mail, Phone, Address, map pin, Bio, Roles and leadership choose "Only me and administrators" or "All members"</strong><p class="mb-0 small text-secondary">Out of the box your name, bio and roles are shared with members, and your e-mail, phone, address and map pin are private.</p></div>
         </div>
         <div class="list-group-item d-flex gap-3 align-items-start">
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
@@ -100,6 +100,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>A map pin is set separately from the address, and is stricter on purpose.</li>
+        <li>A member's photo appears in the list and on their profile only if they chose to share it; administrators of their organisation always see it there. You add yours, and choose who sees it, under "Your photo" in My account. An administrator can remove a photo from the profile page; for somebody who belongs to more than one organisation, only a global administrator can.</li>
         <li>A map is drawn by OpenStreetMap, an outside company, and only appears when both you and the person looking allow it. See "Outside services" in <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/my-account'), ENT_QUOTES, 'UTF-8'); ?>">My Account</a>.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>

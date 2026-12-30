@@ -220,7 +220,7 @@ class App
         // 📝 Fetch full user record from the database, including site-level role flags
         $siteId = Site::id();
         $stmt = $db->prepare(
-            'SELECT U.userID, U.fullName, U.emailAddress, U.phoneNumber, U.avatarPath, '
+            'SELECT U.userID, U.fullName, U.emailAddress, U.phoneNumber, U.avatarPath, U.displayPhoto, '
             . 'U.isActive, U.isAdmin, U.isRootAdmin, U.createdAt, '
             . 'COALESCE(US.isSiteAdmin, 0) AS isSiteAdmin, '
             . 'COALESCE(US.isSiteRootAdmin, 0) AS isSiteRootAdmin '

@@ -24,6 +24,7 @@ declare(strict_types=1);
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Avatar;
+use Portal\Core\ProfilePhoto;
 use Portal\Core\Router;
 use Portal\Core\Site;
 use Portal\Core\WebAuthn;
@@ -419,7 +420,7 @@ ob_start();
                     //    it is decided.
                     ?>
                     <div class="small text-secondary mt-1">
-                        A picture from an outside company is shown only where it is allowed, and may start on or off;
+                        Unless you add your own photo (the "Your photo" card), a picture from an outside company is shown only where it is allowed, and may start on or off;
                         see or change yours at
                         <a href="<?php echo htmlspecialchars(Site::url('account/outside-services'), ENT_QUOTES, 'UTF-8'); ?>">Outside services</a>.
                     </div>
@@ -616,6 +617,82 @@ ob_start();
                         <i class="fa-solid fa-floppy-disk me-1"></i> Save Changes
                     </button>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <?php
+    // 📸 #798: the member's own photo. "Who can see it?" sits beside the upload
+    //    button on purpose: it starts at "Only me", and a member who never met
+    //    the question would upload a photo nobody else can see.
+    $photoStmt = $mysqli->prepare('SELECT displayPhoto, visibilityPhoto, visibilityName FROM tblUsers WHERE userID = ? LIMIT 1');
+    $photoStmt->bind_param('i', $userId);
+    $photoStmt->execute();
+    $photoRow = $photoStmt->get_result()->fetch_assoc() ?? [];
+    $photoStmt->close();
+    $hasPhoto    = ProfilePhoto::isOwnValue($photoRow['displayPhoto'] ?? null);
+    $photoChoice = ProfilePhoto::choice($photoRow['visibilityPhoto'] ?? null);
+    $nameHidden  = ProfilePhoto::nameShown($photoRow['visibilityName'] ?? 'members') === false;
+    $photoSaveUrl = htmlspecialchars(Site::url('account/photo/save'), ENT_QUOTES, 'UTF-8');
+    ?>
+    <div class="col-12 col-lg-6">
+        <div class="card portal-card">
+            <div class="card-header">
+                <h2 class="h5 card-title mb-0" id="acc-photo">
+                    <i class="fa-solid fa-camera me-1"></i> Your photo
+                </h2>
+            </div>
+            <div class="card-body">
+                <?php if ($hasPhoto === true): ?>
+                    <div class="text-center mb-3">
+                        <img src="<?php echo htmlspecialchars(ProfilePhoto::url($userId, (string) $photoRow['displayPhoto']), ENT_QUOTES, 'UTF-8'); ?>" alt="Your photo" width="96" height="96" class="portal-avatar portal-avatar-xl">
+                    </div>
+                <?php endif; ?>
+
+                <form method="post" action="<?php echo $photoSaveUrl; ?>" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="action" value="upload">
+                    <div class="mb-2">
+                        <label for="photo" class="form-label"><?php echo $hasPhoto === true ? 'Choose a new photo' : 'Choose a photo'; ?></label>
+                        <input type="file" class="form-control" id="photo" name="photo" accept="image/jpeg,image/png,image/webp" required>
+                        <div class="form-text">A JPEG, PNG or WebP picture up to <?php echo htmlspecialchars(ProfilePhoto::limitWords(), ENT_QUOTES, 'UTF-8'); ?>. Hidden details, such as where it was taken, are removed, and the picture is made smaller (<?php echo ProfilePhoto::STORED_EDGE; ?> pixels on its longest side).</div>
+                    </div>
+                    <div class="mb-2">
+                        <label for="seeWho" class="form-label">Who can see it?</label>
+                        <select class="form-select" id="seeWho" name="seeWho">
+                            <option value="private"<?php echo $photoChoice === 'private' ? ' selected' : ''; ?>>Only me (administrators can still see it)</option>
+                            <option value="members"<?php echo $photoChoice === 'members' ? ' selected' : ''; ?>>Other members</option>
+                        </select>
+                        <?php if ($nameHidden === true): ?>
+                            <div class="form-text">Your name is hidden in the Member Directory, so other members will not see your photo even if you choose "Other members".</div>
+                        <?php endif; ?>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100">
+                        <i class="fa-solid fa-upload me-1"></i> <?php echo $hasPhoto === true ? 'Replace photo' : 'Upload photo'; ?>
+                    </button>
+                </form>
+
+                <?php if ($hasPhoto === true): ?>
+                    <form method="post" action="<?php echo $photoSaveUrl; ?>" class="mt-3 d-flex flex-wrap gap-2 align-items-end">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="visibility">
+                        <div class="flex-grow-1">
+                            <label for="seeWhoNow" class="form-label">Change who can see the photo you have</label>
+                            <select class="form-select" id="seeWhoNow" name="seeWho">
+                                <option value="private"<?php echo $photoChoice === 'private' ? ' selected' : ''; ?>>Only me (administrators can still see it)</option>
+                                <option value="members"<?php echo $photoChoice === 'members' ? ' selected' : ''; ?>>Other members</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary">Save choice</button>
+                    </form>
+                    <form method="post" action="<?php echo $photoSaveUrl; ?>" class="mt-3">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="remove">
+                        <button type="submit" class="btn btn-outline-danger w-100">
+                            <i class="fa-solid fa-trash me-1"></i> Remove photo
+                        </button>
+                    </form>
+                <?php endif; ?>
             </div>
         </div>
     </div>

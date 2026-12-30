@@ -7,6 +7,8 @@
  * Resolves the best available avatar image for a user by walking a priority
  * cascade:
  *
+ *   0. The member's own uploaded photo (tblUsers.displayPhoto, #798), served
+ *      by account/photo, which decides who may be sent it (ProfilePhoto).
  *   1. The sign-in provider's photo (an https:// address stored in avatarPath)
  *      — ONLY when OutsideServices allows it for this person (#778)
  *   2. Local file   (a relative path in avatarPath, e.g. "uploads/avatars/42.jpg")
@@ -35,8 +37,8 @@
  *   Avatar::url($user, $size)            raw URL string
  *   Avatar::img($user, $size, $class)    complete <img> tag (WCAG-compliant)
  *
- * The $user array is expected to carry the keys: emailAddress, avatarPath,
- * fullName.  These match the columns returned from tblUsers and the session
+ * The $user array is expected to carry the keys: userID, emailAddress,
+ * avatarPath, displayPhoto, fullName.  These match the columns returned from tblUsers and the session
  * data populated by Auth::callbackMS365().
  * -----------------------------------------------------------------------------
  * @package    Portal\Core
@@ -89,6 +91,15 @@ class Avatar
      */
     public static function url(array $user, int $size = 40): string
     {
+        // 📸 Priority 0: their own photo (#798). It stays on this portal and
+        //    beats every outside picture. Only a value ProfilePhoto wrote
+        //    counts; anything else falls through to the cascade below.
+        $own = $user['displayPhoto'] ?? null;
+        $ownId = (int) ($user['userID'] ?? 0);
+        if ($ownId > 0 && ProfilePhoto::isOwnValue($own) === true) {
+            return ProfilePhoto::url($ownId, (string) $own);
+        }
+
         // 📷 Extract the avatar path from the user array (may be empty or absent)
         $avatarPath = trim((string) ($user['avatarPath'] ?? ''));
 

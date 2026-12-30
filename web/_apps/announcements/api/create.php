@@ -12,7 +12,9 @@
  *     "isPinned":     true,                                     (optional)
  *     "publishAt":    "2026-06-07T08:00:00",                   (optional ISO 8601; NULL = immediate)
  *     "expiresAt":    "2026-06-14T00:00:00",                   (optional; NULL = no expiry)
- *     "isPublished":  true                                       (optional, default true)
+ *     "isPublished":  true,                                      (optional, default true)
+ *     "emailMembers": false                                      (optional, default false: also e-mail
+ *                                                                 members once when it goes live, #1224)
  *   }
  *
  * Publish-approval wiring (#443 SEC-02 fix): when `workflows.announcements.
@@ -30,6 +32,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
@@ -52,6 +55,16 @@ if (in_array($priority, ['normal', 'important', 'urgent'], true) === false) {
 }
 $isPinned    = isset($body['isPinned'])    === true && (bool) $body['isPinned']    === true ? 1 : 0;
 $isPublished = isset($body['isPublished']) === false || (bool) $body['isPublished'] === true ? 1 : 0;
+
+// ✉️ #1224. An e-mail cannot be taken back, so only a real true/false (or 1/0)
+//    is accepted: the text "false" would otherwise read as yes.
+$emailMembers = 0;
+if (array_key_exists('emailMembers', $body) === true) {
+    if (in_array($body['emailMembers'], [true, false, 1, 0], true) === false) {
+        ApiResponse::error('emailMembers must be true or false', 400);
+    }
+    $emailMembers = (int) $body['emailMembers'];
+}
 
 $publishAt = null;
 if (isset($body['publishAt']) === true && trim((string) $body['publishAt']) !== '') {
@@ -93,8 +106,8 @@ if ($isPublishRequest === true) {
 $db = App::db();
 $stmt = $db->prepare(
     'INSERT INTO tblAnnouncements '
-    . '(siteID, title, slug, body, priority, isPinned, publishAt, expiresAt, isPublished, createdByID) '
-    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    . '(siteID, title, slug, body, priority, isPinned, publishAt, expiresAt, isPublished, createdByID, emailMembers) '
+    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 );
 if ($stmt === false) {
     Logger::errorPlatform('MySQL', 'Error', 'API_ANNOUNCEMENT_CREATE_PREP', $db->error, '');
@@ -104,9 +117,9 @@ if ($stmt === false) {
 // (position 8). Binding a datetime string as 'i' coerces it to an int and
 // corrupts the stored expiry; save.php's equivalent INSERT binds it 's'.
 $stmt->bind_param(
-    'issssissii',
+    'issssissiii',
     $siteId, $title, $slug, $text, $priority, $isPinned,
-    $publishAt, $expiresAt, $isPublished, $creatorId
+    $publishAt, $expiresAt, $isPublished, $creatorId, $emailMembers
 );
 $ok    = $stmt->execute();
 $newId = (int) $stmt->insert_id;
@@ -116,6 +129,8 @@ if ($ok === false) {
     Logger::errorPlatform('MySQL', 'Error', 'API_ANNOUNCEMENT_CREATE_FAIL', $db->error, '');
     ApiResponse::error('Failed to create announcement', 500);
 }
+// 🟢 #1224 — created live and ticked: the e-mail's three days start.
+AnnouncementMail::noteLive($db, $newId, null);
 
 Logger::activity('ApiAnnouncementCreate', 'API: created announcement #' . $newId . ' "' . $title . '"');
 
@@ -129,10 +144,10 @@ if ($isPublishRequest === true) {
         'isPublished'     => ($gate['status'] === 'published_direct'),
         'approvalStatus'  => $gate['status'],
         'message'         => $gate['message'],
-    ], 201);
+    ] + AnnouncementMail::facts($db, $newId, $siteId), 201);
 }
 
 ApiResponse::success([
     'announcementID' => $newId,
     'slug'           => $slug,
-], 201);
+] + AnnouncementMail::facts($db, $newId, $siteId), 201);

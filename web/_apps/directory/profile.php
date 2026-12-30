@@ -14,6 +14,7 @@ use Portal\Core\Auth;
 use Portal\Core\GeoLocation;
 use Portal\Core\Markdown;
 use Portal\Core\OutsideServices;
+use Portal\Core\ProfilePhoto;
 use Portal\Core\Router;
 use Portal\Core\Site;
 
@@ -37,7 +38,7 @@ if ($id <= 0) {
 
 $u = null;
 $stmt = $db->prepare(
-    'SELECT u.userID, u.fullName, u.emailAddress AS email, u.displayBio, u.displayPhone, u.displayAddress, u.displayPhoto, '
+    'SELECT u.userID, u.fullName, u.emailAddress AS email, u.displayBio, u.displayPhone, u.displayAddress, u.displayPhoto, u.isActive, '
     . '       u.latitude, u.longitude, u.what3words, u.visibilityCoords, '
     . '       u.visibilityName, u.visibilityRoles, u.visibilityEmail, u.visibilityPhone, u.visibilityAddress, '
     . '       u.visibilityBio, u.visibilityPhoto '
@@ -116,6 +117,23 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 
 <div class="card">
     <div class="card-body">
+        <?php
+        // 📸 #798: shown only where this viewer may see it (ProfilePhoto). An
+        //    administrator can remove somebody else's photo from here.
+        $photoAddress = ProfilePhoto::listAddress($u, $viewer, $isAdmin);
+        if ($photoAddress !== null): ?>
+            <div class="mb-3">
+                <img src="<?php echo htmlspecialchars($photoAddress, ENT_QUOTES, 'UTF-8'); ?>" alt="Photo of <?php echo htmlspecialchars((string) $u['fullName'], ENT_QUOTES, 'UTF-8'); ?>" width="96" height="96" class="portal-avatar portal-avatar-xl" data-member-photo="<?php echo $id; ?>">
+                <?php if ($isAdmin === true && $viewer !== $id): ?>
+                    <form method="post" action="<?php echo htmlspecialchars(Site::url('account/photo/save'), ENT_QUOTES, 'UTF-8'); ?>" class="mt-2">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(Auth::csrfToken(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="remove">
+                        <input type="hidden" name="userID" value="<?php echo $id; ?>">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">Remove this photo</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
         <?php if ($can($u['visibilityBio']) === true && trim((string) $u['displayBio']) !== ''): ?>
             <div class="portal-markdown mb-3"><?php echo Markdown::render((string) $u['displayBio'], ['allow_links' => true]); ?></div>
         <?php endif; ?>

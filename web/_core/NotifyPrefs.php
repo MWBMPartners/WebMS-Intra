@@ -116,10 +116,12 @@ final class NotifyPrefs
      *     #667 retires it rather than keep two names for one choice. Stored
      *     values are left where they are — harmless, because nothing reads
      *     them, and deleting data a member chose is not this class's business.
-     *   - The seven switches #569 took off the full page (emailDigest,
+     *   - Six of the switches #569 took off the full page (emailDigest,
      *     eventRsvpConfirmation, expenseStatusUpdates, expenseApproverNudges,
-     *     announcementsNew, prayerModeration, accountSecurity). Each comes
-     *     back WITH its sender (#662), and is added here in the same change.
+     *     prayerModeration, accountSecurity). Each comes back WITH its sender
+     *     (#662), and is added here in the same change. The seventh,
+     *     announcementsNew, came back with AnnouncementMail (#1224), and a
+     *     "no" stored before it was removed still counts.
      *
      * ADDING A CHOICE: add the key here, and draw its switch with
      * `shownMarker()` beside it. Nothing else — there is no second list to
@@ -138,6 +140,8 @@ final class NotifyPrefs
         // somebody answers a swap you asked for (Portal\Core\RotaSwaps).
         'rotaSwaps',
         'approvalRequests',
+        // #1224: announcements sent by e-mail (Portal\Core\AnnouncementMail).
+        'announcementsNew',
         'pushLivestream',
         'pushServiceReminders',
         'pushApprovals',

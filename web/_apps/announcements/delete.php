@@ -22,6 +22,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\Logger;
@@ -65,18 +66,23 @@ if ($announcementId <= 0) {
 $stmt = $mysqli->prepare(
     'UPDATE tblAnnouncements SET isDeleted = 1, updatedByID = ? WHERE announcementID = ? AND siteID = ?'
 );
+$deleted = false;
 if ($stmt !== false) {
     $stmt->bind_param('iii', $userId, $announcementId, $siteId);
     $stmt->execute();
+    $deleted = $stmt->affected_rows > 0;
     $stmt->close();
 }
+
+// ✋ #1224 — its e-mails still waiting must not go.
+$stopped = $deleted === true ? AnnouncementMail::stopWithdrawn($mysqli, $announcementId) : 0;
 
 // 🧹 #443 — a deleted announcement never lingers in anyone's inbox.
 Workflow::cancelForSubject('tblAnnouncements', $announcementId, 'Announcement deleted', $userId);
 
 Logger::activity('AnnouncementDeleted', 'Deleted announcement ID: ' . $announcementId, $userId);
 
-$_SESSION['flash_msg']  = 'Announcement deleted.';
+$_SESSION['flash_msg']  = 'Announcement deleted.' . AnnouncementMail::stoppedWords($stopped);
 $_SESSION['flash_type'] = 'info';
 header('Location: ' . Site::url('announcements/manage'));
 exit();

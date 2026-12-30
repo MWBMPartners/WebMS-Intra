@@ -17,6 +17,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\I18n;
@@ -107,6 +108,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             </a>
         <?php endif; ?>
     </div>
+
+    <?php $emailState = App::isAdmin() === true ? AnnouncementMail::stateWords($mysqli, $announcement) : ''; ?>
+    <?php if ($emailState !== ''): ?>
+        <p class="text-muted small"><i class="fa-solid fa-envelope me-1"></i><?php echo htmlspecialchars($emailState, ENT_QUOTES, 'UTF-8'); ?></p>
+    <?php endif; ?>
 
     <hr>
 

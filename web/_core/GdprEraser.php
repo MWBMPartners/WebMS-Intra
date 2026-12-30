@@ -9281,10 +9281,11 @@ class GdprEraser
      * lives outside `_uploads`. It notices another account using the same
      * file only when that account's column holds exactly the same text; the
      * same file written two ways (`a.jpg` and `_uploads/a.jpg`) would not be
-     * noticed. And today NO PAGE IN THE PORTAL STORES A
-     * PHOTO FILE AT ALL: `avatarPath` is only ever filled with an address by
-     * single sign-on, and nothing writes `displayPhoto`. This step is ready
-     * for the day one does, and for a path put there by hand or by an import.
+     * noticed. The one page that stores a file is a member's own
+     * profile photo (#798, `ProfilePhoto`): `displayPhoto` then names a file
+     * in `_uploads/profile-photos/`. `avatarPath` is only ever filled with an
+     * address by single sign-on. A path put there by hand or by an import is
+     * dealt with by the same rules.
      *
      * Exactly one audit line. It never contains the path, which may itself
      * spell the person's name.

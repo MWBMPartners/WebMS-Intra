@@ -1091,6 +1091,7 @@ class Workflow
         switch ($workflowKey) {
             case 'announcement_publish':
                 if ($outcome === 'approved') {
+                    $liveBefore = AnnouncementMail::liveState($db, $recordId);
                     $stmt = $db->prepare(
                         'UPDATE tblAnnouncements SET isPublished = 1, updatedByID = ? '
                         . 'WHERE announcementID = ? AND siteID = ? AND isDeleted = 0'
@@ -1102,6 +1103,8 @@ class Workflow
                     $stmt->execute();
                     $affected = $stmt->affected_rows;
                     $stmt->close();
+                    // 🟢 #1224 — inside the approval's own transaction.
+                    AnnouncementMail::noteLive($db, $recordId, $liveBefore);
                     if ($affected === 0) {
                         // 🛡️ Row is gone/soft-deleted — the workflow still
                         // completes truthfully; this is a warning, not a

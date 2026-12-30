@@ -110,6 +110,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\ApiAuth;
 use Portal\Core\App;
 use Portal\Core\ExchangeRates;
@@ -192,6 +193,14 @@ if (function_exists('set_time_limit') === true) {
 //    that, the texts would have been skipped on every such call.)
 $mailStopped = false;
 $numbers     = [];
+// ✋ #1224. BEFORE anything is sent: drop the waiting messages of an
+//    announcement withdrawn by any route. Its own try: a missing class (a
+//    half-finished upload) must never stop the mail step.
+try {
+    AnnouncementMail::stopWithdrawn(App::db());
+} catch (\Throwable $problem) {
+    error_log('Mail queue job: the announcement withdrawal step stopped: ' . get_class($problem));
+}
 try {
     // 🕰️ The scheduler really called, with the right token: say so, BEFORE
     //    the run, so that it is on record even when this run finds another
@@ -308,6 +317,23 @@ try {
     }
 } catch (\Throwable $problem) {
     error_log('Mail queue job: the noticeboard alerts step stopped: ' . get_class($problem));
+}
+
+// 📢 THE ANNOUNCEMENTS STEP (#1224). E-mails an announcement its author ticked, once, when it has gone live: the
+//    messages go in the mail queue and the mail step sends them at its next run. It catches its own faults; the try is
+//    for what it cannot (a missing class file). It runs after the mail and text steps, never changes their answers, and
+//    writes numbers only.
+try {
+    $announced = AnnouncementMail::sweep(App::db());
+    if ($announced['claimed'] + $announced['failed'] > 0) {
+        Logger::activity(
+            'AnnouncementsEmailed',
+            'Announcements by e-mail: ' . $announced['claimed'] . ' queued, ' . $announced['queued'] . ' messages, '
+            . $announced['failed'] . ' not done'
+        );
+    }
+} catch (\Throwable $problem) {
+    error_log('Mail queue job: the announcements step stopped: ' . get_class($problem));
 }
 
 // 🔢 The texts step's numbers, each under its own name ("sent" becomes

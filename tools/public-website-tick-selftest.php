@@ -155,7 +155,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const PWT_EXPECTED_CHECKS = 350; // #1240's R15a on top of: 349, then #866's twelve (W14b-W14e, P83b, P85b, P143-P148) on top of: 337, then #885's thirty-nine (G1-G21, PG1-PG18) on top of: 295, then round 4's E31 and P141-P142 (3); before that 294, then #1020 round 3's P140 (1); before that 287, then #972 round 2 and #1020's E28-E30 (3) and P136-P139 (4); before that 277, then #972's E23-E27 (5) and P131-P135 (5); before that 240, then Z1 (#493 P4b: every read of the door's feed answered), then #859's E0-E13 with E8b (15) and P120-P123 (4), then #859 round 2's E14-E22 with E19b (10) and P124-P130 (7)
+const PWT_EXPECTED_CHECKS = 366; // #844's H1-H14, PH1 and PH2 (16) on top of: 350, then #1240's R15a on top of: 349, then #866's twelve (W14b-W14e, P83b, P85b, P143-P148) on top of: 337, then #885's thirty-nine (G1-G21, PG1-PG18) on top of: 295, then round 4's E31 and P141-P142 (3); before that 294, then #1020 round 3's P140 (1); before that 287, then #972 round 2 and #1020's E28-E30 (3) and P136-P139 (4); before that 277, then #972's E23-E27 (5) and P131-P135 (5); before that 240, then Z1 (#493 P4b: every read of the door's feed answered), then #859's E0-E13 with E8b (15) and P120-P123 (4), then #859 round 2's E14-E22 with E19b (10) and P124-P130 (7)
 
 $sep  = DIRECTORY_SEPARATOR;
 $repo = dirname(__DIR__);
@@ -4378,6 +4378,147 @@ check('G10 an approval request made under "one box per calendar", left waiting w
     ['a waiting request counting the website' => 1, 'that request approved' => false, 'any approval counting the website' => 0, 'told it had changed' => true]);
 
 // =============================================================================
+echo "H. A whole series at once, from the series Bulk Edit page (#844)\n";
+// =============================================================================
+$db->query("DELETE FROM `tblEventSeries` WHERE `seriesSlug` IN ('pwt-h-series', 'pwt-h-copied')");
+$db->query("INSERT INTO `tblEventSeries` (`siteID`, `seriesName`, `seriesSlug`) VALUES ({$siteOne}, 'PWT H series', 'pwt-h-series')");
+$hSeries = (int) $db->insert_id;
+$hA      = $makeEvent('PWT H date A', $siteOne, '2030-09-01 10:00:00', ['seriesID' => (string) $hSeries]);
+$hB      = $makeEvent('PWT H date B', $siteOne, '2030-09-08 10:00:00', ['seriesID' => (string) $hSeries]);
+$hDraft  = $makeEvent('PWT H draft date', $siteOne, '2030-09-15 10:00:00', ['seriesID' => (string) $hSeries, 'status' => 'draft']);
+$hAll    = [$hA, $hB, $hDraft];
+$hUrl    = '/calendar/manage/series-edit?seriesID=' . $hSeries;
+/** The three website columns of each date, as text. */
+$hState = static function () use ($ev, $hAll): array {
+    return array_map(static function (int $id) use ($ev): string {
+        $row = $ev($id);
+        return (int) $row['showOnWebsite'] . '|' . ($row['websiteFrom'] ?? '-') . '|' . ($row['websiteUntil'] ?? '-');
+    }, $hAll);
+};
+$hReset = static function () use ($setEv, $hAll): void {
+    foreach ($hAll as $id) {
+        $setEv($id, ['showOnWebsite' => '0', 'websiteFrom' => null, 'websiteUntil' => null, 'isFeatured' => '0']);
+    }
+};
+$hPost = static function (array $fields, ?array $ids = null) use ($signIn, $http, $tokenOn, $hUrl, $hSeries, $hAll): array {
+    $signIn('orgadmin');
+    $token = $tokenOn($http('GET', $hUrl)['body']);
+    $sent  = $http('POST', '/calendar/manage/series-edit', ['csrf_token' => $token, 'seriesID' => (string) $hSeries, 'eventIDs' => $ids ?? $hAll] + $fields);
+    $page  = $http('GET', $hUrl)['body'];
+    return ['status' => $sent['status'], 'page' => $page, 'words' => html_entity_decode(strip_tags($page), ENT_QUOTES, 'UTF-8')];
+};
+$hLogs = static function (string $type, int $id) use ($logged, $people): int {
+    return $logged($type, $people['orgadmin']['id'], '#' . $id . ' ');
+};
+$hFeatured = static function () use ($db, $hSeries): int {
+    return (int) $db->query("SELECT COUNT(*) AS `n` FROM `tblEvents` WHERE `seriesID` = {$hSeries} AND `isFeatured` = 1")->fetch_assoc()['n'];
+};
+
+$signIn('orgadmin');
+$page = $http('GET', $hUrl)['body'];
+check('H1 an administrator is drawn the choice, both date boxes and the remove tick, and each row says its present state',
+    [str_contains($page, 'name="bulkWebsiteShow"'), str_contains($page, 'name="bulkWebsiteFrom"'), str_contains($page, 'name="bulkWebsiteUntil"'),
+        str_contains($page, 'name="bulkWebsiteClearDates"'), substr_count($page, 'Public website: not ticked')],
+    [true, true, true, true, 3]);
+
+$shownBefore = array_map(static fn (int $id): int => $hLogs('EventShownOnWebsite', $id), $hAll);
+$r = $hPost(['bulkWebsiteShow' => '1', 'bulkWebsiteFrom' => '2000-01-01', 'bulkWebsiteUntil' => '2099-12-31']);
+$on = '1|2000-01-01|2099-12-31';
+check('H2 "Show" with both dates puts every chosen date on, the draft included, and the page says how many',
+    [$hState(), str_contains($r['words'], 'Public website settings changed on 3 dates.'), str_contains($r['words'], 'Public website: ticked (from 2000-01-01 until 2099-12-31)')],
+    [[$on, $on, $on], true, true]);
+check('H3 each date\'s change is recorded, once each',
+    array_map(static fn (int $id, int $was): int => $hLogs('EventShownOnWebsite', $id) - $was, $hAll, $shownBefore), [1, 1, 1]);
+$slugOf = static function (int $id) use ($db): string {
+    return (string) $db->query("SELECT `eventSlug` FROM `tblEvents` WHERE `eventID` = {$id}")->fetch_assoc()['eventSlug'];
+};
+check('H4 the published date reaches the sitemap, the draft stays off it', [$sitemapHas($slugOf($hA)), $sitemapHas($slugOf($hDraft))], [true, false]);
+
+$r = $hPost(['bulkIsFeatured' => '1']);
+check('H5 "no change" (every website box empty) leaves every date alone while the other boxes still work',
+    [$hState(), $hFeatured(), str_contains($r['words'], 'Public website settings changed')], [[$on, $on, $on], 3, false]);
+$r = $hPost(['bulkWebsiteShow' => '', 'bulkWebsiteFrom' => '  ', 'bulkWebsiteUntil' => '']);
+check('H6 nothing but empty boxes (spaces included) is "no fields to update"', [$hState(), str_contains($r['words'], 'No fields to update')], [[$on, $on, $on], true]);
+
+$r = $hPost(['bulkWebsiteShow' => '1', 'bulkWebsiteFrom' => '2000-01-01']);
+check('H7 asking for what is already stored changes and records nothing, and says so',
+    [$hState(), str_contains($r['words'], 'No chosen date needed changing for the public website.'), $hLogs('EventWebsiteDatesChanged', $hA)], [[$on, $on, $on], true, 0]);
+
+$scnOneBadDate = static function () use ($hReset, $setEv, $hB, $hPost, $hState, $hFeatured, $hLogs): array {
+    $hReset();
+    $setEv($hB, ['websiteUntil' => '2030-01-01']);
+    $refused = $hLogs('EventWebsiteChangeRefused', $hB);
+    $r = $hPost(['bulkWebsiteShow' => '1', 'bulkWebsiteFrom' => '2031-01-01', 'bulkIsFeatured' => '1']);
+    return [
+        'state'    => $hState(),
+        'featured' => $hFeatured(),
+        'said'     => str_contains($r['words'], 'cannot be before the first'),
+        'recorded' => $hLogs('EventWebsiteChangeRefused', $hB) - $refused,
+    ];
+};
+$oneBad = ['state' => ['0|-|-', '0|-|2030-01-01', '0|-|-'], 'featured' => 0, 'said' => true, 'recorded' => 1];
+check('H8 one date whose own Until is before the new From refuses the WHOLE save, the other boxes included, with the reason, and records it',
+    $scnOneBadDate(), $oneBad);
+
+$hReset();
+$hPost(['bulkWebsiteShow' => 'yes', 'bulkIsFeatured' => '1']);
+$afterShow = [$hState(), $hFeatured()];
+$hPost(['bulkWebsiteFrom' => ['2030-01-01'], 'bulkIsFeatured' => '1']);
+$hPost(['bulkWebsiteUntil' => '2030-02-31', 'bulkIsFeatured' => '1']);
+check('H9 a choice that is not one, a list where a date belongs, and an impossible date are each refused with nothing written',
+    [$afterShow, $hState(), $hFeatured()], [[['0|-|-', '0|-|-', '0|-|-'], 0], ['0|-|-', '0|-|-', '0|-|-'], 0]);
+
+$hPost(['bulkWebsiteShow' => '1', 'bulkWebsiteFrom' => '2000-01-01', 'bulkWebsiteUntil' => '2099-12-31']);
+$r = $hPost(['bulkWebsiteClearDates' => '1', 'bulkWebsiteFrom' => '2030-01-01']);
+check('H10 the remove tick together with a typed date is refused', [$hState(), str_contains($r['words'], 'not both')], [[$on, $on, $on], true]);
+$hPost(['bulkWebsiteClearDates' => '1'], [$hA]);
+check('H11 the remove tick takes both dates off the chosen date only, and leaves it ticked', $hState(), ['1|-|-', $on, $on]);
+$hidden = $hLogs('EventHiddenFromWebsite', $hA);
+$hPost(['bulkWebsiteShow' => '0']);
+check('H12 "Do not show" takes the whole series off, keeping each date\'s own From and Until, and records it',
+    [$hState(), $hLogs('EventHiddenFromWebsite', $hA) - $hidden], [['0|-|-', '0|2000-01-01|2099-12-31', '0|2000-01-01|2099-12-31'], 1]);
+
+$hReset();
+$hPost(['bulkWebsiteShow' => '1'], array_merge($hAll, [$cEvent, $kSeriesEv]));
+check('H13 a number from outside this series, posted by hand, is not touched',
+    [$hState(), (int) $ev($kSeriesEv)['showOnWebsite']], [['1|-|-', '1|-|-', '1|-|-'], 0]);
+
+// A series holding a date copied in from an outside calendar is the importer's:
+// the page refuses it whole.
+$db->query("DELETE FROM `tblExternalFeeds` WHERE `name` = 'PWT H calendar'");
+$db->query("INSERT INTO `tblExternalFeeds` (`siteID`, `name`, `url`, `audienceLevel`, `websiteOptIn`, `isActive`) "
+    . "VALUES ({$siteOne}, 'PWT H calendar', 'https://calendar.selftest.invalid/pwt-h.ics', 'members', 0, 1)");
+$hFeed = (int) $db->insert_id;
+$db->query("UPDATE `tblEvents` SET `externalFeedID` = {$hFeed}, `externalUidHash` = UNHEX(SHA2('pwt-h@selftest', 256)), `externalRecurrenceKey` = '', "
+    . "`importLevel` = 'members', `importDetail` = 'basic', `importWebsite` = 0, `importSource` = 'calendar', `importRecheckAt` = NULL, `isPublic` = 0 WHERE `eventID` = {$hB}");
+$hReset();
+$hPost(['bulkWebsiteShow' => '1']);
+check('H14 with an imported date in the series, nothing in it can be put on the website from here', $hState(), ['0|-|-', '0|-|-', '0|-|-']);
+$db->query("UPDATE `tblEvents` SET `externalFeedID` = NULL, `externalUidHash` = NULL, `externalRecurrenceKey` = DEFAULT, `importLevel` = DEFAULT, `importDetail` = DEFAULT, "
+    . "`importWebsite` = 0, `importSource` = NULL, `isPublic` = 1 WHERE `eventID` = {$hB}");
+$db->query("DELETE FROM `tblExternalFeeds` WHERE `feedID` = {$hFeed}");
+
+// Somebody who may not publish. Driven here with the permission made to say no.
+// A real account can also reach this: a portal-wide administrator who does not
+// belong to the organisation opens the page and may not publish (#1292).
+$scnSeriesForbidden = static function () use ($hReset, $signIn, $http, $hUrl, $hPost, $hState, $hFeatured, $hLogs, $hA): array {
+    $hReset();
+    $signIn('orgadmin');
+    $page    = $http('GET', $hUrl)['body'];
+    $refused = $hLogs('EventWebsiteChangeRefused', $hA);
+    $hPost(['bulkWebsiteShow' => '1', 'bulkIsFeatured' => '1']);
+    $byHand = [$hState(), $hFeatured()];
+    $hPost(['bulkIsFeatured' => '1']);
+    return [
+        'drawn'    => str_contains($page, 'name="bulkWebsiteShow"'),
+        'stateSaid' => substr_count($page, 'Public website: not ticked'),
+        'byHand'   => $byHand,
+        'recorded' => $hLogs('EventWebsiteChangeRefused', $hA) - $refused,
+        'others'   => $hFeatured(),
+    ];
+};
+
+// =============================================================================
 echo "P. The plants: each guard taken out of a COPY, and its scenario goes red\n";
 // =============================================================================
 $plant = static function (string $relPath, string|array $from, string|array $to, callable $scenario) use ($child, $sep, $startServer, $waitForServer): array {
@@ -5077,6 +5218,14 @@ check('P11 with every plant removed again, the unticked event is off the door\'s
 // 🚪 #493 P4b: every read of the door's events feed must have ANSWERED. A read
 //    that did not is counted as "no event" by $countdownNext, so without this
 //    check every "not shown" check above would pass on a broken door.
+$p = $plant('_core/PublicWebsite.php', 'public static function mayPublish(\mysqli $db, int $userId, int $siteId): bool',
+    'public static function mayPublish(\mysqli $db, int $userId, int $siteId): bool { return false; }' . "\n"
+    . '    private static function mayPublishAsShipped(\mysqli $db, int $userId, int $siteId): bool', $scnSeriesForbidden);
+check('PH1 (a planted world) somebody who may not publish is drawn no website boxes, sees each state, has a hand-made change REFUSED and recorded (nothing else in it saved either), and the other boxes still work',
+    [$p['applied'], $p['result']],
+    [true, ['drawn' => false, 'stateSaid' => 3, 'byHand' => [['0|-|-', '0|-|-', '0|-|-'], 0], 'recorded' => 1, 'others' => 3]]);
+$p = $plant('_apps/calendar/manage/series-edit.php', "if (\$judged['ok'] === false) {", 'if (false) {', $scnOneBadDate);
+check('PH2 with the refusal taken out, one bad date no longer stops the rest of the save', [$p['applied'], $p['result'] === $oneBad], [true, false]);
 check('Z1 every one of the ' . $doorReads . ' reads of the public door\'s events feed answered 200 in the events format (none of the "not shown" checks passed on a door that answered nothing)',
     [$doorReads > 20, $doorReadsFailed], [true, 0]);
 

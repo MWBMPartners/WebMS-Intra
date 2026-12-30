@@ -104,6 +104,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </h2>
         <div id="faqLogin3" class="accordion-collapse collapse" data-bs-parent="#accordionLogin">
             <div class="accordion-body">
+                <p>To use a photo of your own, add it under <strong>My account, Your photo</strong> and choose who sees it. It is used instead of a picture from the company you sign in with.</p>
                 <p>Your display name is pulled from the account you sign in with each time you sign in. To update it:</p>
                 <ol>
                     <li>Update your name in that account's settings (for example <strong>Microsoft 365</strong> or Google).</li>

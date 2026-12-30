@@ -5150,6 +5150,35 @@ ok('V29 WITH A PROVIDER: the moderation page drops the warning',
     $vPage['status'] === 200 && str_contains($vPage['body'], 'data-suggest-members-only-admin') === false);
 
 // =============================================================================
+head('W. A whole repeating series on the public website, from its bulk edit page (#844)');
+// =============================================================================
+// The rules (who may, one bad date refusing all, records) are section H of
+// tools/public-website-tick-selftest.php. This is the path an administrator
+// takes: make a repeating series on the real form, then change all of it.
+createEvent($jar['admin'], 'W website series', '2031-03-03T10:00', '2031-03-03T11:00', ['repeatFrequency' => 'weekly', 'repeatCount' => '3']);
+$wSeries = seriesOf('W website series')[0] ?? 0;
+$wRows   = static function (): array {
+    return array_map(static function (array $r): array {
+        $row = one('SELECT showOnWebsite, websiteFrom, websiteUntil, status FROM tblEvents WHERE eventID = ?', 'i', [(int) $r['eventID']]);
+        return [(int) $row['showOnWebsite'], $row['websiteFrom'], $row['websiteUntil'], (string) $row['status']];
+    }, eventsNamed('W website series'));
+};
+$wIds  = array_map(static fn (array $r): string => (string) $r['eventID'], eventsNamed('W website series'));
+$wPost = static function (array $fields) use ($jar, $wSeries, $wIds): void {
+    $page = req($jar['admin'], 'GET', '/calendar/manage/series-edit?seriesID=' . $wSeries);
+    req($jar['admin'], 'POST', '/calendar/manage/series-edit', ['csrf_token' => token($page['body']), 'seriesID' => (string) $wSeries, 'eventIDs' => $wIds] + $fields);
+};
+ok('W01 the new series starts off the website, all three dates', $wRows() === array_fill(0, 3, [0, null, null, 'published']), json_encode($wRows()));
+$wPost(['bulkWebsiteShow' => '1', 'bulkWebsiteUntil' => '2031-12-31']);
+ok('W02 one save puts all three dates on, with the Until date', $wRows() === array_fill(0, 3, [1, null, '2031-12-31', 'published']), json_encode($wRows()));
+$wPost(['bulkStatus' => 'draft']);
+ok('W03 a later save with every website box empty changes the status and leaves the website choice alone',
+    $wRows() === array_fill(0, 3, [1, null, '2031-12-31', 'draft']), json_encode($wRows()));
+$wPost(['bulkWebsiteShow' => '0', 'bulkWebsiteClearDates' => '1', 'bulkStatus' => 'published']);
+ok('W04 one save takes the series off, removes the dates and changes the status together',
+    $wRows() === array_fill(0, 3, [0, null, null, 'published']), json_encode($wRows()));
+
+// =============================================================================
 // J. Nothing fell over on the way
 // =============================================================================
 // DELIBERATELY LAST, whatever its letter: it reads the server's error log for

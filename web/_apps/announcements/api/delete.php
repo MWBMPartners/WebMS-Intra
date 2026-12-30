@@ -13,6 +13,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
@@ -47,6 +48,10 @@ if ($affected === 0) {
     ApiResponse::error('Announcement not found', 404);
 }
 
+// ✋ #1224 — its e-mails still waiting must not go. `emailsStopped` is null
+//    when that could not be done here (the mail job checks again).
+$stopped = AnnouncementMail::stopWithdrawn($db, $id);
+
 Logger::activity('ApiAnnouncementDelete', 'API: soft-deleted announcement #' . $id);
 
-ApiResponse::success(['announcementID' => $id, 'deleted' => true]);
+ApiResponse::success(['announcementID' => $id, 'deleted' => true, 'emailsStopped' => $stopped]);

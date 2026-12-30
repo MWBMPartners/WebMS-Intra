@@ -148,9 +148,14 @@ final class ImageClean
         }
         // 🔄 A JPEG's "which way up" mark is read BEFORE the picture is opened, because turning needs a second copy.
         $turn = 1;
-        if ($mime === 'image/jpeg' && function_exists('exif_read_data') === true) {
-            $exif = @exif_read_data($path);
-            $turn = is_array($exif) === true ? (int) ($exif['Orientation'] ?? 1) : 1;
+        if ($mime === 'image/jpeg') {
+            if (function_exists('exif_read_data') === true) {
+                $exif = @exif_read_data($path);
+                $turn = is_array($exif) === true ? (int) ($exif['Orientation'] ?? 1) : 1;
+            } else {
+                // Without it a phone photo taken upright would be saved on its side.
+                $turn = self::orientationFromBytes($bytes);
+            }
         }
         if (self::memoryAllows(self::neededBytes($w, $h, $turn)) === false) {
             return $orStrip('The picture is too large for this server\'s memory to process, so it was stored as sent: its hidden details were not removed.');
@@ -169,7 +174,7 @@ final class ImageClean
             $scale = self::MAX_EDGE / max($w, $h);
             $nw    = max(1, (int) round($w * $scale));
             $nh    = max(1, (int) round($h * $scale));
-            $small = imagescale($img, $nw, $nh);
+            $small = self::scaled($img, $nw, $nh);
             if ($small === false) {
                 return $orStrip('The picture could not be shrunk, so it was stored as sent: its hidden details were not removed.');
             }
@@ -252,6 +257,45 @@ final class ImageClean
             case 8: $img = imagerotate($img, 90, 0) ?: $img; break;
         }
         return $img;
+    }
+
+    /**
+     * The picture at a new size, with its see-through parts still see-through. `imagescale()` loses them: a
+     * see-through PNG came out solid black (measured with GD 2.3.3), so it is copied onto a clear canvas
+     * instead. A palette (8-bit) picture is made full colour first.
+     */
+    public static function scaled(\GdImage $img, int $w, int $h): \GdImage|false
+    {
+        imagepalettetotruecolor($img);
+        $canvas = imagecreatetruecolor($w, $h);
+        if ($canvas === false) {
+            return false;
+        }
+        imagealphablending($canvas, false);
+        imagesavealpha($canvas, true);
+        // Not imagefill(): a flood fill takes about 4 bytes of work space for every
+        // pixel, which neededBytes() does not count, and it crashed a 64 MB server.
+        imagefilledrectangle($canvas, 0, 0, $w - 1, $h - 1, imagecolorallocatealpha($canvas, 0, 0, 0, 127));
+
+        return imagecopyresampled($canvas, $img, 0, 0, 0, 0, $w, $h, imagesx($img), imagesy($img)) === true ? $canvas : false;
+    }
+
+    /** The same mark, found in a whole JPEG: the blocks before the picture data are walked for the EXIF one. */
+    private static function orientationFromBytes(string $jpeg): int
+    {
+        $len = strlen($jpeg);
+        for ($p = 2; $p + 4 <= $len && $jpeg[$p] === "\xFF";) {
+            $m = ord($jpeg[$p + 1]);
+            $n = (int) unpack('n', $jpeg, $p + 2)[1];
+            if ($m === 0xDA || $n < 2) {
+                break;
+            }
+            if ($m === 0xE1 && substr($jpeg, $p + 4, 6) === "Exif\0\0") {
+                return self::jpegOrientation(substr($jpeg, $p + 4, $n - 2));
+            }
+            $p += 2 + $n;
+        }
+        return 1;
     }
 
     /** Which way up (1-8) from the JPEG's own EXIF block, read without the exif extension; 1 when absent or unreadable. */

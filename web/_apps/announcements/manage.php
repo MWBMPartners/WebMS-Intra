@@ -24,6 +24,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\App;
 use Portal\Core\Auth;
 use Portal\Core\I18n;
@@ -70,6 +71,18 @@ if ($draft !== null && $editId !== null && (int) ($draft['id'] ?? -1) === $editI
     $formTitle = (string) ($draft['title'] ?? '');
     $formBody  = (string) ($draft['body'] ?? '');
 }
+
+// ✉️ The e-mail tick (#1224). Once it has been queued and nothing is waiting,
+//    the box is not drawn: it cannot be taken back or sent again, so the page
+//    says what happened. While messages wait, the box stays, to stop them.
+$alreadyEmailed = ($editing['emailedAt'] ?? null) !== null;
+$stillWaiting   = $alreadyEmailed === true ? AnnouncementMail::waitingCount($mysqli, (int) $editing['announcementID']) : 0;
+$formEmail      = (int) ($editing['emailMembers'] ?? 0) === 1;
+if ($draft !== null && $editId !== null && (int) ($draft['id'] ?? -1) === $editId) {
+    $formEmail = ($draft['email'] ?? false) === true;
+}
+$emailState = $editing !== null ? AnnouncementMail::stateWords($mysqli, $editing) : '';
+$emailReach = $editId !== null && $alreadyEmailed === false ? count(AnnouncementMail::recipients($mysqli, $siteId)) : 0;
 
 // 📌 Page metadata
 $pageTitle   = ($editId === 0 || $editId === null) && $editing === null
@@ -204,6 +217,33 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                             <label class="form-check-label" for="isPublished"><?php echo $workflowGate === true ? 'Publish (requires approval)' : 'Published'; ?></label>
                         </div>
                     </div>
+                </div>
+
+                <div class="mb-3">
+                    <?php if ($alreadyEmailed === false): ?>
+                        <input type="hidden" name="emailMembersShown" value="1">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="emailMembers" name="emailMembers" value="1"
+                                   <?php echo $formEmail === true ? 'checked' : ''; ?>>
+                            <label class="form-check-label" for="emailMembers">Also e-mail members when this goes live</label>
+                            <div class="form-text">
+                                It would reach <?php echo (int) $emailReach; ?> <?php echo $emailReach === 1 ? 'e-mail address' : 'e-mail addresses'; ?> today.
+                                It is sent once, and an e-mail cannot be taken back.
+                            </div>
+                        </div>
+                    <?php elseif ($stillWaiting > 0 && $formEmail === true): ?>
+                        <input type="hidden" name="emailMembersShown" value="1">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="emailMembers" name="emailMembers" value="1" checked>
+                            <label class="form-check-label" for="emailMembers">E-mail to members</label>
+                            <div class="form-text">
+                                Untick and save to stop the ones still waiting. Ones already sent cannot be recalled, and it will not be sent again.
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($emailState !== ''): ?>
+                        <div class="form-text"><i class="fa-solid fa-envelope me-1"></i><?php echo htmlspecialchars($emailState, ENT_QUOTES, 'UTF-8'); ?></div>
+                    <?php endif; ?>
                 </div>
 
                 <div class="d-flex gap-2">

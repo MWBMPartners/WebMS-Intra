@@ -233,8 +233,9 @@ $switchRow = static function (string $key, string $label, string $helpText, stri
     //    Every switch on them was SAVED AND NEVER READ. Measured, not assumed:
     //    nothing under web/_core or web/_apps/cron — the only places anything
     //    is sent from — mentions emailDigest, eventRsvpConfirmation,
-    //    expenseStatusUpdates, expenseApproverNudges, announcementsNew,
-    //    prayerModeration or accountSecurity. There is no weekly digest job at
+    //    expenseStatusUpdates, expenseApproverNudges, prayerModeration or
+    //    accountSecurity (announcementsNew was among them until #1224 gave it
+    //    a sender; its switch is below). There is no weekly digest job at
     //    all, and "Security alerts" said "Strongly recommended — leave on"
     //    for something that has never sent anything.
     //
@@ -278,6 +279,14 @@ $switchRow = static function (string $key, string $label, string $helpText, stri
             //    key, so removing the switch would leave members unable to
             //    change a choice that still takes effect.
             ?>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header"><h2 class="h6 mb-0">Announcements</h2></div>
+        <div class="card-body">
+            <?php // #1224: read by AnnouncementMail::recipients(). ?>
+            <?php echo $switchRow('announcementsNew', 'Announcements', 'An e-mail with the text of an announcement, when its author has chosen to e-mail members about it.', 'email'); ?>
         </div>
     </div>
 

@@ -946,9 +946,19 @@ final class MailQueue
      *
      * @param string $origin As given to Mailer::send(): 'reset:5'.
      *
+     * @param string $code  The send log's short word for why.
+     * @param string $words The send log's reason, in plain words. The default
+     *                      is the reset link's; anything else says its own
+     *                      (#1224: a withdrawn announcement).
+     *
      * @return int How many were removed.
      */
-    public static function removeWaitingFrom(mysqli $db, string $origin): int
+    public static function removeWaitingFrom(
+        mysqli $db,
+        string $origin,
+        string $code = 'replaced',
+        string $words = 'Not sent: a newer message took its place before it could go, and what this one carried no longer works.'
+    ): int
     {
         if ($origin === '') {
             return 0;
@@ -962,7 +972,7 @@ final class MailQueue
         foreach ($rows as $row) {
             if (self::remove($db, (int) $row['queueID'], "status IN ('queued', 'held')") === true) {
                 $removed++;
-                Mailer::logQueueEvent($row, 'expired', 'replaced', 'Not sent: a newer message took its place before it could go, and what this one carried no longer works.');
+                Mailer::logQueueEvent($row, 'expired', $code, $words);
             }
         }
 

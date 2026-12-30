@@ -82,7 +82,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
             <div>
                 <strong>You are signed in</strong>
-                <p class="mb-0 small text-secondary">You will be redirected back to the portal dashboard automatically. Your avatar will appear in the navigation bar, with your name beside it on a wide screen.</p>
+                <p class="mb-0 small text-secondary">You will be redirected back to the portal dashboard automatically. Your avatar will appear in the navigation bar, with your name beside it on a wide screen. You can add your own photo under My account, "Your photo".</p>
             </div>
         </div>
     </div>

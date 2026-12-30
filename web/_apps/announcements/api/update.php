@@ -13,7 +13,9 @@
  *     "isPinned":       false,                   (optional)
  *     "publishAt":      "2026-06-07T08:00:00", (optional)
  *     "expiresAt":      null,                    (optional)
- *     "isPublished":    true                     (optional)
+ *     "isPublished":    true,                    (optional)
+ *     "emailMembers":   true                     (optional; false stops e-mails still
+ *                                                 waiting; true never sends a second time, #1224)
  *   }
  *
  * Publish-approval wiring (#443 SEC-02 fix): when `workflows.announcements.
@@ -33,6 +35,7 @@
 
 declare(strict_types=1);
 
+use Portal\Core\AnnouncementMail;
 use Portal\Core\ApiAuth;
 use Portal\Core\ApiResponse;
 use Portal\Core\App;
@@ -112,6 +115,16 @@ if (array_key_exists('isPinned', $body) === true) {
     $types    .= 'i';
     $params[]  = (bool) $body['isPinned'] === true ? 1 : 0;
 }
+if (array_key_exists('emailMembers', $body) === true) {
+    if (in_array($body['emailMembers'], [true, false, 1, 0], true) === false) {
+        ApiResponse::error('emailMembers must be true or false', 400);
+    }
+    // false after it was queued stops what is still waiting (below). true
+    // never sends it again: `emailedAt` stays.
+    $updates[] = 'emailMembers = ?';
+    $types    .= 'i';
+    $params[]  = (int) $body['emailMembers'];
+}
 if (array_key_exists('isPublished', $body) === true) {
     $requestedPublished = (bool) $body['isPublished'] === true ? 1 : 0;
     // A "publish request" is: gate on, caller wants Published=1, AND the
@@ -169,6 +182,9 @@ $updates[] = 'updatedByID = ?';
 $types    .= 'i';
 $params[]  = $updaterId;
 
+// 🟢 #1224 — how it stood before (seen and ticked), for noteLive() below.
+$liveBefore = AnnouncementMail::liveState($db, $id);
+
 $sql = 'UPDATE tblAnnouncements SET ' . implode(', ', $updates) . ' WHERE announcementID = ? AND siteID = ?';
 $types  .= 'ii';
 $params[] = $id;
@@ -187,6 +203,12 @@ if ($ok === false) {
     ApiResponse::error('Failed to update announcement', 500);
 }
 
+// ✋ #1224 — if this change withdrew it, what is still waiting must not go.
+$stopped = AnnouncementMail::stopWithdrawn($db, $id);
+
+// 🟢 #1224 — published or ticked by this change: the e-mail's three days start.
+AnnouncementMail::noteLive($db, $id, $liveBefore);
+
 Logger::activity('ApiAnnouncementUpdate', 'API: updated announcement #' . $id);
 
 // 🚦 Publish flip was withheld above — run the gate now (row + all other
@@ -201,7 +223,10 @@ if ($isPublishRequest === true) {
         'isPublished'     => ($gate['status'] === 'published_direct'),
         'approvalStatus'  => $gate['status'],
         'message'         => $gate['message'],
-    ]);
+        'emailsStopped'   => $stopped,
+    ] + AnnouncementMail::facts($db, $id, $siteId));
 }
 
-ApiResponse::success(['announcementID' => $id, 'updated' => true]);
+ApiResponse::success(
+    ['announcementID' => $id, 'updated' => true, 'emailsStopped' => $stopped] + AnnouncementMail::facts($db, $id, $siteId)
+);

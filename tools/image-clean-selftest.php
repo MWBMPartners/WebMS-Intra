@@ -234,6 +234,34 @@ foreach (['THUMBNAIL-SECRET', 'XMP-SECRET', 'IPTC-SECRET', 'COMMENT-SECRET', 'TR
 ic_check('G4 the colour profile is kept', str_contains($out, 'KEEP-COLOURS'), true);
 ic_check('G5 it is still the same picture', array_slice((array) getimagesizefromstring($out), 0, 2), [80, 40]);
 
+echo "H. A see-through palette PNG made smaller\n";
+$p = imagecreate(2400, 100);
+$clear = imagecolorallocate($p, 0, 0, 0);
+imagecolortransparent($p, $clear);
+imagefilledrectangle($p, 0, 0, 1200, 99, imagecolorallocate($p, 200, 0, 0));
+imagepng($p, $work . '/h.png');
+$r = ImageClean::clean($work . '/h.png', 'image/png');
+$back = imagecreatefromstring((string) $r['bytes']);
+ic_check('H1 it is made smaller and the see-through half stays see-through', [imagesx($back), (imagecolorat($back, 1900, 50) >> 24) & 0x7F, (imagecolorat($back, 100, 50) >> 24) & 0x7F], [2000, 127, 0]);
+
+$p = imagecreatetruecolor(2400, 100);
+imagealphablending($p, false);
+imagesavealpha($p, true);
+imagefill($p, 0, 0, imagecolorallocatealpha($p, 0, 0, 0, 127));
+imagefilledrectangle($p, 0, 0, 1200, 99, imagecolorallocate($p, 200, 0, 0));
+imagepng($p, $work . '/h2.png');
+$r = ImageClean::clean($work . '/h2.png', 'image/png');
+$back = imagecreatefromstring((string) $r['bytes']);
+ic_check('H2 as does a full-colour one', [imagesx($back), (imagecolorat($back, 1900, 50) >> 24) & 0x7F, (imagecolorat($back, 100, 50) >> 24) & 0x7F], [2000, 127, 0]);
+
+echo "I. Which way up, on a server without the exif extension\n";
+file_put_contents($work . '/i.jpg', ic_jpeg_with_exif(80, 40, 6));
+$code = 'define("PORTAL_ROOT", ' . var_export($root, true) . '); require ' . var_export($core . 'ImageClean.php', true) . ';'
+    . '$r = Portal\\Core\\ImageClean::clean(' . var_export($work . '/i.jpg', true) . ', "image/jpeg");'
+    . '$s = getimagesizefromstring((string) $r["bytes"]); echo json_encode([function_exists("exif_read_data"), $s[0], $s[1]]);';
+$out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d disable_functions=exif_read_data -r ' . escapeshellarg($code));
+ic_check('I1 a sideways picture is still served upright', $out, '[false,40,80]');
+
 ic_cleanup($root);
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

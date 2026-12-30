@@ -4144,6 +4144,10 @@
                     "type": "boolean",
                     "description": "Keeps the announcement at the top of the list and on the dashboard."
                   },
+                  "emailMembers": {
+                    "type": "boolean",
+                    "description": "Also e-mail members when it goes live. Defaults to false. It is sent once by the portal's scheduled mail job, to members of the organisation who have an e-mail address and have not switched announcement e-mails off, and cannot be taken back. Only `true`/`false` (or 1/0) is accepted. The reply carries `emailMembers`, `emailedAt` (UTC moment it was put in the queue, or null) and `emailedCount` (how many addresses, or null)."
+                  },
                   "isPublished": {
                     "type": "boolean",
                     "description": "Whether members can see it, rather than it being held as a draft. **Defaults to TRUE when the field is absent**, which differs from the stored default. When the approvals workflow is switched on for the organisation, a request that would publish is held back and an approval is started instead — the reply then also carries `isPublished`, `approvalStatus` and `message`."
@@ -4242,6 +4246,10 @@
                     "type": "boolean",
                     "description": "Keeps the announcement at the top of the list and on the dashboard."
                   },
+                  "emailMembers": {
+                    "type": "boolean",
+                    "description": "Also e-mail members when it goes live. It is sent once by the portal's scheduled mail job, to members of the organisation who have an e-mail address and have not switched announcement e-mails off. An e-mail already sent cannot be taken back. false stops the ones still waiting, as does unpublishing, a future publishAt or a past expiresAt (the reply's `emailsStopped` says how many; null if it could not be checked here). Once queued it is never sent again, even if set back to true or republished. Only `true`/`false` (or 1/0) is accepted. The reply carries `emailMembers`, `emailedAt` (UTC moment it was put in the queue, or null) and `emailedCount` (how many addresses, or null)."
+                  },
                   "isPublished": {
                     "type": "boolean",
                     "description": "Publish or withdraw the announcement. When the approvals workflow is switched on, a genuine move from unpublished to published is **held back** and an approval started instead; editing something already published, or withdrawing it, goes straight through."
@@ -4307,6 +4315,7 @@
           "Legacy Alias"
         ],
         "summary": "Soft-delete an announcement (admin)",
+        "description": "Its announcement e-mails still waiting to go are stopped (`emailsStopped` says how many; null if it could not be checked here); ones already sent cannot be recalled.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5723,6 +5732,10 @@
                     "type": "boolean",
                     "description": "Keeps the announcement at the top of the list and on the dashboard."
                   },
+                  "emailMembers": {
+                    "type": "boolean",
+                    "description": "Also e-mail members when it goes live. Defaults to false. It is sent once by the portal's scheduled mail job, to members of the organisation who have an e-mail address and have not switched announcement e-mails off, and cannot be taken back. Only `true`/`false` (or 1/0) is accepted. The reply carries `emailMembers`, `emailedAt` (UTC moment it was put in the queue, or null) and `emailedCount` (how many addresses, or null)."
+                  },
                   "isPublished": {
                     "type": "boolean",
                     "description": "Whether members can see it, rather than it being held as a draft. **Defaults to TRUE when the field is absent**, which differs from the stored default. When the approvals workflow is switched on for the organisation, a request that would publish is held back and an approval is started instead — the reply then also carries `isPublished`, `approvalStatus` and `message`."
@@ -5880,6 +5893,10 @@
                     "type": "boolean",
                     "description": "Keeps the announcement at the top of the list and on the dashboard."
                   },
+                  "emailMembers": {
+                    "type": "boolean",
+                    "description": "Also e-mail members when it goes live. It is sent once by the portal's scheduled mail job, to members of the organisation who have an e-mail address and have not switched announcement e-mails off. An e-mail already sent cannot be taken back. false stops the ones still waiting, as does unpublishing, a future publishAt or a past expiresAt (the reply's `emailsStopped` says how many; null if it could not be checked here). Once queued it is never sent again, even if set back to true or republished. Only `true`/`false` (or 1/0) is accepted. The reply carries `emailMembers`, `emailedAt` (UTC moment it was put in the queue, or null) and `emailedCount` (how many addresses, or null)."
+                  },
                   "isPublished": {
                     "type": "boolean",
                     "description": "Publish or withdraw the announcement. When the approvals workflow is switched on, a genuine move from unpublished to published is **held back** and an approval started instead; editing something already published, or withdrawing it, goes straight through."
@@ -5995,7 +6012,7 @@
           "Announcements"
         ],
         "summary": "Soft-delete an announcement (v1)",
-        "description": "Requires scope `announcements:write` (bearer) or an admin session. **Legacy alias:** `POST /api/announcements/delete?id={id}`.",
+        "description": "Requires scope `announcements:write` (bearer) or an admin session. **Legacy alias:** `POST /api/announcements/delete?id={id}`. Its announcement e-mails still waiting to go are stopped (`emailsStopped` says how many; null if it could not be checked here); ones already sent cannot be recalled.",
         "security": [
           {
             "bearerAuth": []
@@ -6151,6 +6168,10 @@
                   "isPinned": {
                     "type": "boolean",
                     "description": "Keeps the announcement at the top of the list and on the dashboard."
+                  },
+                  "emailMembers": {
+                    "type": "boolean",
+                    "description": "Also e-mail members when it goes live. It is sent once by the portal's scheduled mail job, to members of the organisation who have an e-mail address and have not switched announcement e-mails off. An e-mail already sent cannot be taken back. false stops the ones still waiting, as does unpublishing, a future publishAt or a past expiresAt (the reply's `emailsStopped` says how many; null if it could not be checked here). Once queued it is never sent again, even if set back to true or republished. Only `true`/`false` (or 1/0) is accepted. The reply carries `emailMembers`, `emailedAt` (UTC moment it was put in the queue, or null) and `emailedCount` (how many addresses, or null)."
                   },
                   "isPublished": {
                     "type": "boolean",

@@ -98,6 +98,7 @@ $show = [
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
         <li>A notice disappears from the list when it expires. It is not deleted.</li>
+        <li>Tick "Also e-mail members" to send it out once, when it goes live. It goes to members of your organisation who have not switched announcement e-mails off (under Notification preferences). Editing later does not send it again, and an e-mail already sent cannot be taken back. Deleting or unpublishing it, moving it to a later time, letting it expire or unticking the box stops the ones still waiting; publishing it again does not send them. It needs the portal's scheduled mail job.</li>
         <li>If your organisation switched on translation, a Translate button may appear on a notice. See <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/translations'), ENT_QUOTES, 'UTF-8'); ?>">Translations</a>.</li>
     </ul>
     <h3 class="h6 text-uppercase text-secondary mt-4">If something goes wrong</h3>

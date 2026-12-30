@@ -1684,6 +1684,10 @@ CREATE TABLE IF NOT EXISTS `tblAnnouncements` (
     `expiresAt`      DATETIME     DEFAULT NULL COMMENT 'Auto-hide after this date (NULL = never)',
     `isPublished`    TINYINT(1)   NOT NULL DEFAULT 0,
     `isDeleted`      TINYINT(1)   NOT NULL DEFAULT 0,
+    `emailMembers` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'The author asked for it to be e-mailed to members when it goes live (#1224)',
+    `emailLiveAt`  DATETIME DEFAULT NULL COMMENT 'UTC moment it went live while ticked, or was ticked while live; the e-mail window is measured from this or publishAt, never from updatedAt',
+    `emailedAt`    DATETIME DEFAULT NULL COMMENT 'UTC moment the e-mails were put in the mail queue; filled once, never cleared by an edit',
+    `emailedCount` INT DEFAULT NULL COMMENT 'How many people it was queued for',
     `createdByID`    INT          DEFAULT NULL,
     `updatedByID`    INT          DEFAULT NULL,
     `createdAt`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1693,6 +1697,7 @@ CREATE TABLE IF NOT EXISTS `tblAnnouncements` (
     KEY `idx_announcement_site` (`siteID`),
     KEY `idx_announcement_published` (`siteID`, `isPublished`, `isDeleted`, `publishAt`),
     KEY `idx_announcement_pinned` (`siteID`, `isPinned`, `isPublished`, `isDeleted`),
+    KEY `idx_announcement_email` (`emailMembers`, `emailedAt`),
     CONSTRAINT `fk_announcement_site` FOREIGN KEY (`siteID`) REFERENCES `tblSites` (`siteID`),
     CONSTRAINT `fk_announcement_creator` FOREIGN KEY (`createdByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL,
     CONSTRAINT `fk_announcement_updater` FOREIGN KEY (`updatedByID`) REFERENCES `tblUsers` (`userID`) ON DELETE SET NULL
@@ -14179,4 +14184,17 @@ ON DUPLICATE KEY UPDATE `filename` = `filename`;
 
 -- ── from 522_task_series_day.sql (#1061; the column is in tblTasks above) ──
 INSERT INTO `tblMigrations` (`filename`) VALUES ('522_task_series_day.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 523_profile_photo_routes.sql (#798) ───────────────────────────────
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('account/photo',      'auth/account/photo.php',      1),
+    ('account/photo/save', 'auth/account/photo-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('523_profile_photo_routes.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 524_announcement_email.sql (#1224; columns are in tblAnnouncements above) ──
+INSERT INTO `tblMigrations` (`filename`) VALUES ('524_announcement_email.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;

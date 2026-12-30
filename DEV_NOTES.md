@@ -26177,3 +26177,9 @@ Technical record. Plan: `.claude-work/plan-uk-gov-services.md`; package notes `.
 - `ORDER BY 1` on a one-column SELECT sorts by that column, not by age.
 - A page may not read `$_SESSION['flash_msg']`: hold the shared box with `$portalLeaveSharedFlash` and require `flash.php` where wanted.
 - A test that loads `PortalCheck` without the autoloader must list `App.php` and `Maintenance.php` too.
+
+## 1.7.0, batch 4 (30 December 2026)
+
+- A step that queues mail inside a transaction uses `MailQueue::add()`, not `Mailer::send()`: when the queue cannot take a message `send()` sends it at once, and a rollback then sends it again.
+- A "claim once" update counts changed rows, so two runs in the same second can hide a missing guard from a test.
+- `tblUsers.emailAddress` is unique, so two accounts share a mailbox only through stray spaces.
