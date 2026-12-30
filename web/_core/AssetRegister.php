@@ -1592,12 +1592,17 @@ class AssetRegister
                     return $id;
                 });
         } catch (\mysqli_sql_exception $e) {
-            // 🪞 Most likely cause: uq_asset_ident (assetID, typeCode,
-            // value) — this exact type+value is already recorded for this
-            // asset. A friendly, non-fatal warning rather than a 500 — see
-            // method doc. (Already rolled back by the helper.)
+            // 🪞 Error 1062 is the unique key uq_asset_ident (assetID,
+            // typeCode, value): this exact type+value is already recorded on
+            // this asset. ONLY that error says so (#1058): since #1047 the
+            // write waits for the asset's lock, so a lock timeout or a
+            // deadlock is possible here, and "already recorded" would be untrue.
+            // (Already rolled back by the helper.)
             error_log('AssetRegister::addIdentifier() insert failed: ' . $e->getMessage());
-            return ['id' => 0, 'warnings' => ['This identifier is already recorded on this asset.']];
+            if ($e->getCode() === 1062) {
+                return ['id' => 0, 'warnings' => ['This identifier is already recorded on this asset.']];
+            }
+            return ['id' => 0, 'warnings' => ['Could not save the identifier — please try again.']];
         } catch (\Throwable $e) {
             error_log('AssetRegister::addIdentifier() failed: ' . $e->getMessage());
             return ['id' => 0, 'warnings' => ['Could not save the identifier — please try again.']];
@@ -1959,8 +1964,9 @@ class AssetRegister
      * "GEPIR verify sets isVerified + audits").
      *
      * @return array{ok: bool, msg: string, verified: bool, note: string}
-     *         `ok` is false ONLY when the identifier itself couldn't be
-     *         found/IDOR-matched — every other outcome (invalid check
+     *         `ok` is false when the identifier couldn't be found/IDOR-matched,
+     *         or when its result could not be saved (the two are worded
+     *         differently, #1058) — every other outcome (invalid check
      *         digit, GEPIR unavailable, GEPIR success) is `ok = true`
      *         with `verified`/`note` describing what actually happened.
      */
@@ -2007,8 +2013,9 @@ class AssetRegister
 
         if ($checkDigitOk === false) {
             $note = 'Check digit invalid';
-            if (self::applyVerifyResult($identifierId, $assetId, $siteId, 0, $note) === false) {
-                return ['ok' => false, 'msg' => 'Identifier not found.', 'verified' => false, 'note' => ''];
+            $written = self::applyVerifyResult($identifierId, $assetId, $siteId, 0, $note);
+            if ($written !== true) {
+                return self::verifyNotWritten($written);
             }
             self::audit(
                 'identifier',
@@ -2042,8 +2049,9 @@ class AssetRegister
         //    asks again under the asset's lock and writes nothing to an asset
         //    deleted meanwhile (#1047); the answer is then the same as for an
         //    identifier that is not there.
-        if (self::applyVerifyResult($identifierId, $assetId, $siteId, 1, $note) === false) {
-            return ['ok' => false, 'msg' => 'Identifier not found.', 'verified' => false, 'note' => ''];
+        $written = self::applyVerifyResult($identifierId, $assetId, $siteId, 1, $note);
+        if ($written !== true) {
+            return self::verifyNotWritten($written);
         }
         self::audit(
             'identifier',
@@ -2063,18 +2071,36 @@ class AssetRegister
      * write so both call sites stay in lock-step rather than drifting.
      * `verifiedAt` is ALWAYS stamped `NOW()` regardless of `$isVerified`
      * — see `verifyIdentifier()`'s own doc for why.
+     *
+     * @return ?bool true = written; null = nothing to write to (the asset or
+     *               the identifier is gone); false = the write itself failed
      */
-    private static function applyVerifyResult(int $identifierId, int $assetId, int $siteId, int $isVerified, string $note): bool
+    private static function applyVerifyResult(int $identifierId, int $assetId, int $siteId, int $isVerified, string $note): ?bool
     {
         $db = App::db();
         // 🗑️🔒 Written under the asset's lock and only while it is still
-        //    there (#1047) — see self::lockedLiveAsset(). False means nothing
-        //    was written: the asset was deleted (perhaps while this waited),
-        //    or the write failed. The identifier must also belong to THIS
-        //    asset (assetID in the WHERE), because the lock is the asset's.
+        //    there (#1047) — see self::lockedLiveAsset(). The identifier must
+        //    also belong to THIS asset (assetID in the WHERE), because the lock
+        //    is the asset's. "Gone" and "failed" are kept apart (#1058), so the
+        //    person is not told an identifier is missing when the database
+        //    refused the save (a lock timeout, a deadlock).
         try {
-            $ok = self::withLiveAssetLocked($db, $assetId, $siteId,
-                static function (array $locked) use ($db, $identifierId, $assetId, $siteId, $isVerified, $note): bool {
+            return self::withLiveAssetLocked($db, $assetId, $siteId,
+                static function (array $locked) use ($db, $identifierId, $assetId, $siteId, $isVerified, $note): ?bool {
+                    // An UPDATE that matches no row succeeds, so ask first. A
+                    // removal cannot slip in between: it has to wait for this
+                    // row once it is locked here. `false` = not there.
+                    $find = $db->prepare('SELECT `identifierID` FROM `tblAssetIdentifiers` WHERE `identifierID` = ? AND `assetID` = ? AND `siteID` = ? FOR UPDATE');
+                    $find->bind_param('iii', $identifierId, $assetId, $siteId);
+                    $find->execute();
+                    $there = $find->get_result()->fetch_assoc() !== null;
+                    $find->close();
+                    if ($there === false) {
+                        // The helper keeps null for "the asset is gone"; here
+                        // both mean the same thing to the caller (nothing to
+                        // write to), so one answer serves.
+                        return null;
+                    }
                     $stmt = $db->prepare(
                         'UPDATE tblAssetIdentifiers SET isVerified = ?, verifiedAt = NOW(), verifyNote = ? '
                         . 'WHERE identifierID = ? AND assetID = ? AND siteID = ?'
@@ -2089,8 +2115,21 @@ class AssetRegister
             error_log('AssetRegister::applyVerifyResult() failed: ' . $e->getMessage());
             return false;
         }
+    }
 
-        return $ok === true;
+    /**
+     * The words for a verification whose result could not be written (#1058):
+     * "not found" only when there was nothing to write to.
+     *
+     * @return array{ok: bool, msg: string, verified: bool, note: string}
+     */
+    private static function verifyNotWritten(?bool $written): array
+    {
+        $msg = $written === null
+            ? 'Identifier not found.'
+            : 'Could not save the result of that check — please try again.';
+
+        return ['ok' => false, 'msg' => $msg, 'verified' => false, 'note' => ''];
     }
 
     /**
@@ -2773,26 +2812,53 @@ class AssetRegister
         ['columns' => $columns, 'types' => $types, 'params' => $params] = self::splitFields($fields);
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
 
-        $stmt = $db->prepare('INSERT INTO tblAssets (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
-        if ($stmt === false) {
-            error_log('AssetRegister::createAsset() prepare failed: ' . $db->error);
-            return 0;
-        }
-
-        try {
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-        } catch (\mysqli_sql_exception $e) {
-            // 🪞 Most likely cause: a duplicate assetTagCode within this
-            // site (uq_asset_tag) — mysqli_report(MYSQLI_REPORT_STRICT) is
-            // enabled repo-wide (bootstrap.php), so a constraint violation
-            // throws here rather than returning false.
-            error_log('AssetRegister::createAsset() insert failed: ' . $e->getMessage());
+        $insert = static function () use ($db, $columns, $placeholders, $types, $params): int {
+            $stmt = $db->prepare('INSERT INTO tblAssets (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
+            if ($stmt === false) {
+                error_log('AssetRegister::createAsset() prepare failed: ' . $db->error);
+                return 0;
+            }
+            try {
+                $stmt->bind_param($types, ...$params);
+                $stmt->execute();
+            } catch (\mysqli_sql_exception $e) {
+                // 🪞 Most likely cause: a duplicate assetTagCode within this
+                // site (uq_asset_tag) — mysqli_report(MYSQLI_REPORT_STRICT) is
+                // enabled repo-wide (bootstrap.php), so a constraint violation
+                // throws here rather than returning false.
+                error_log('AssetRegister::createAsset() insert failed: ' . $e->getMessage());
+                $stmt->close();
+                return 0;
+            }
+            $id = (int) $stmt->insert_id;
             $stmt->close();
-            return 0;
+
+            return $id;
+        };
+
+        // 🧰 Into a kit (#1059): the parent's row is locked and the one-level
+        //    rule asked of it as it is now; 0 = refused, and the caller asks
+        //    whyCannotSetParent() for the words. Without a parent there is no
+        //    transaction, which the CSV importer relies on: it calls this from
+        //    inside its own (it never sets a parent).
+        $parentId = isset($data['parentAssetID']) === true ? (int) $data['parentAssetID'] : null;
+        if ($parentId === null) {
+            $newId = $insert();
+        } else {
+            try {
+                $newId = self::withLiveAssetsLocked($db, [], $siteId,
+                    static function (array $locked) use ($db, $siteId, $parentId, $insert): int {
+                        if (self::whyParentRefused($db, null, $parentId, $locked[$parentId] ?? null, $siteId) !== '') {
+                            return 0;
+                        }
+
+                        return $insert();
+                    }, [$parentId]);
+            } catch (\Throwable $e) {
+                error_log('AssetRegister::createAsset() failed: ' . $e->getMessage());
+                return 0;
+            }
         }
-        $newId = (int) $stmt->insert_id;
-        $stmt->close();
 
         if ($newId <= 0) {
             return 0;
@@ -2977,12 +3043,22 @@ class AssetRegister
         //    ask whyCurrencyCannotChange() first so they can say why; this is
         //    the authoritative second ask.
         $postedCurrency = isset($data['currency']) === true ? (string) $data['currency'] : null;
+        // 🧰 A parent this request sends (#1059) is locked too, so the one-level
+        //    rule is asked of both rows as they are now. Both are taken LOWEST
+        //    NUMBER FIRST, the one order every two-asset write takes (see
+        //    withLiveAssetsLocked()): when the parent is the lower number it is
+        //    the row withParentLocked() locks first.
+        $sentParent = ($onlyFields === null || in_array('parentAssetID', $onlyFields, true) === true)
+            && isset($data['parentAssetID']) === true ? (int) $data['parentAssetID'] : null;
+        $lockFirst = $sentParent !== null && $sentParent > 0 ? min($assetId, $sentParent) : $assetId;
         try {
-            $ok = Currency::withParentLocked($db, 'tblAssets', $assetId, $siteId,
-                static function (?string $lockedCurrency) use ($db, $assetId, $siteId, $postedCurrency, $onlyFields, &$fields, &$old): bool {
-                    if ($lockedCurrency === null) {
+            $ok = Currency::withParentLocked($db, 'tblAssets', $lockFirst, $siteId,
+                static function (?string $lockedCurrency) use ($db, $assetId, $siteId, $postedCurrency, $onlyFields, $sentParent, $lockFirst, &$fields, &$old): bool {
+                    if ($lockedCurrency === null && $lockFirst === $assetId) {
                         return false;
                     }
+                    $parentRow = $sentParent !== null && $sentParent < $assetId
+                        ? self::lockedLiveAsset($db, $sentParent, $siteId) : null;
                     // 🔒 The whole row AS IT IS NOW (#1001). withParentLocked()
                     //    has already begun the transaction and locked this row;
                     //    asking again with FOR UPDATE (a lock we already hold)
@@ -3027,6 +3103,12 @@ class AssetRegister
                         return false;
                     }
                     $old = $lockedRow;
+                    // The currency of THIS asset, from its own locked row (the
+                    // one withParentLocked() answered may be the parent's).
+                    $lockedCurrency = (string) $lockedRow['currency'];
+                    if ($sentParent !== null && $sentParent > $assetId) {
+                        $parentRow = self::lockedLiveAsset($db, $sentParent, $siteId);
+                    }
                     if ($onlyFields !== null) {
                         // 🧩 Partial write: a field the caller was NOT sent is
                         //    written back exactly as the locked row holds it,
@@ -3045,6 +3127,16 @@ class AssetRegister
                         }
                     }
                     $old['currency'] = $lockedCurrency;
+                    // 🧰 "Kits are one level deep" (#1059), asked of the locked
+                    //    rows. An UNCHANGED parent is never refused, or an old
+                    //    record that breaks the rule could not be edited at all.
+                    $newParent = $fields['parentAssetID'][0] === null ? null : (int) $fields['parentAssetID'][0];
+                    $oldParent = $lockedRow['parentAssetID'] === null ? null : (int) $lockedRow['parentAssetID'];
+                    if ($newParent !== null && $newParent !== $oldParent
+                        && self::whyParentRefused($db, $assetId, $newParent, $parentRow, $siteId) !== ''
+                    ) {
+                        return false;
+                    }
                     if ($postedCurrency !== null && self::whyCurrencyCannotChange($assetId, $postedCurrency) !== '') {
                         return false;
                     }
@@ -4581,21 +4673,12 @@ class AssetRegister
         $notes = trim((string) ($data['notes'] ?? ''));
         $notes = $notes !== '' ? $notes : null;
 
-        // 🚦 One unresolved loan at a time per asset — see method doc.
-        $openPlaceholders = implode(', ', array_fill(0, count(self::LOAN_OPEN_STATUSES), '?'));
-        $openStmt = $db->prepare(
-            'SELECT 1 FROM tblAssetLoans WHERE assetID = ? AND siteID = ? AND status IN (' . $openPlaceholders . ') LIMIT 1'
-        );
-        if ($openStmt !== false) {
-            $openTypes = 'ii' . str_repeat('s', count(self::LOAN_OPEN_STATUSES));
-            $openStmt->bind_param($openTypes, $assetId, $siteId, ...self::LOAN_OPEN_STATUSES);
-            $openStmt->execute();
-            $hasOpenLoan = $openStmt->get_result()->fetch_assoc() !== null;
-            $openStmt->close();
-            if ($hasOpenLoan === true) {
-                error_log('AssetRegister::createLoanRequest() asset already has an unresolved loan: #' . $assetId);
-                return 0;
-            }
+        // 🚦 One unresolved loan at a time per asset — see method doc. Asked
+        //    here only to refuse early; the answer that counts is asked again
+        //    under the asset's lock below.
+        if (self::hasOpenLoan($db, $assetId, $siteId) === true) {
+            error_log('AssetRegister::createLoanRequest() asset already has an unresolved loan: #' . $assetId);
+            return 0;
         }
 
         $fields = [
@@ -4618,12 +4701,14 @@ class AssetRegister
 
         // 🗑️🔒 Inserted under the asset's lock, only while it is still there
         //    (#1047): a loan is never requested for an asset deleted while this
-        //    waited. See self::lockedLiveAsset(). (The "one unresolved loan at a
-        //    time" probe above still runs before the lock, as it always has;
-        //    that is a separate question from deletion.)
+        //    waited. See self::lockedLiveAsset(). The "one unresolved loan at a
+        //    time" question is asked again here (#1056): 0 means refused.
         try {
             $newId = self::withLiveAssetLocked($db, $assetId, $siteId,
-                static function (array $locked) use ($db, $columns, $placeholders, $types, $params): int {
+                static function (array $locked) use ($db, $assetId, $siteId, $columns, $placeholders, $types, $params): int {
+                    if (self::hasOpenLoan($db, $assetId, $siteId) === true) {
+                        return 0;
+                    }
                     $stmt = $db->prepare('INSERT INTO tblAssetLoans (`' . implode('`, `', $columns) . '`) VALUES (' . $placeholders . ')');
                     $stmt->bind_param($types, ...$params);
                     $stmt->execute();
@@ -4648,6 +4733,45 @@ class AssetRegister
         self::audit('loan', $newId, $assetId, 'create', null, $auditNew);
 
         return $newId;
+    }
+
+    /** What attachToKit() says when the component is out on loan. */
+    private const KIT_ATTACH_ON_LOAN_WORDS = "That asset has an open loan and can't be added to a kit right now.";
+
+    /**
+     * THE ONE QUESTION "does this asset already have an unresolved loan?"
+     * (LOAN_OPEN_STATUSES). Every write that must not make a second one asks it
+     * AGAIN inside the transaction, AFTER taking the asset's row lock
+     * (self::withLiveAssetsLocked()) — two requests at once would otherwise
+     * both pass the earlier ask and leave the asset with two loans (#1056).
+     *
+     * ⚠️ It is deliberately NOT a `FOR UPDATE` read. It was tried: with the
+     * (assetID, status) index, a locking read that finds nothing locks the GAP
+     * before the next asset's loans, two transactions for two DIFFERENT items
+     * can both hold that gap, and each then blocks the other's INSERT — one is
+     * killed as a deadlock. A plain read is current enough here, on one
+     * condition: it must be this transaction's first ordinary (non-locking)
+     * read, made after the asset's lock is held, so it sees everything the
+     * previous holder of that lock committed. Every writer of an open loan holds
+     * that lock while it writes. Do not put an ordinary read in front of the
+     * locks in any caller.
+     */
+    private static function hasOpenLoan(\mysqli $db, int $assetId, int $siteId): bool
+    {
+        $placeholders = implode(', ', array_fill(0, count(self::LOAN_OPEN_STATUSES), '?'));
+        $stmt = $db->prepare(
+            'SELECT 1 FROM `tblAssetLoans` WHERE `assetID` = ? AND `siteID` = ? AND `status` IN (' . $placeholders . ') LIMIT 1'
+        );
+        if ($stmt === false) {
+            throw new \RuntimeException('Failed to prepare the open-loan check: ' . $db->error);
+        }
+        $types = 'ii' . str_repeat('s', count(self::LOAN_OPEN_STATUSES));
+        $stmt->bind_param($types, $assetId, $siteId, ...self::LOAN_OPEN_STATUSES);
+        $stmt->execute();
+        $found = $stmt->get_result()->fetch_assoc() !== null;
+        $stmt->close();
+
+        return $found;
     }
 
     /**
@@ -5323,6 +5447,70 @@ class AssetRegister
     }
 
     /**
+     * Why `$childId` (null = an asset not yet created) may NOT be put inside
+     * the asset `$parentId`, or '' when it may. THE ONE "kits are one level
+     * deep" rule (#1059), asked by attachToKit() and by every write of
+     * `parentAssetID`: not itself, not inside a component, not when it has
+     * components of its own. `$parentRow` is the parent's row (LOCKED, when
+     * asked for a write), null when it is not there.
+     *
+     * The count of the child's own components is an ordinary read: under lock it
+     * must be the transaction's first one, taken after both rows' locks, so
+     * it sees what the previous holder committed.
+     *
+     * @param array<string, mixed>|null $parentRow
+     */
+    private static function whyParentRefused(\mysqli $db, ?int $childId, int $parentId, ?array $parentRow, int $siteId): string
+    {
+        if ($childId === $parentId) {
+            return 'An asset cannot be a component of itself.';
+        }
+        if ($parentRow === null) {
+            return 'The chosen parent was not found.';
+        }
+        if ($parentRow['parentAssetID'] !== null) {
+            return 'The chosen parent is itself a component of another kit — kits are only one level deep.';
+        }
+        if ($childId !== null) {
+            $kids = $db->prepare('SELECT COUNT(*) AS `n` FROM `tblAssets` WHERE `parentAssetID` = ? AND `siteID` = ? AND `isDeleted` = 0');
+            $kids->bind_param('ii', $childId, $siteId);
+            $kids->execute();
+            $hasKids = (int) ($kids->get_result()->fetch_assoc()['n'] ?? 0) > 0;
+            $kids->close();
+            if ($hasKids === true) {
+                return "That asset already has its own components, so it can't become a component of another kit.";
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Why setting this asset's parent to `$parentId` would be refused, or ''.
+     * For callers that want to say WHY before (or after) createAsset() /
+     * updateAsset(), which ask the same rule again under both rows' locks.
+     * ⚠️ An UNCHANGED parent is never refused: an old record that already
+     * breaks the rule must still be editable.
+     *
+     * @param int|null $assetId  null for an asset not yet created
+     * @param int|null $parentId null means "no parent", always allowed
+     */
+    public static function whyCannotSetParent(?int $assetId, ?int $parentId): string
+    {
+        if ($parentId === null) {
+            return '';
+        }
+        if ($assetId !== null) {
+            $old = self::get($assetId);
+            if ($old !== null && $old['parentAssetID'] !== null && (int) $old['parentAssetID'] === $parentId) {
+                return '';
+            }
+        }
+
+        return self::whyParentRefused(App::db(), $assetId, $parentId, self::get($parentId), Site::id());
+    }
+
+    /**
      * Attach `$childAssetId` as a component of `$parentAssetId`'s kit.
      * Never fatals — every guard below returns `ok=false` with a message
      * fit to flash straight back to the user; only an actual DB failure
@@ -5340,12 +5528,8 @@ class AssetRegister
      *   5. the child has no existing parent (must be detached first).
      *   6. the child has no open loan (`LOAN_OPEN_STATUSES`).
      *
-     * The final UPDATE's `AND parentAssetID IS NULL` clause is the
-     * race-safety net — even if two concurrent requests both pass every
-     * guard above (read-then-write race), only the FIRST write actually
-     * lands; the second affects 0 rows and reports the generic "may have
-     * changed" failure rather than silently overwriting a parent another
-     * request just set.
+     * The guards are asked again under both rows' locks. The final UPDATE's
+     * `AND parentAssetID IS NULL` clause stays as a backstop.
      *
      * @return array{ok: bool, msg: string}
      */
@@ -5359,40 +5543,21 @@ class AssetRegister
         if ($parent === null) {
             return ['ok' => false, 'msg' => 'Parent (kit) asset not found.'];
         }
-        if ($childAssetId === $parentAssetId) {
-            return ['ok' => false, 'msg' => 'An asset cannot be a component of itself.'];
-        }
-        if ($parent['parentAssetID'] !== null) {
-            return ['ok' => false, 'msg' => 'The chosen parent is itself a component of another kit — kits are only one level deep.'];
-        }
-
         $siteId = Site::id();
+        $db = App::db();
 
-        if (count(self::kitChildren($childAssetId, $siteId)) > 0) {
-            return ['ok' => false, 'msg' => "That asset already has its own components, so it can't become a component of another kit."];
+        // 🚦 Early refusals, so the person is told why without waiting for any
+        //    lock. Both the kit rule and the open-loan question are asked AGAIN
+        //    under the locks below, and only that answer counts.
+        $why = self::whyParentRefused($db, $childAssetId, $parentAssetId, $parent, $siteId);
+        if ($why !== '') {
+            return ['ok' => false, 'msg' => $why];
         }
         if ($child['parentAssetID'] !== null) {
             return ['ok' => false, 'msg' => 'That asset is already part of a kit — detach it first.'];
         }
-
-        $db = App::db();
-
-        // 🚦 No open loan on the child — mirrors createLoanRequest()'s own
-        // probe (LOAN_OPEN_STATUSES), same rationale as this section's
-        // header note.
-        $openPlaceholders = implode(', ', array_fill(0, count(self::LOAN_OPEN_STATUSES), '?'));
-        $openStmt = $db->prepare(
-            'SELECT 1 FROM tblAssetLoans WHERE assetID = ? AND siteID = ? AND status IN (' . $openPlaceholders . ') LIMIT 1'
-        );
-        if ($openStmt !== false) {
-            $openTypes = 'ii' . str_repeat('s', count(self::LOAN_OPEN_STATUSES));
-            $openStmt->bind_param($openTypes, $childAssetId, $siteId, ...self::LOAN_OPEN_STATUSES);
-            $openStmt->execute();
-            $hasOpenLoan = $openStmt->get_result()->fetch_assoc() !== null;
-            $openStmt->close();
-            if ($hasOpenLoan === true) {
-                return ['ok' => false, 'msg' => "That asset has an open loan and can't be added to a kit right now."];
-            }
+        if (self::hasOpenLoan($db, $childAssetId, $siteId) === true) {
+            return ['ok' => false, 'msg' => self::KIT_ATTACH_ON_LOAN_WORDS];
         }
 
         // 🔒 Narrow, race-safe UPDATE — see method doc.
@@ -5405,35 +5570,22 @@ class AssetRegister
         try {
             $affected = self::withLiveAssetsLocked($db, [$childAssetId, $parentAssetId], $siteId,
                 static function (array $locked) use ($db, $parentAssetId, $childAssetId, $siteId): int|string {
-                    // 🧰 "Kits are one level deep", asked AGAIN under both locks
-                    //    (#1047 round 2). The checks above ran before any lock,
+                    // 🧰 Both questions asked AGAIN under both locks (#1047
+                    //    round 2, #1056). The checks above ran before any lock,
                     //    so two attaches at once — 30 into 31 and 31 into 30 —
-                    //    each passed them and made a loop (measured). Under the
-                    //    locks the second sees the first: its kit is now itself
-                    //    a component, or its component now has components.
-                    //    Another ATTACH that adds a component to $childAssetId
-                    //    locks $childAssetId too, so it waits for us (or we for
-                    //    it); the count below is the transaction's first plain
-                    //    read, taken after the locks, so it sees what such a
-                    //    write committed. ⚠️ NOT every writer of parentAssetID
-                    //    is an attach: updateAsset() and createAsset() write it
-                    //    too (the edit page's "Parent asset (bundle/kit)" box,
-                    //    the API's _coerce.php) without this kit's lock and
-                    //    without these checks, so a loop through the edit page
-                    //    is NOT closed here — raised as its own issue.
-                    if ($locked[$parentAssetId]['parentAssetID'] !== null) {
-                        return 'The chosen parent is itself a component of another kit — kits are only one level deep.';
+                    //    each passed them and made a loop (measured), and a loan
+                    //    requested a moment ago was missed. Every other writer of
+                    //    parentAssetID (createAsset(), updateAsset()) takes the
+                    //    same two locks and asks the same rule (#1059).
+                    $why = self::whyParentRefused($db, $childAssetId, $parentAssetId, $locked[$parentAssetId], $siteId);
+                    if ($why !== '') {
+                        return $why;
                     }
                     if ($locked[$childAssetId]['parentAssetID'] !== null) {
                         return 'That asset is already part of a kit — detach it first.';
                     }
-                    $kids = $db->prepare('SELECT COUNT(*) AS `n` FROM `tblAssets` WHERE `parentAssetID` = ? AND `siteID` = ? AND `isDeleted` = 0');
-                    $kids->bind_param('ii', $childAssetId, $siteId);
-                    $kids->execute();
-                    $hasKids = (int) ($kids->get_result()->fetch_assoc()['n'] ?? 0) > 0;
-                    $kids->close();
-                    if ($hasKids === true) {
-                        return "That asset already has its own components, so it can't become a component of another kit.";
+                    if (self::hasOpenLoan($db, $childAssetId, $siteId) === true) {
+                        return self::KIT_ATTACH_ON_LOAN_WORDS;
                     }
                     $stmt = $db->prepare(
                         'UPDATE tblAssets SET parentAssetID = ? WHERE assetID = ? AND siteID = ? AND parentAssetID IS NULL'
@@ -5503,35 +5655,39 @@ class AssetRegister
         $siteId = Site::id();
         $db = App::db();
 
-        // 🚦 Same open-loan guard as attachToKit() — see method doc.
-        $openPlaceholders = implode(', ', array_fill(0, count(self::LOAN_OPEN_STATUSES), '?'));
-        $openStmt = $db->prepare(
-            'SELECT 1 FROM tblAssetLoans WHERE assetID = ? AND siteID = ? AND status IN (' . $openPlaceholders . ') LIMIT 1'
-        );
-        if ($openStmt !== false) {
-            $openTypes = 'ii' . str_repeat('s', count(self::LOAN_OPEN_STATUSES));
-            $openStmt->bind_param($openTypes, $childAssetId, $siteId, ...self::LOAN_OPEN_STATUSES);
-            $openStmt->execute();
-            $hasOpenLoan = $openStmt->get_result()->fetch_assoc() !== null;
-            $openStmt->close();
-            if ($hasOpenLoan === true) {
-                return ['ok' => false, 'msg' => "That asset has an open loan and can't be detached right now."];
-            }
-        }
-
         $oldParentId = (int) $child['parentAssetID'];
 
-        $stmt = $db->prepare(
-            'UPDATE tblAssets SET parentAssetID = NULL WHERE assetID = ? AND siteID = ? AND parentAssetID IS NOT NULL'
-        );
-        if ($stmt === false) {
-            error_log('AssetRegister::detachFromKit() prepare failed: ' . $db->error);
+        // 🚦 The open-loan question is asked inside the transaction, after the
+        //    component's lock (#1056): a kit checkout, or a loan request, that
+        //    committed while this waited is seen, and the component is not
+        //    taken out from under it. The lock is "lock if live" — a component
+        //    deleted meanwhile is detached as before (see above), not refused.
+        try {
+            $affected = self::withLiveAssetsLocked($db, [], $siteId,
+                static function (array $locked) use ($db, $childAssetId, $siteId, &$oldParentId): int|string {
+                    if (self::hasOpenLoan($db, $childAssetId, $siteId) === true) {
+                        return "That asset has an open loan and can't be detached right now.";
+                    }
+                    if (isset($locked[$childAssetId]['parentAssetID']) === true) {
+                        $oldParentId = (int) $locked[$childAssetId]['parentAssetID'];
+                    }
+                    $stmt = $db->prepare(
+                        'UPDATE tblAssets SET parentAssetID = NULL WHERE assetID = ? AND siteID = ? AND parentAssetID IS NOT NULL'
+                    );
+                    $stmt->bind_param('ii', $childAssetId, $siteId);
+                    $stmt->execute();
+                    $n = $stmt->affected_rows;
+                    $stmt->close();
+
+                    return $n;
+                }, [$childAssetId]);
+        } catch (\Throwable $e) {
+            error_log('AssetRegister::detachFromKit() failed: ' . $e->getMessage());
             return ['ok' => false, 'msg' => 'Could not detach that component — please try again.'];
         }
-        $stmt->bind_param('ii', $childAssetId, $siteId);
-        $stmt->execute();
-        $affected = $stmt->affected_rows;
-        $stmt->close();
+        if (is_string($affected) === true) {
+            return ['ok' => false, 'msg' => $affected];
+        }
         if ($affected <= 0) {
             return ['ok' => false, 'msg' => 'Could not detach that component — it may have changed since you loaded this page.'];
         }
@@ -5648,8 +5804,6 @@ class AssetRegister
         $swept   = [];
         $skipped = [];
 
-        $openPlaceholders = implode(', ', array_fill(0, count(self::LOAN_OPEN_STATUSES), '?'));
-
         // ➕ Added to the kit after loanCheckout() read the list: not locked
         //    here, so not swept (locking it now would be out of order).
         $listed = array_map(static fn (array $c): int => (int) $c['assetID'], $components);
@@ -5684,19 +5838,9 @@ class AssetRegister
             }
 
             // 🚦 Re-check no open loan — see method doc on why kitChildren()'s
-            // own status column alone isn't trusted for this.
-            $openStmt = $db->prepare(
-                'SELECT 1 FROM tblAssetLoans WHERE assetID = ? AND siteID = ? AND status IN (' . $openPlaceholders . ') LIMIT 1'
-            );
-            if ($openStmt === false) {
-                throw new \RuntimeException('cascadeKitCheckout() prepare (open-loan probe) failed: ' . $db->error);
-            }
-            $openTypes = 'ii' . str_repeat('s', count(self::LOAN_OPEN_STATUSES));
-            $openStmt->bind_param($openTypes, $childAssetId, $siteId, ...self::LOAN_OPEN_STATUSES);
-            $openStmt->execute();
-            $hasOpenLoan = $openStmt->get_result()->fetch_assoc() !== null;
-            $openStmt->close();
-            if ($hasOpenLoan === true) {
+            // own status column alone isn't trusted for this. The component's
+            // row is already locked (loanCheckout()).
+            if (self::hasOpenLoan($db, $childAssetId, $siteId) === true) {
                 $skipped[] = $childName . ' (already on loan)';
                 continue;
             }
@@ -10948,41 +11092,43 @@ class AssetRegister
         $db     = App::db();
         $siteId = Site::id();
 
-        // 🚦 No open loan already in flight — mirrors createLoanRequest()'s
-        // own "one unresolved loan at a time per asset" guard (class
-        // header point 5). Only reached by a real, non-confidential,
-        // loanable-status asset, so revealing "already checked out" here
-        // is not itself an oracle for confidentiality.
-        $openPlaceholders = implode(', ', array_fill(0, count(self::LOAN_OPEN_STATUSES), '?'));
-        $openStmt = $db->prepare(
-            'SELECT 1 FROM tblAssetLoans WHERE assetID = ? AND siteID = ? AND status IN (' . $openPlaceholders . ') LIMIT 1'
-        );
-        if ($openStmt !== false) {
-            $openTypes = 'ii' . str_repeat('s', count(self::LOAN_OPEN_STATUSES));
-            $openStmt->bind_param($openTypes, $assetId, $siteId, ...self::LOAN_OPEN_STATUSES);
-            $openStmt->execute();
-            $hasOpenLoan = $openStmt->get_result()->fetch_assoc() !== null;
-            $openStmt->close();
-            if ($hasOpenLoan === true) {
-                return ['ok' => false, 'msg' => 'That item is already checked out.'];
-            }
+        // 🚦 Only reached by a real, non-confidential, loanable-status asset, so
+        //    revealing "already checked out" is not itself an oracle for
+        //    confidentiality. Asked again under the lock below (#1056).
+        if (self::hasOpenLoan($db, $assetId, $siteId) === true) {
+            return ['ok' => false, 'msg' => 'That item is already checked out.'];
         }
 
-        $conditionOut = (string) $asset['conditionState'];
-        if (in_array($conditionOut, self::CONDITION_STATES, true) === false) {
-            $conditionOut = 'good';
-        }
-
-        $newLoanId  = 0;
+        $conditionOut = 'good';
+        $newLoanId    = 0;
         $newStatus  = 'on-loan';
         // 🗑️🔒 The transaction is the one self::withLiveAssetLocked() opens
         //    (#1047): the asset's row is locked first and the item is handed
         //    over only while it is still there, so one deleted while this
         //    waited gets the same "Item not found." as one deleted earlier.
         //    Any throw rolls the loan and the status back together.
+        //    Status, "confidential" and "already on loan" are asked again from
+        //    the locked row (#1056): two people at two kiosks, or a manager
+        //    marking the item broken or confidential a moment ago, must not be
+        //    overtaken by the answers read above.
         try {
             $live = self::withLiveAssetLocked($db, $assetId, $siteId,
-                static function (array $locked) use ($db, $siteId, $assetId, $kioskUserId, $conditionOut, $newStatus, &$newLoanId): bool {
+                static function (array $locked) use ($db, $siteId, $assetId, $kioskUserId, &$conditionOut, $newStatus, &$newLoanId): bool|string {
+                    // Confidential FIRST: nothing about a confidential item's
+                    // loans is ever told. Then "already checked out" before the
+                    // status, so the second of two kiosks is told why.
+                    if ((int) $locked['isConfidential'] === 1) {
+                        return "That item isn't available to check out here.";
+                    }
+                    if (self::hasOpenLoan($db, $assetId, $siteId) === true) {
+                        return 'That item is already checked out.';
+                    }
+                    if (in_array((string) $locked['status'], ['in-service', 'in-storage'], true) === false) {
+                        return "That item isn't available to check out here.";
+                    }
+                    if (in_array((string) $locked['conditionState'], self::CONDITION_STATES, true) === true) {
+                        $conditionOut = (string) $locked['conditionState'];
+                    }
                     $stmt = $db->prepare(
                         'INSERT INTO tblAssetLoans '
                         . '(siteID, assetID, direction, counterpartyType, counterpartyUserID, status, '
@@ -11016,6 +11162,9 @@ class AssetRegister
         }
         if ($live === null) {
             return ['ok' => false, 'msg' => 'Item not found.'];
+        }
+        if (is_string($live) === true) {
+            return ['ok' => false, 'msg' => $live]; // refused under the lock, nothing written
         }
 
         self::audit(
@@ -11067,7 +11216,7 @@ class AssetRegister
         $siteId = Site::id();
 
         $stmt = $db->prepare(
-            'SELECT l.loanID FROM tblAssetLoans l '
+            'SELECT l.loanID, l.parentLoanID FROM tblAssetLoans l '
             . 'JOIN tblAssets a ON a.assetID = l.assetID '
             . "WHERE l.assetID = ? AND l.siteID = ? AND l.counterpartyUserID = ? "
             . "AND l.direction = 'out' AND l.status = 'active' AND a.isConfidential = 0 "
@@ -11092,36 +11241,53 @@ class AssetRegister
             $condition = 'good';
         }
 
-        App::beginTransaction();
+        // 🔢 One lock order (#1060): the asset's row is locked FIRST, then the
+        //    loan is written — the order loanCheckin() takes. This used to write
+        //    the loan first, so a manager's check-in and a kiosk check-in of the
+        //    same loan each held one and waited for the other, and the database
+        //    killed one. A kit's components are locked in the same call, lowest
+        //    number first, as loanCheckin() does; all "lock if live", because
+        //    ending a loan is never refused for a deleted asset.
+        $kioskLock = [$assetId];
+        if ($loan['parentLoanID'] === null) {
+            foreach (self::activeKitChildLoans($loanId, $siteId) as $childLoan) {
+                $kioskLock[] = (int) $childLoan['assetID'];
+            }
+        }
         try {
-            $updStmt = $db->prepare(
-                "UPDATE tblAssetLoans SET status = 'returned', dateIn = NOW(), conditionIn = ? "
-                . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status = 'active'"
-            );
-            if ($updStmt === false) {
-                throw new \RuntimeException('Failed to prepare kiosk checkin: ' . $db->error);
-            }
-            $updStmt->bind_param('siii', $condition, $loanId, $assetId, $siteId);
-            $updStmt->execute();
-            $affected = $updStmt->affected_rows;
-            $updStmt->close();
-            if ($affected <= 0) {
-                throw new \RuntimeException('Loan row did not update — status already changed');
-            }
+            $done = self::withLiveAssetsLocked($db, [], $siteId,
+                static function (array $locked) use ($db, $condition, $loanId, $assetId, $siteId): bool {
+                    $updStmt = $db->prepare(
+                        "UPDATE tblAssetLoans SET status = 'returned', dateIn = NOW(), conditionIn = ? "
+                        . " WHERE loanID = ? AND assetID = ? AND siteID = ? AND status = 'active'"
+                    );
+                    if ($updStmt === false) {
+                        throw new \RuntimeException('Failed to prepare kiosk checkin: ' . $db->error);
+                    }
+                    $updStmt->bind_param('siii', $condition, $loanId, $assetId, $siteId);
+                    $updStmt->execute();
+                    $affected = $updStmt->affected_rows;
+                    $updStmt->close();
+                    if ($affected <= 0) {
+                        throw new \RuntimeException('Loan row did not update — status already changed');
+                    }
 
-            $inService = 'in-service';
-            $assetStmt = $db->prepare('UPDATE tblAssets SET status = ?, conditionState = ? WHERE assetID = ? AND siteID = ?');
-            if ($assetStmt === false) {
-                throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
-            }
-            $assetStmt->bind_param('ssii', $inService, $condition, $assetId, $siteId);
-            $assetStmt->execute();
-            $assetStmt->close();
+                    $inService = 'in-service';
+                    $assetStmt = $db->prepare('UPDATE tblAssets SET status = ?, conditionState = ? WHERE assetID = ? AND siteID = ?');
+                    if ($assetStmt === false) {
+                        throw new \RuntimeException('Failed to prepare asset status update: ' . $db->error);
+                    }
+                    $assetStmt->bind_param('ssii', $inService, $condition, $assetId, $siteId);
+                    $assetStmt->execute();
+                    $assetStmt->close();
 
-            App::commit();
+                    return true;
+                }, $kioskLock);
         } catch (\Throwable $e) {
-            App::rollback();
             error_log('AssetRegister::kioskCheckin() failed: ' . $e->getMessage());
+            return ['ok' => false, 'msg' => 'Could not check in this item — it may have already changed state.'];
+        }
+        if ($done !== true) {
             return ['ok' => false, 'msg' => 'Could not check in this item — it may have already changed state.'];
         }
 

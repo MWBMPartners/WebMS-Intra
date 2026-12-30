@@ -109,7 +109,7 @@ $feedIds = [];
 $stmt = $db->prepare(sprintf(
     'SELECT e.eventID, e.eventName, e.eventSlug, e.startDateTime, e.endDateTime, '
     . 'e.timezone, e.isAllDay, e.locationName, e.status, %s, e.isFeatured, '
-    . 'e.locationAddress, e.locationGeoLat, e.locationGeoLng, e.locationW3W, '
+    . 'e.locationAddress, e.locationGeoLat, e.locationGeoLng, e.locationW3W, e.locationNotAHome, '
     . 'c.categoryName, t.typeName, e.externalFeedID, %s '
     . 'FROM tblEvents e '
     . 'LEFT JOIN tblEventCategories c ON c.categoryID = e.categoryID '
@@ -130,6 +130,9 @@ if ($stmt !== false) {
         //    location object below is built from them, then say so. The
         //    number comes back as 1 or 0, never true/false.
         $row = EventVisibility::redact($row, (int) $row['canSeeFull'] === 1);
+        // 🏠 #1113: the mark says something about the place, so a caller sent
+        //    no place (details limited) is told 0.
+        $row['locationNotAHome'] = (int) $row['canSeeFull'] === 1 ? (int) $row['locationNotAHome'] : 0;
         $row['imported'] = $row['externalFeedID'] !== null;
         $feedIds[]       = $row['externalFeedID'];
         unset($row['externalFeedID'], $row['canSeeFull']);

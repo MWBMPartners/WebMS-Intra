@@ -6,6 +6,7 @@
  * -----------------------------------------------------------------------------
  * Sends HTML email notifications at each stage of the expense workflow:
  *   - On submission: notify dept approvers + treasury
+ *   - On submission: tell the claimant it arrived (#841, `expenseReceived`)
  *   - On approval: notify claimant + treasury
  *   - On rejection: notify claimant + approvers
  *   - On withdrawal: notify dept approvers
@@ -40,7 +41,7 @@ class ExpenseMailer
      * 📧 Send notification for a workflow event.
      *
      * @param int    $claimID  The expense claim ID
-     * @param string $event    One of: submitted, changed, needs_treasurer, approved, rejected, withdrawn, reimbursed
+     * @param string $event    One of: received, submitted, changed, needs_treasurer, approved, rejected, withdrawn, reimbursed
      * @param array  $extra    Optional extra data (e.g. approver name, comments)
      */
     public static function notify(int $claimID, string $event, array $extra = []): void
@@ -62,7 +63,7 @@ class ExpenseMailer
         // 📋 Fetch claim details
         $siteId = Site::id();
         $stmt = $mysqli->prepare(
-            'SELECT EC.*, U.fullName AS claimantName, U.emailAddress AS claimantEmail, D.deptName '
+            'SELECT EC.*, U.fullName AS claimantName, U.emailAddress AS claimantEmail, U.notifyPrefs AS claimantPrefs, D.deptName '
             . 'FROM tblExpenseClaims EC '
             . 'JOIN tblUsers U ON U.userID = EC.userID '
             . 'JOIN tblDepts D ON D.deptID = EC.deptID '
@@ -106,6 +107,25 @@ class ExpenseMailer
         $claimDate  = date('j M Y', strtotime($claim['claimDate']));
 
         switch ($event) {
+            case 'received':
+                // 📧 To the claimant only (#841), who can switch it off on the
+                //    Notifications page. No answer stored means yes. No PDF:
+                //    the claimant has the claim page, which the link opens.
+                if (WebPush::notifyPrefAllows($claim['claimantPrefs'] === null ? null : (string) $claim['claimantPrefs'], 'expenseReceived') === false) {
+                    return;
+                }
+                $recipients = [$claim['claimantEmail']];
+                $subject    = '[' . $siteName . '] Expense Claim #' . $claimID . ' received';
+                $pdfPath    = null;
+                $body       = self::buildHtml(
+                    'Expense Claim Received',
+                    '<p>Your expense claim has arrived and is waiting for a decision.</p>'
+                    . self::claimSummaryHtml($claimID, $claimTitle, $claimant, $dept, $total, $claimDate)
+                    . self::linkHtml('expenses/view?id=' . $claimID, 'View Claim', $siteId)
+                    . '<p>You can stop these messages on your Notifications page.</p>'
+                );
+                break;
+
             case 'submitted':
                 // 📧 Notify dept approvers + treasury.
                 //    #545: this is the one message that ASKS FOR A DECISION

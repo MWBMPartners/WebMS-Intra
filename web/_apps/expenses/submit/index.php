@@ -247,7 +247,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <p class="text-muted" id="your-claims-none">You have not made any expense claims here yet. When you submit one with the form below, it will be listed here.</p>
     <?php else: ?>
         <p class="small text-secondary mb-2">
-            Open a claim to see its receipts, approvals and any comments. From a claim's own page you can change it while nobody has decided on it, and withdraw it while it is still pending.
+            Open a claim to see its receipts, approvals and any comments. From a claim's own page you can change it or add a receipt while nobody has decided on it, and withdraw it while it is still pending.
         </p>
         <div class="portal-data-list" id="your-claims-list">
             <div class="portal-data-row portal-data-header d-none d-md-flex">

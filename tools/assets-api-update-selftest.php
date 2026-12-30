@@ -52,6 +52,11 @@
  *      written, and the asset list the person lands on SAYS the asset could
  *      not be found and nothing changed (the list printed no message at all
  *      until #1031, so that sentence used to be lost);
+ *   K  (#1059) the one-level kit rule over the API (create and update) and
+ *      the edit page: itself, unknown, a component and an asset with parts are
+ *      refused with words; an unchanged parent never is; and the rule is asked
+ *      again under both rows' locks (raced, then proved by taking that second
+ *      ask out of the server's COPY of the class);
  *   Z  no PHP error in the server's log, and (Z2) after the tidy-up every
  *      table holds exactly as many rows as before the run.
  *
@@ -294,6 +299,8 @@ $state['proc'] = proc_open(
         '-d', 'session.save_path=' . $child . $sep . 'sessions',
         '-d', 'error_log=' . $child . $sep . 'php-errors.log',
         '-d', 'log_errors=1', '-d', 'display_errors=0', '-d', 'max_execution_time=120',
+        // Section P plants faults in the COPY of web/, which must be read afresh.
+        '-d', 'opcache.enable=0',
         '-S', '127.0.0.1:' . $port,
         '-t', $child . $sep . 'web' . $sep . 'public_html',
         $child . $sep . 'router.php',
@@ -477,9 +484,9 @@ $holdAsset = static function (int $id) use ($dbHost, $dbUser, $dbPass, $dbName, 
  *
  * @return array{seen: bool, status: int, body: string}
  */
-$raceApi = static function (array $body, mysqli $holder, int $assetId, callable $meanwhile) use ($port, $jar, $waitingOnRow): array {
+$raceApi = static function (array $body, mysqli $holder, int $assetId, callable $meanwhile, string $action = 'update') use ($port, $jar, $waitingOnRow): array {
     $multi = curl_multi_init();
-    $req   = curl_init('http://127.0.0.1:' . $port . '/api/assets/update');
+    $req   = curl_init('http://127.0.0.1:' . $port . '/api/assets/' . $action);
     curl_setopt_array($req, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($body),
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-CSRF-TOKEN: ' . (string) ($body['csrf_token'] ?? '')],
         CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar, CURLOPT_TIMEOUT => 60, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*']);
@@ -951,6 +958,147 @@ check('E3 the Save is sent back to the edit page, which sends the person to the 
 $landedAgain = $http('GET', '/assets');
 check('E4 and the message is shown ONCE: the next visit to the list no longer carries it (it is cleared, not left in the session)',
     str_contains(html_entity_decode($landedAgain['body'], ENT_QUOTES, 'UTF-8'), $plain) === false);
+
+// =============================================================================
+// Section K — the one-level kit rule on the API and the edit page (#1059)
+// =============================================================================
+echo "\nSection K — which parent an asset may be given (#1059)\n";
+
+$parentOf = static function (int $id) use ($db): ?int {
+    $v = rows($db, 'SELECT `parentAssetID` AS `p` FROM `tblAssets` WHERE `assetID` = ?', 'i', [$id])[0]['p'] ?? null;
+    return $v === null ? null : (int) $v;
+};
+$setParent = static function (int $child, ?int $parent) use ($db): void {
+    run($db, 'UPDATE `tblAssets` SET `parentAssetID` = ? WHERE `assetID` = ?', 'ii', [$parent, $child]);
+};
+$countNamed = static function (string $name) use ($db): int {
+    return (int) (rows($db, 'SELECT COUNT(*) AS `n` FROM `tblAssets` WHERE `name` = ?', 's', [$name])[0]['n'] ?? 0);
+};
+/** One API request to create or update, with a fresh form token. */
+$api = static function (string $action, array $body) use ($port, $jar, $freshToken): array {
+    $token = $freshToken('/assets/edit');
+    $h = curl_init('http://127.0.0.1:' . $port . '/api/assets/' . $action);
+    curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($body + ['csrf_token' => $token]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-CSRF-TOKEN: ' . $token],
+        CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar, CURLOPT_TIMEOUT => 60, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*']);
+    $answer = (string) curl_exec($h);
+    return ['status' => (int) curl_getinfo($h, CURLINFO_HTTP_CODE), 'body' => $answer, 'message' => (string) (json_decode($answer, true)['message'] ?? '')];
+};
+/** Press Save on the edit page, then read the page the person is sent to. */
+$page = static function (int $id, string $name, string $parent) use ($http, $freshToken): array {
+    $post = ['csrf_token' => $freshToken('/assets/edit'), 'name' => $name, 'parentAssetID' => $parent];
+    if ($id > 0) {
+        $post['assetID'] = (string) $id;
+    }
+    $saved = $http('POST', '/assets/save', $post);
+    $next  = $http('GET', '/assets/edit' . ($id > 0 ? '?id=' . $id : ''));
+    return ['status' => $saved['status'], 'page' => html_entity_decode($next['body'], ENT_QUOTES, 'UTF-8')];
+};
+
+$kit    = $makeAsset(AU_PREFIX . ' P kit', 'EUR');
+$part   = $makeAsset(AU_PREFIX . ' P part', 'EUR');
+$single = $makeAsset(AU_PREFIX . ' P single', 'EUR');
+$other  = $makeAsset(AU_PREFIX . ' P other', 'EUR');
+$setParent($part, $kit);
+
+$refused = [
+    'K1 itself'                                => [$single, $single, 'An asset cannot be a component of itself.'],
+    'K2 an unknown asset'                      => [$single, 999999999, 'The chosen parent was not found.'],
+    'K3 a component of another kit'            => [$single, $part, 'The chosen parent is itself a component of another kit — kits are only one level deep.'],
+    'K4 any parent for an asset that has parts' => [$kit, $other, "That asset already has its own components, so it can't become a component of another kit."],
+];
+foreach ($refused as $label => [$child, $parent, $words]) {
+    $was = $parentOf($child);
+    $a   = $api('update', ['assetID' => $child, 'parentAssetID' => $parent, 'manufacturer' => 'P-MARK']);
+    check($label . ': the API refuses with 400 and says why, and writes nothing',
+        $a['status'] === 400 && $a['message'] === $words && $parentOf($child) === $was && ($assetRow($child)['manufacturer'] ?? '') !== 'P-MARK',
+        'HTTP ' . $a['status'] . ' ' . mb_substr($a['body'], 0, 200));
+    $name = (string) ($assetRow($child)['name'] ?? '');
+    $b    = $page($child, $name . ' saved', (string) $parent);
+    check($label . ': the edit page says why, says nothing was saved, and writes nothing',
+        $b['status'] === 302 && str_contains($b['page'], $words . ' Nothing was saved.') === true
+        && $parentOf($child) === $was && ($assetRow($child)['name'] ?? '') === $name,
+        'HTTP ' . $b['status'] . '; parent ' . var_export($parentOf($child), true));
+}
+
+foreach (['K5 a parent that is a component' => [$part, 'The chosen parent is itself a component of another kit — kits are only one level deep.'],
+    'K6 an unknown parent' => [999999999, 'The chosen parent was not found.']] as $label => [$parent, $words]) {
+    $name = AU_PREFIX . ' P new ' . $parent;
+    $a    = $api('create', ['name' => $name, 'parentAssetID' => $parent]);
+    check($label . ': the API will not create the asset, and says why',
+        $a['status'] === 400 && $a['message'] === $words && $countNamed($name) === 0, 'HTTP ' . $a['status'] . ' ' . mb_substr($a['body'], 0, 200));
+    $b = $page(0, $name, (string) $parent);
+    check($label . ': the edit page will not create it either, and says why',
+        str_contains($b['page'], $words . ' Nothing was saved.') === true && $countNamed($name) === 0, 'HTTP ' . $b['status']);
+}
+
+$a = $api('update', ['assetID' => $single, 'parentAssetID' => 'the kit']);
+check('K7 the API refuses a parentAssetID that is not a number, rather than clearing the parent',
+    $a['status'] === 400 && $a['message'] === 'parentAssetID must be the number of an asset, or null', mb_substr($a['body'], 0, 200));
+
+$a = $api('update', ['assetID' => $single, 'parentAssetID' => $kit]);
+check('K8 the premise: an ordinary parent IS accepted by the API', $a['status'] === 200 && $parentOf($single) === $kit, mb_substr($a['body'], 0, 200));
+$a = $api('update', ['assetID' => $single, 'parentAssetID' => null]);
+check('K9 and null takes it out of the kit', $a['status'] === 200 && $parentOf($single) === null, mb_substr($a['body'], 0, 200));
+$b = $page($single, AU_PREFIX . ' P single', (string) $kit);
+check('K10 an ordinary parent is accepted by the edit page', str_contains($b['page'], 'Nothing was saved') === false && $parentOf($single) === $kit, 'HTTP ' . $b['status']);
+$name = AU_PREFIX . ' P made in kit';
+$a    = $api('create', ['name' => $name, 'parentAssetID' => $kit]);
+check('K11 the API creates an asset straight into a kit', $countNamed($name) === 1 && $a['status'] < 300, 'HTTP ' . $a['status'] . ' ' . mb_substr($a['body'], 0, 200));
+
+// An OLD record that already breaks the rule (the kit is itself inside another
+// asset): saving its part again with the SAME parent must still work.
+$setParent($kit, $other);
+$a = $api('update', ['assetID' => $part, 'parentAssetID' => $kit, 'manufacturer' => 'P-KEPT']);
+check('K12 an UNCHANGED parent is never refused by the API, even where the old record breaks the rule',
+    $a['status'] === 200 && $parentOf($part) === $kit && ($assetRow($part)['manufacturer'] ?? '') === 'P-KEPT', mb_substr($a['body'], 0, 200));
+$b = $page($part, AU_PREFIX . ' P part again', (string) $kit);
+check('K13 nor by the edit page', str_contains($b['page'], 'Nothing was saved') === false && $parentOf($part) === $kit
+    && ($assetRow($part)['name'] ?? '') === AU_PREFIX . ' P part again', 'HTTP ' . $b['status']);
+$setParent($kit, null);
+
+// 🔒 The rule is asked AGAIN under both rows' locks: the chosen parent becomes a
+//    component while the request is waiting. Run with the portal as it is, then
+//    with that second ask taken out of the COPY, which must let it through.
+$underLock = static function (bool $parentFirst, string $action) use ($db, $makeAsset, $holdAsset, $raceApi, $freshToken, $parentOf, $countNamed): array {
+    static $n = 0;
+    $n++;
+    $first  = $makeAsset(AU_PREFIX . ' P lock a' . $n, 'EUR');
+    $second = $makeAsset(AU_PREFIX . ' P lock b' . $n, 'EUR');
+    $grand  = $makeAsset(AU_PREFIX . ' P lock c' . $n, 'EUR');
+    [$parent, $child] = $parentFirst === true ? [$first, $second] : [$second, $first];
+    $name = AU_PREFIX . ' P lock new ' . $n;
+    $body = $action === 'update'
+        ? ['assetID' => $child, 'parentAssetID' => $parent] : ['name' => $name, 'parentAssetID' => $parent];
+    $body['csrf_token'] = $freshToken('/assets/edit');
+    $holder = $holdAsset($parent);
+    $r = $raceApi($body, $holder, $parent, static function () use ($holder, $parent, $grand): void {
+        $holder->query('UPDATE `tblAssets` SET `parentAssetID` = ' . (int) $grand . ' WHERE `assetID` = ' . (int) $parent);
+        $holder->commit();
+        $holder->close();
+    }, $action);
+    $r['written'] = $action === 'update' ? $parentOf($child) === $parent : $countNamed($name) === 1;
+    return $r;
+};
+$lockCases = ['K14 update, parent has the lower number' => [true, 'update'], 'K15 update, parent has the higher number' => [false, 'update'],
+    'K16 create' => [true, 'create']];
+foreach ($lockCases as $label => [$parentFirst, $action]) {
+    $r = $underLock($parentFirst, $action);
+    check($label . ': the request waited, the parent became a component, and the answer is 400 with the kit words and nothing written',
+        $r['seen'] === true && $r['status'] === 400 && str_contains($r['body'], 'only one level deep') === true && $r['written'] === false,
+        'seen ' . var_export($r['seen'], true) . '; HTTP ' . $r['status'] . ' ' . mb_substr($r['body'], 0, 200));
+}
+$coreCopy = $state['child'] . $sep . 'web' . $sep . '_core' . $sep . 'AssetRegister.php';
+$original = (string) file_get_contents($coreCopy);
+$planted = preg_replace('/self::whyParentRefused\(\$db,/', "(static fn (...\$x): string => '')(\$db,", $original, -1, $plantCount);
+file_put_contents($coreCopy, (string) $planted);
+foreach ($lockCases as $label => [$parentFirst, $action]) {
+    $r = $underLock($parentFirst, $action);
+    check($label . ' PLANTED (the rule under the locks taken out): the write goes through, so the check above can fail',
+        $plantCount >= 2 && $r['seen'] === true && $r['written'] === true,
+        'planted ' . $plantCount . '; seen ' . var_export($r['seen'], true) . '; HTTP ' . $r['status'] . ' ' . mb_substr($r['body'], 0, 200));
+}
+file_put_contents($coreCopy, $original);
 
 // ── The server's own log: a PHP fault on any request above would be here ────
 $serverErrors = is_file($child . $sep . 'php-errors.log') === true ? trim((string) file_get_contents($child . $sep . 'php-errors.log')) : '';

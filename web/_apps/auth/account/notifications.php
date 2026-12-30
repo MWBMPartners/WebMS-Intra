@@ -8,7 +8,7 @@
  *
  *   • Weekly email digest
  *   • Per-category event reminders (calendar)
- *   • Expense workflow updates (approver decisions, treasury, withdrawal)
+ *   • "Your expense claim arrived" (#841, `expenseReceived`)
  *   • Prayer-request moderation (for moderators)
  *   • Announcement notifications
  *   • Task reminders / Rota duty reminders (gap #439, cron/user-reminders)
@@ -104,6 +104,7 @@ $defaults = [
     'emailDigest'           => true,
     'eventReminders'        => true,
     'eventRsvpConfirmation' => true,
+    'expenseReceived'       => true,
     'expenseStatusUpdates'  => true,
     'expenseApproverNudges' => true,
     'announcementsNew'      => true,
@@ -177,6 +178,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 //    'device'. Each choice was checked against the code that really sends it:
 //    eventReminders (cron/event-reminders.php), taskReminders and
 //    rotaReminders (cron/user-reminders.php), rotaSwaps (RotaSwaps),
+//    expenseReceived (ExpenseMailer),
 //    givingStatements (Giving) and approvalRequests (Workflow and
 //    ImportNotifier) all send an e-mail; pushLivestream,
 //    pushServiceReminders and pushApprovals are browser push messages to the
@@ -225,7 +227,8 @@ $switchRow = static function (string $key, string $label, string $helpText, stri
     <?php
     // 🧹 Three whole cards were removed here on 29 October 2026 (#569, #662):
     //    "Email digest", "Expenses" and "Other", together with the RSVP
-    //    confirmation switch in Events below.
+    //    confirmation switch in Events below. (There is an "Expenses" card
+    //    again since #841; its one switch IS read, by ExpenseMailer.)
     //
     //    Every switch on them was SAVED AND NEVER READ. Measured, not assumed:
     //    nothing under web/_core or web/_apps/cron — the only places anything
@@ -275,6 +278,15 @@ $switchRow = static function (string $key, string $label, string $helpText, stri
             //    key, so removing the switch would leave members unable to
             //    change a choice that still takes effect.
             ?>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header"><h2 class="h6 mb-0">Expenses</h2></div>
+        <div class="card-body">
+            <?php // #841: read by ExpenseMailer's `received` e-mail. The other expense
+                  //    e-mails have no switch (#662). ?>
+            <?php echo $switchRow('expenseReceived', 'Your expense claim arrived', 'An e-mail confirming that a claim you sent has arrived. Sent only where your organisation has expense e-mails switched on.', 'email'); ?>
         </div>
     </div>
 

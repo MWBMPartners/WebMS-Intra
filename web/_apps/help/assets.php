@@ -169,6 +169,10 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <li><strong>Lending out</strong> — you own the item and someone else (a person or another organisation) wants to use it.</li>
         <li><strong>Borrowing in</strong> — you're temporarily using something that belongs to somebody else.</li>
     </ul>
+    <p>
+        An item can only have one loan open at a time. Items that belong together can be made into a
+        <strong>kit</strong>. A kit holds single items. A kit cannot go inside another kit.
+    </p>
     <p>Either way, a loan follows the same simple lifecycle:</p>
 
     <div class="row g-3 mb-3">

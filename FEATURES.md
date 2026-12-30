@@ -1591,6 +1591,12 @@ When these merge, the 🛠️ markers above flip to ✅ without further edits to
 
 ---
 
+## Added in 1.7.0
+
+- Expenses: add a forgotten receipt while the claim is undecided; "claim received" e-mail to the claimant (on by default, each member can switch it off).
+- Events: the exact map pin is published only for places marked public (signed-in members still see it on the event page); events API field `locationNotAHome`.
+- Equipment: one open loan per item; one-level kits enforced on every way of setting a parent.
+
 ## Tracked but not started
 
 | Issue | Scope |

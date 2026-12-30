@@ -150,7 +150,7 @@
 declare(strict_types=1);
 
 /** How many checks a full run makes. A different number means a block was skipped or ran twice. */
-const EXPECTED_CHECKS = 201;
+const EXPECTED_CHECKS = 236;
 
 $sep  = DIRECTORY_SEPARATOR;
 $repo = dirname(__DIR__);
@@ -1058,7 +1058,7 @@ check('B12 ...naming the wrong kind with its reason',
 check('B13 ...NOT naming the good file, which was attached', str_contains($b['message'], 'ZZ-GOOD'), false);
 check('B14 ...and NOT reporting the empty slot (a file box with nothing chosen sends one)',
     str_contains($b['message'], 'a file with no name'), false);
-check('B15 ...and saying how to add them', str_contains($b['message'], 'withdraw the claim from its own page'), true);
+check('B15 ...and saying how to add them', str_contains($b['message'], 'then open the claim and add them there, as long as nobody has approved or declined it yet'), true);
 $act = $db->query("SELECT activityDescription FROM tblActivityLogs WHERE userID = {$userId} AND activityType = 'ExpenseSubmit' ORDER BY logID DESC LIMIT 1")->fetch_assoc();
 check('B16 the activity record counts what was not attached',
     str_contains((string) ($act['activityDescription'] ?? ''), '2 file(s) not attached'), true);
@@ -1465,6 +1465,11 @@ $k0 = $submit('P649 K0 control', [['files[]', 'Control ZZ-K0.png', $png]]);
 check('K05b the premise: on a CONFIRMED save in this same set-up, the approvers\' e-mail step RUNS (an attempt is recorded)',
     [$k0['alert'], $approverMailFor((int) ($k0['claim']['claimID'] ?? 0)) >= 1], ['success', true]);
 
+// What the claimant reads when nothing can be told (#868 added the sentence about adding a receipt later).
+$notConfirmed = R::unconfirmedMessage(false, 0, [])['message'];
+check('K00b (#868) ...which begins with the fixed warning and says a receipt can be added to a listed claim',
+    [str_starts_with($notConfirmed, R::MSG_SAVE_NOT_CONFIRMED), str_contains($notConfirmed, 'you can add one there while nobody has decided on the claim')], [true, true]);
+
 // K1: the server commits; the portal never hears it.
 file_put_contents($arm, 'forward');
 $errBefore = $lastErrorId();
@@ -1513,7 +1518,7 @@ check('K07 the premise: COMMIT forwarded, and the portal\'s new connection refus
 check('K08 the server did save it, with its receipt row', [$k2['claim'] !== null, count($k2['rows'])], [true, 1]);
 check('K09 THE FILE IS KEPT', is_file($receipts . $sep . $k2Stored), true);
 check('K10 the claimant is told it is NOT KNOWN, and to look before submitting again',
-    [$k2['alert'], $k2['message']], ['danger', R::MSG_SAVE_NOT_CONFIRMED]);
+    [$k2['alert'], $k2['message']], ['danger', $notConfirmed]);
 check('K11 with no database to write to, the kept file is named in PHP\'s own log by its PATH, never the claimant\'s name (#714)',
     str_contains($phpLog, 'was KEPT: ') && str_contains($phpLog, $k2Stored) && str_contains($phpLog, 'ZZ-K2') === false, true);
 $k2Pdf = $pdfs . $sep . 'claim_' . (int) ($k2['claim']['claimID'] ?? 0) . '_pending.pdf';
@@ -1537,7 +1542,7 @@ check('K14 THE FILE IS STILL KEPT — the portal cannot know, and never deletes 
 check('K15 ...and it is logged by its path so an administrator can remove it',
     count($k3Kept) === 1 && str_contains((string) ($k3Kept[0]['errorDetail'] ?? ''), (string) ($k3New[0] ?? '-')), true);
 check('K16 the claimant is told it is not known, never that it failed or saved',
-    [$k3['alert'], $k3['message']], ['danger', R::MSG_SAVE_NOT_CONFIRMED]);
+    [$k3['alert'], $k3['message']], ['danger', $notConfirmed]);
 check('K16b (#869) THE PDF IS KEPT TOO, though no claim was saved — the same stated cost: an orphan, which the portal cannot know is one',
     count($k3NewPdf), 1);
 check('K16c (#869) ...and it is logged by its path, under its own code, so an administrator can remove it',
@@ -1561,7 +1566,43 @@ check('K17 the premise: the new connection was held in silence', str_contains($p
 check('K18 THE REQUEST STILL ENDED within 20 seconds (the new connection\'s 3-second read deadline; without it nothing ends the wait until this stand-in server gives up at 120 seconds)',
     $took < 20.0, true);
 check('K19 ...with the file kept and "not known" said',
-    [is_file($receipts . $sep . (string) ($k4['rows'][0]['storedFilename'] ?? '-')), $k4['message']], [true, R::MSG_SAVE_NOT_CONFIRMED]);
+    [is_file($receipts . $sep . (string) ($k4['rows'][0]['storedFilename'] ?? '-')), $k4['message']], [true, $notConfirmed]);
+
+// K5 (#868): the same rule for a receipt ADDED LATER. The claim is made first, with the proxy unarmed.
+$addLater = static function (string $title, string $name, string $mode) use ($submit, $http, $tokenOn, $makeRequest, $answerOf, $db, $png, $arm, $folderNow, $refuseNew, &$sentNames): array {
+    $claim = $submit($title, [['files[]', '', '']]);
+    $id    = (int) ($claim['claim']['claimID'] ?? 0);
+    $token = $tokenOn($http('GET', '/expenses/view?id=' . $id)['body']);
+    $sentNames[] = $name;
+    $before = $folderNow();
+    file_put_contents($arm, $mode);
+    $request = $makeRequest('POST', '/expenses/edit/receipt-save?claim=' . $id, ['csrf_token' => $token, 'claimID' => (string) $id], [['files[]', $name, $png]]);
+    $answer  = $answerOf($request, curl_exec($request));
+    @unlink($refuseNew);
+    $page    = $http('GET', '/expenses/view?id=' . $id)['body'];
+    $message = preg_match('#<div class="alert alert-([a-z]+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>\s*(.*?)\s*(?:<button|</div>)#s', $page, $m) === 1
+        ? [$m[1], html_entity_decode($m[2], ENT_QUOTES, 'UTF-8')] : ['', ''];
+    $rows = $db->query("SELECT storedFilename FROM tblExpenseClaimFiles WHERE claimID = {$id} AND stage IS NULL")->fetch_all(MYSQLI_ASSOC);
+    return ['id' => $id, 'alert' => $message[0], 'message' => $message[1], 'rows' => $rows, 'new' => array_values(array_diff($folderNow(), $before))];
+};
+$errBefore = $lastErrorId();
+$k5 = $addLater('P868 K5 committed', 'Added ZZ-K5.png', 'forward');
+check('K20 (#868) a LATER receipt whose commit is never heard: the row is saved and THE FILE IS KEPT',
+    [count($k5['rows']), count($k5['new']), ($k5['rows'][0]['storedFilename'] ?? '-') === ($k5['new'][0] ?? '?')], [1, 1, true]);
+check('K21 ...the claimant told it was added, that the approvers were NOT e-mailed, and not to add it again',
+    [$k5['alert'], str_contains($k5['message'], 'Your receipts were added to claim #' . $k5['id']), str_contains($k5['message'], 'Please do NOT add them again')],
+    ['warning', true, true]);
+check('K22 ...logged by its path', count($keptRows($errBefore)), 1);
+$errBefore = $lastErrorId();
+$k6 = $addLater('P868 K6 never committed', 'Added ZZ-K6.png', 'swallow');
+check('K23 (#868) a LATER receipt whose commit never reached the server: no row, and THE FILE IS STILL KEPT',
+    [count($k6['rows']), count($k6['new'])], [0, 1]);
+check('K24 ...said to be not known, and logged by its path',
+    [$k6['alert'], str_contains($k6['message'], 'It is not known whether your receipts were added to claim #' . $k6['id']), count($keptRows($errBefore))],
+    ['danger', true, 1]);
+foreach ($k6['new'] as $orphan) {
+    @unlink($receipts . $sep . $orphan); // this test's own orphan, by its generated name
+}
 
 // Back to the database directly, and the proxy stopped.
 file_put_contents($credsFile, $credsOriginal);
@@ -1635,7 +1676,7 @@ check('I01 the premise: PHP really dropped one (three receipts kept)', [$i1['cla
 check('I02 THE CLAIMANT IS WARNED, not congratulated', $i1['alert'], 'warning');
 check('I03 ...told PHP\'s own limit and that the rest never arrived (said as certain, because PHP said so)',
     str_contains($i1['message'], 'This server accepts at most 3 files in one submission and more than that were sent, so anything you chose beyond the first 3 never reached the portal'), true);
-check('I04 ...and how to add them', str_contains($i1['message'], 'submit it again with no more than 3 files'), true);
+check('I04 ...and how to add them', str_contains($i1['message'], 'add them there, no more than 3 files at a time'), true);
 check('I05 ...without inventing a name for the dropped file', str_contains($i1['message'], 'ZZ-DROPPED'), false);
 $i2 = $submit('P649 I two files', [['files[]', 'I-one ZZ.png', $png], ['files[]', 'I-two ZZ.png', $png]]);
 check('I06 fewer files than the limit: a plain success, no talk of a limit',
@@ -1835,6 +1876,323 @@ check('S01 both file boxes (the one the script opens, and the one shown with Jav
 check('S02 EACH offers exactly the receipt kinds on RECEIPT_TYPES — Word, Excel, CSV and HEIC included — and no wildcard',
     array_map(static fn (string $a): array => explode(',', html_entity_decode($a, ENT_QUOTES, 'UTF-8')), $sAccept[1]),
     [$acceptWanted, $acceptWanted]);
+
+// ═════════════════════════════════════════════════════════════════════════════
+echo "\nM. #868: a receipt added later, and only while nobody has decided; #841: the claim-received e-mail\n";
+// ═════════════════════════════════════════════════════════════════════════════
+$startServer();
+$waitUp();
+
+$mApproverEmail = 'p868.approver@selftest.invalid';
+$mOtherEmail    = 'p868.other@selftest.invalid';
+$addPerson = static function (string $mail, string $name) use ($db, $siteId, $removeMember): int {
+    $old = $db->prepare('SELECT userID FROM tblUsers WHERE emailAddress = ?');
+    $old->bind_param('s', $mail);
+    $old->execute();
+    foreach ($old->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+        $db->query('DELETE FROM tblUserDepts WHERE userID = ' . (int) $row['userID']);
+        $removeMember((int) $row['userID']);
+    }
+    $old->close();
+    $ins = $db->prepare('INSERT INTO tblUsers (fullName, emailAddress, isActive, isAdmin, createdAt) VALUES (?, ?, 1, 0, NOW())');
+    $ins->bind_param('ss', $name, $mail);
+    $ins->execute();
+    $id = (int) $db->insert_id;
+    $ins->close();
+    $db->query("INSERT IGNORE INTO tblUserSites (siteID, userID, isActive) VALUES ({$siteId}, {$id}, 1)");
+    return $id;
+};
+$mApprover = $addPerson($mApproverEmail, 'P868 Approver');
+$mOther    = $addPerson($mOtherEmail, 'P868 Other Member');
+$db->query("INSERT INTO tblUserDepts (userID, deptID, siteID, isApprover) VALUES ({$mApprover}, {$deptId}, {$siteId}, 1)");
+$state['undo'][] = "DELETE FROM tblUserDepts WHERE userID = {$mApprover}";
+$db->query("UPDATE tblSettings SET settingValue = 'p868@selftest.invalid' WHERE settingID = " . (int) $fromRow['settingID']);
+
+/** Records that an e-mail of this kind about this claim was ATTEMPTED (see $approverMailFor for why three places). */
+$mailAttempts = static function (string $event, string $subjectLike, int $claimId) use ($db): int {
+    $sent   = 'Sent ' . $event . ' email for claim #' . $claimId . ' to %';
+    $failed = 'Failed to send ' . $event . ' email for claim #' . $claimId;
+    $s = $db->prepare(
+        'SELECT (SELECT COUNT(*) FROM tblEmailLog WHERE subject LIKE ?)'
+        . ' + (SELECT COUNT(*) FROM tblActivityLogs WHERE activityDescription LIKE ?)'
+        . ' + (SELECT COUNT(*) FROM tblErrors WHERE errorTitle = ?) AS n'
+    );
+    $s->bind_param('sss', $subjectLike, $sent, $failed);
+    $s->execute();
+    $n = (int) ($s->get_result()->fetch_assoc()['n'] ?? -1);
+    $s->close();
+    return $n;
+};
+$changedFor  = static fn (int $id): int => $mailAttempts('changed', '%Expense Claim #' . $id . ' was changed%', $id);
+$receivedFor = static fn (int $id): int => $mailAttempts('received', '%Expense Claim #' . $id . ' received%', $id);
+
+$rowsOf = static fn (int $id): array => $db->query("SELECT fileLabel, storedFilename FROM tblExpenseClaimFiles WHERE claimID = {$id} AND stage IS NULL ORDER BY fileID")->fetch_all(MYSQLI_ASSOC);
+$diskOf = static function (int $id) use ($folderNow): array {
+    return array_values(array_filter($folderNow(), static fn (string $f): bool => str_starts_with($f, $id . '_')));
+};
+/** The one-off message on the page a redirect points at. */
+$messageAt = static function (string $location) use ($http): array {
+    $path = (string) parse_url($location, PHP_URL_PATH);
+    $q    = (string) parse_url($location, PHP_URL_QUERY);
+    $body = $http('GET', $path . ($q !== '' ? '?' . $q : ''))['body'];
+    if (preg_match('#<div class="alert alert-([a-z]+)(?: alert-dismissible fade show)?"(?: data-portal-flash)?(?: role="\w+")?>\s*(.*?)\s*(?:<button|</div>)#s', $body, $m) !== 1) {
+        return ['alert' => '', 'message' => '', 'location' => $location];
+    }
+    return ['alert' => $m[1], 'message' => html_entity_decode($m[2], ENT_QUOTES, 'UTF-8'), 'location' => $location];
+};
+$viewToken = static fn (int $id): string => $tokenOn($http('GET', '/expenses/view?id=' . $id)['body']);
+/**
+ * Press "Add receipt". `$during` runs while the handler is waiting for the claim's row, which the caller holds
+ * on another connection; without it the request is simply sent.
+ */
+$add = static function (int $claimId, array $names, ?string $token = null, array $override = [], ?callable $during = null)
+    use ($makeRequest, $answerOf, $http, $tokenOn, $viewToken, $messageAt, $png, $db, &$sentNames): array {
+    $files = [];
+    foreach ($names as $name) {
+        $files[] = ['files[]', $name, str_ends_with($name, '.png') ? $png : 'not a receipt'];
+        $sentNames[] = $name;
+    }
+    $token ??= $viewToken($claimId);
+    $post    = array_merge(['csrf_token' => $token, 'claimID' => (string) $claimId], $override);
+    $post    = array_filter($post, static fn ($v): bool => $v !== null);
+    $request = $makeRequest('POST', '/expenses/edit/receipt-save?claim=' . $claimId, $post, $files);
+    if ($during === null) {
+        $answer = $answerOf($request, curl_exec($request));
+    } else {
+        $multi = curl_multi_init();
+        curl_multi_add_handle($multi, $request);
+        $called  = false;
+        $running = 1;
+        $waited  = 0;
+        do {
+            curl_multi_exec($multi, $running);
+            if ($called === false) {
+                $seen = $db->query("SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE '%FROM `tblExpenseClaims` WHERE%FOR UPDATE' AND ID <> CONNECTION_ID()")->fetch_assoc();
+                if ($seen !== null) {
+                    $during();
+                    $called = true;
+                }
+            }
+            curl_multi_select($multi, 0.1);
+            $waited++;
+        } while ($running > 0 && $waited < 1200);
+        $answer = $answerOf($request, curl_multi_getcontent($request));
+        curl_multi_remove_handle($multi, $request);
+        curl_multi_close($multi);
+        if ($called === false) {
+            echo "  ! the handler was never seen waiting for the claim's row\n";
+        }
+    }
+
+    return $messageAt($answer['location']) + ['status' => $answer['status'], 'token' => $token];
+};
+$decide = static function (mysqli $on, int $claimId) use ($mApprover): void {
+    $on->query("INSERT INTO tblExpenseClaimApprovals (claimID, userID, decision) VALUES ({$claimId}, {$mApprover}, 'Approved')");
+};
+$boxOn = static fn (string $html, int $id): bool => preg_match('#<form method="post" enctype="multipart/form-data" data-add-receipt action="[^"]*/expenses/edit/receipt-save\?claim=' . $id . '"#', $html) === 1;
+
+// 📮 SMTP with no server named: every attempt is written to the e-mail log with the address it was for.
+$routeWas = (string) ($db->query("SELECT settingValue FROM tblSettings WHERE settingKey = 'mail.provider' AND siteID IS NULL")->fetch_assoc()['settingValue'] ?? 'ms365');
+$hostWas  = (string) ($db->query("SELECT settingValue FROM tblSettings WHERE settingKey = 'mail.smtp.host' AND siteID IS NULL")->fetch_assoc()['settingValue'] ?? '');
+$state['undo'][] = "UPDATE tblSettings SET settingValue = '" . $db->real_escape_string($routeWas) . "' WHERE settingKey = 'mail.provider' AND siteID IS NULL";
+$state['undo'][] = "UPDATE tblSettings SET settingValue = '" . $db->real_escape_string($hostWas) . "' WHERE settingKey = 'mail.smtp.host' AND siteID IS NULL";
+$db->query("UPDATE tblSettings SET settingValue = 'smtp' WHERE settingKey = 'mail.provider' AND siteID IS NULL");
+$db->query("UPDATE tblSettings SET settingValue = '' WHERE settingKey = 'mail.smtp.host' AND siteID IS NULL");
+
+// The claim, with no receipt: the claimant is e-mailed that it arrived (#841).
+$m1     = $submit('P868 M1 claim', [['files[]', '', '']]);
+$m1Id   = (int) ($m1['claim']['claimID'] ?? 0);
+check('M00 the premise: a claim with no receipt was saved', [$m1Id > 0, $rowsOf($m1Id)], [true, []]);
+check('M01 (#841) THE CLAIMANT IS E-MAILED that the claim arrived (no stored choice means yes)', $receivedFor($m1Id) >= 1, true);
+
+$toWhom = array_column($db->query("SELECT toRecipients FROM tblEmailLog WHERE subject LIKE '%Expense Claim #{$m1Id} received%'")->fetch_all(MYSQLI_ASSOC), 'toRecipients');
+check('M01b (#841) ...and that message is addressed to the CLAIMANT and nobody else', $toWhom, [$email]);
+
+$m1View = $http('GET', '/expenses/view?id=' . $m1Id)['body'];
+$m1Edit = $http('GET', '/expenses/edit?id=' . $m1Id)['body'];
+check('M02 the Add a receipt box is on the claim\'s page and on the edit page, while nobody has decided',
+    [$boxOn($m1View, $m1Id), $boxOn($m1Edit, $m1Id)], [true, true]);
+check('M03 ...as a form of its own, never inside the edit form',
+    preg_match('#<form(?:(?!</form>).)*<form[^>]*data-add-receipt#s', $m1Edit), 0);
+
+$before = $changedFor($m1Id);
+$a1 = $add($m1Id, ['Later ZZ-M1.png']);
+$rows = $rowsOf($m1Id);
+check('M04 A RECEIPT IS ADDED LATER: back to the claim\'s page, told so',
+    [str_contains($a1['location'], '/expenses/view?id=' . $m1Id), $a1['alert'], $a1['message']], [true, 'success', '1 receipt was added to claim #' . $m1Id . '.']);
+check('M05 ...one row, labelled receipt 1, and the file really on disk',
+    [count($rows), preg_match('/^Claim_' . $m1Id . '_Receipt_1_\d{4}-\d{2}-\d{2}\.png$/', (string) ($rows[0]['fileLabel'] ?? '')), $diskOf($m1Id) === [(string) ($rows[0]['storedFilename'] ?? '-')]],
+    [1, 1, true]);
+check('M06 ...and the approvers are told the claim changed', $changedFor($m1Id) > $before, true);
+$activity = (int) ($db->query("SELECT COUNT(*) AS n FROM tblActivityLogs WHERE activityDescription = 'Claim #{$m1Id}: 1 receipt(s) added'")->fetch_assoc()['n'] ?? -1);
+check('M07 ...recorded in numbers only', $activity, 1);
+
+$a2 = $add($m1Id, ['Later ZZ-M1.png'], $a1['token']);
+check('M08 a SECOND PRESS of the same form, same file: nothing more is added and the first answer is said again',
+    [count($rowsOf($m1Id)), $a2['alert'], $a2['message']], [1, $a1['alert'], $a1['message']]);
+
+// The token is one per session, so a spent one can arrive with a different file or a different claim.
+$a2b = $add($m1Id, ['Other ZZ-M8b.pdf'], $a1['token']);
+check('M08b A DIFFERENT FILE with the used token (after Back): told nothing was added this time, back on the claim',
+    [count($rowsOf($m1Id)), str_starts_with($a2b['message'], 'Nothing was added this time, because the form had already been used or had expired.'), str_contains($a2b['location'], '/expenses/view?id=' . $m1Id)], [1, true, true]);
+$tabA = (int) ($submit('P868 tab A', [['files[]', '', '']])['claim']['claimID'] ?? 0);
+$tabB = (int) ($submit('P868 tab B', [['files[]', '', '']])['claim']['claimID'] ?? 0);
+$shared = $viewToken($tabA);
+$pressA = $add($tabA, ['Tab ZZ-M8c.png'], $shared);
+$pressB = $add($tabB, ['Tab ZZ-M8c.png'], $shared);
+check('M08c TWO CLAIMS IN TWO TABS, even with the same file: the second is told nothing was added and goes to ITS OWN claim',
+    [count($rowsOf($tabA)), count($rowsOf($tabB)), str_starts_with($pressB['message'], 'Nothing was added this time, because the form had already been used or had expired.'), str_contains($pressB['location'], '/expenses/view?id=' . $tabB)],
+    [1, 0, true, true]);
+$tabC = (int) ($submit('P868 tab C', [['files[]', '', '']])['claim']['claimID'] ?? 0);
+$twice = $viewToken($tabC);
+$first = $add($tabC, ['Good ZZ-M8d.png', 'Refused ZZ-M8d.txt'], $twice);
+$again = $add($tabC, ['Good ZZ-M8d.png', 'Refused ZZ-M8d.txt'], $twice);
+check('M08d a DOUBLE PRESS with one good and one refused file: one row, and the refused file is STILL NAMED the second time',
+    [count($rowsOf($tabC)), str_contains($first['message'], '"Refused ZZ-M8d.txt"'), $again['message'] === $first['message'], $again['alert']],
+    [1, true, true, $first['alert']]);
+
+$a3 = $add($m1Id, ['Same ZZ-M2.png']);
+$a4 = $add($m1Id, ['Same ZZ-M2.png']);
+$rows = $rowsOf($m1Id);
+check('M09 the SAME NAME TWICE IN ONE SECOND: two more rows, numbered 2 and 3, with different stored names, both on disk',
+    [count($rows), str_contains((string) ($rows[1]['fileLabel'] ?? ''), '_Receipt_2_'), str_contains((string) ($rows[2]['fileLabel'] ?? ''), '_Receipt_3_'),
+        count(array_unique(array_column($rows, 'storedFilename'))), count($diskOf($m1Id))],
+    [3, true, true, 3, 3]);
+
+$a5 = $add($m1Id, ['Notes ZZ-M5.txt']);
+check('M10 a kind of file that may not be a receipt: nothing added, and said',
+    [count($rowsOf($m1Id)), str_contains($a5['message'], 'Nothing was added to claim #' . $m1Id), str_contains($a5['message'], '"Notes ZZ-M5.txt", because')],
+    [3, true, true]);
+$a6 = $add($m1Id, []);
+check('M11 nothing chosen: said, nothing added', [$a6['message'], count($rowsOf($m1Id))], [R::MSG_NO_RECEIPT_CHOSEN, 3]);
+
+$a7 = $add($m1Id, ['List ZZ-M7.png'], null, ['claimID' => null, 'claimID[]' => (string) $m1Id]);
+check('M12 A LIST where one claim number belongs is refused (#642)',
+    [$a7['message'], count($rowsOf($m1Id))], ['That is not a claim number, so nothing has been added.', 3]);
+$a8 = $add($m1Id, ['Token ZZ-M8.png'], 'not-the-token');
+check('M13 a wrong form token adds nothing', [str_starts_with($a8['message'], 'Nothing was added this time, because the form had already been used or had expired.'), count($rowsOf($m1Id))], [true, 3]);
+
+// Somebody else's claim, and another organisation's: exactly the answer for one that does not exist.
+$claimRow = static function (int $who, int $site, string $title) use ($db, $deptId): int {
+    $db->query("INSERT INTO tblExpenseClaims (siteID, userID, deptID, claimTitle, claimDate, totalAmount, status) VALUES ({$site}, {$who}, {$deptId}, '{$title}', CURDATE(), 5.00, 'Pending')");
+    return (int) $db->insert_id;
+};
+$theirs = $claimRow($mOther, $siteId, 'P868 theirs');
+$db->query("INSERT INTO tblSites (siteKey, siteName, isActive) VALUES ('p868-other', 'P868 other organisation', 1)");
+$otherSite = (int) $db->insert_id;
+$state['undo'][] = "DELETE FROM tblSites WHERE siteID = {$otherSite}";
+$elsewhere = $claimRow($userId, $otherSite, 'P868 elsewhere');
+$tok = $viewToken($m1Id);
+$forTheirs  = $add($theirs, ['Theirs ZZ-M9.png'], $tok);
+$forMissing = $add(2147480001, ['Missing ZZ-M9.png'], $viewToken($m1Id));
+$forElsewhere = $add($elsewhere, ['Elsewhere ZZ-M9.png'], $viewToken($m1Id));
+$shape = static fn (array $a): array => [$a['alert'], $a['message'], (string) parse_url($a['location'], PHP_URL_PATH), (string) parse_url($a['location'], PHP_URL_QUERY)];
+check('M14 SOMEBODY ELSE\'S claim answers exactly as one that does not exist (#648)', $shape($forTheirs), $shape($forMissing));
+check('M15 ...and so does one in another organisation', $shape($forElsewhere), $shape($forMissing));
+check('M16 ...saying only that it could not be found, with nothing written to either',
+    [$forMissing['message'], $rowsOf($theirs), $rowsOf($elsewhere), $diskOf($theirs), $diskOf($elsewhere)], ['That claim could not be found.', [], [], [], []]);
+
+// A decision made between the page being drawn and the press.
+$m2   = $submit('P868 M2 decided', [['files[]', '', '']]);
+$m2Id = (int) ($m2['claim']['claimID'] ?? 0);
+$m2Token = $viewToken($m2Id);
+$decide($db, $m2Id);
+$b1 = $add($m2Id, ['After ZZ-M17.png'], $m2Token);
+check('M17 APPROVED BETWEEN THE PAGE AND THE PRESS: refused in the edit rule\'s own words, no row, no file',
+    [$b1['message'], $rowsOf($m2Id), $diskOf($m2Id)], [R::editRefusalWords(R::EDIT_ALREADY_DECIDED), [], []]);
+check('M18 ...and the box is gone from the claim\'s page and the edit page',
+    [$boxOn($http('GET', '/expenses/view?id=' . $m2Id)['body'], $m2Id), $boxOn($http('GET', '/expenses/edit?id=' . $m2Id)['body'], $m2Id)], [false, false]);
+
+// The same, decided while the handler waits for the row: only the question asked UNDER THE LOCK can see it.
+$holder = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
+foreach ([
+    'M19' => ['P868 M3 locked', static fn (int $id) => $decide($holder, $id), R::editRefusalWords(R::EDIT_ALREADY_DECIDED), 'an approval recorded'],
+    'M20' => ['P868 M4 status', static fn (int $id) => $holder->query("UPDATE tblExpenseClaims SET status = 'Rejected' WHERE claimID = {$id}"), R::editRefusalWords(R::EDIT_NOT_PENDING), 'the claim declined'],
+] as $code => [$title, $change, $words, $what]) {
+    $mx   = $submit($title, [['files[]', '', '']]);
+    $mxId = (int) ($mx['claim']['claimID'] ?? 0);
+    $token = $viewToken($mxId);
+    $holder->begin_transaction();
+    $holder->query("SELECT claimID FROM tblExpenseClaims WHERE claimID = {$mxId} FOR UPDATE");
+    $c = $add($mxId, [$code . ' ZZ.png'], $token, [], static function () use ($change, $mxId, $holder): void {
+        $change($mxId);
+        $holder->commit();
+    });
+    check($code . ' ' . $what . ' WHILE THE PRESS WAS WAITING: refused, no row, no file (asked again under the lock)',
+        [$c['message'], $rowsOf($mxId), $diskOf($mxId)], [$words, [], []]);
+}
+$holder->close();
+
+// A failure before the commit takes the moved file with it.
+$m5   = $submit('P868 M5 failing', [['files[]', '', '']]);
+$m5Id = (int) ($m5['claim']['claimID'] ?? 0);
+$db->query('DROP TRIGGER IF EXISTS trg_p649_add');
+$db->query("CREATE TRIGGER trg_p649_add BEFORE INSERT ON tblExpenseClaimFiles FOR EACH ROW BEGIN IF NEW.claimID = {$m5Id} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'planted'; END IF; END");
+$state['undo'][] = 'DROP TRIGGER IF EXISTS trg_p649_add';
+$d = $add($m5Id, ['Fail ZZ-M21.png']);
+$db->query('DROP TRIGGER IF EXISTS trg_p649_add');
+check('M21 A FAILURE BEFORE THE COMMIT: said, no row, and the moved file is removed',
+    [$d['message'], $rowsOf($m5Id), $diskOf($m5Id)], [R::MSG_RECEIPTS_NOT_SAVED, [], []]);
+
+// The claimant's own switch (#841).
+$db->query("UPDATE tblUsers SET notifyPrefs = '{\"expenseReceived\": false}' WHERE userID = {$userId}");
+$m6   = $submit('P868 M6 switched off', [['files[]', '', '']]);
+$m6Id = (int) ($m6['claim']['claimID'] ?? 0);
+check('M22 (#841) SWITCHED OFF: the claim is saved and NO "claim received" e-mail is tried',
+    [$m6Id > 0, $receivedFor($m6Id)], [true, 0]);
+check('M23 ...while the approvers are still sent their message', $approverMailFor($m6Id) >= 1, true);
+$db->query("UPDATE tblUsers SET notifyPrefs = NULL WHERE userID = {$userId}");
+
+// A submission larger than the server takes. PHP 8.6's built-in server answers it itself, so the handler is run
+// through php-cgi, which hands it on with the post emptied, as a real web server does.
+$m7Id = $m1Id;
+$cgi  = trim((string) shell_exec('command -v php-cgi 2>/dev/null'));
+if ($cgi === '') {
+    refuse('this check needs php-cgi, which this machine does not have');
+}
+preg_match('/PHPSESSID\t(\S+)/', (string) file_get_contents($jar), $sid);
+$bytes = str_repeat('z', 1536 * 1024);
+$envCgi = getenv() + ['REDIRECT_STATUS' => '200'];
+$envCgi['PORTAL_ENV']      = 'prod';
+$envCgi['REQUEST_METHOD']  = 'POST';
+$envCgi['SCRIPT_FILENAME'] = $child . $sep . 'router.php';
+$envCgi['REQUEST_URI']     = '/expenses/edit/receipt-save?claim=' . $m7Id;
+$envCgi['QUERY_STRING']    = 'claim=' . $m7Id;
+$envCgi['CONTENT_TYPE']    = 'multipart/form-data; boundary=----p868';
+$envCgi['CONTENT_LENGTH']  = (string) strlen($bytes);
+$envCgi['HTTP_COOKIE']     = 'PHPSESSID=' . ($sid[1] ?? '');
+$envCgi['HTTP_HOST']       = '127.0.0.1:' . $port;
+$envCgi['SERVER_NAME']     = '127.0.0.1';
+$envCgi['REMOTE_ADDR']     = '127.0.0.1';
+$run = proc_open(
+    [$cgi, '-d', 'cgi.force_redirect=0', '-d', 'session.save_path=' . $child . $sep . 'sessions', '-d', 'session.serialize_handler=php',
+        '-d', 'error_log=' . $child . $sep . 'php-errors.log', '-d', 'display_errors=0', '-d', 'post_max_size=1M',
+        '-d', 'opcache.enable=0', '-d', 'session.gc_probability=0'],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $child . $sep . 'server.log', 'a']],
+    $cgiPipes,
+    $child,
+    $envCgi
+);
+@fwrite($cgiPipes[0], $bytes);
+fclose($cgiPipes[0]);
+$out = (string) stream_get_contents($cgiPipes[1]);
+fclose($cgiPipes[1]);
+proc_close($run);
+$where = preg_match('/^Location:\s*(\S+)\s*$/mi', $out, $mm) === 1 ? $mm[1] : '';
+$e = $messageAt($where);
+check('M24 MORE THAN THE SERVER TAKES: back to the claim the address names, told it was too large and that nothing was added (not "invalid token")',
+    [str_contains($where, '/expenses/view?id=' . $m7Id), str_starts_with($e['message'], 'Nothing was added, because everything you sent together came to 1.5 MB, and this server accepts at most 1 MB'), count($rowsOf($m7Id))],
+    [true, true, 3]);
+
+$db->query("UPDATE tblSettings SET settingValue = '{$oldFrom}' WHERE settingID = " . (int) $fromRow['settingID']);
+$db->query("UPDATE tblSettings SET settingValue = '" . $db->real_escape_string($routeWas) . "' WHERE settingKey = 'mail.provider' AND siteID IS NULL");
+$db->query("UPDATE tblSettings SET settingValue = '" . $db->real_escape_string($hostWas) . "' WHERE settingKey = 'mail.smtp.host' AND siteID IS NULL");
+$db->query("DELETE FROM tblExpenseClaims WHERE claimID IN ({$theirs}, {$elsewhere})");
+$db->query("DELETE FROM tblExpenseClaimApprovals WHERE userID = {$mApprover}");
+$db->query("DELETE FROM tblSites WHERE siteID = {$otherSite}");
+$db->query("DELETE FROM tblUserDepts WHERE userID = {$mApprover}");
+$removeMember($mApprover);
+$removeMember($mOther);
 
 // ═════════════════════════════════════════════════════════════════════════════
 echo "\nZ. Across the WHOLE run, no column of either log holds a claimant's file name\n";

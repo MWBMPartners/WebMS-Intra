@@ -363,7 +363,8 @@ appended with its real date and a note that it was added later.
 | [D-305](305-rehiring-removes-portal-wide-administrator-rights.md) | 2026-12-30 | D-305 · Rehiring removes old administrator rights across the whole portal | in force |
 | [D-306](306-home-positions-stay-out-unless-marked-not-a-home.md) | 2026-12-30 | D-306 · Map positions of possible homes stay out | in force |
 | [D-307](307-month-end-tasks-stay-at-month-end.md) | 2026-12-30 | D-307 · A monthly task due at month end stays there | in force |
+| [D-308](308-exact-pin-on-an-event-page-for-signed-in-members-only.md) | 2026-12-30 | D-308 · An event page shows the exact pin of a possible home to signed-in members only | in force |
 
-*307 decisions. This index is checked against the folder by
+*308 decisions. This index is checked against the folder by
 `tools/audit-checks/check_decisions_recorded.py`, so a file without a row — or a
 row without a file — fails.*

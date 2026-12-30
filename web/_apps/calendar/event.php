@@ -730,7 +730,15 @@ if ($jsonLdAllowed === true && $isVisibleStatus === true):
             'address' => (string) ($event['locationAddress'] ?? ''),
         ];
         // 📍 #456 Chunk A — geo sub-object when coordinates are present.
-        if ($event['locationGeoLat'] !== null && $event['locationGeoLng'] !== null) {
+        // 🏠 #1113, D-306: and only when whoever set the place marked it "not
+        //    anybody's home". A search engine keeps what it reads, and an exact
+        //    pin finds a person's front door; an unmarked place may be a home.
+        //    The written address above is not affected. This asks the mark
+        //    alone, not the maps settings: those decide whether OUR page loads
+        //    a map from an outside company, which is a different question.
+        if ($event['locationGeoLat'] !== null && $event['locationGeoLng'] !== null
+            && (int) ($event['locationNotAHome'] ?? 0) === 1
+        ) {
             $jsonLd['location']['geo'] = [
                 '@type'     => 'GeoCoordinates',
                 'latitude'  => (float) $event['locationGeoLat'],
@@ -1313,10 +1321,15 @@ endif;
         <div class="col-12 col-lg-4 float-lg-end">
             <!-- 📍 Location card -->
             <?php
+            // 🏠 D-308: the exact pin (map links and the what3words square, about
+            //    3 metres) of a place NOT marked public goes to signed-in people
+            //    only. A visitor, and so a search engine, gets the written
+            //    address and nothing exact.
+            $showExactPin = (int) ($event['locationNotAHome'] ?? 0) === 1 || Auth::check() === true;
             $hasLocationInfo = ($event['locationName'] ?? '') !== ''
                 || ($event['locationAddress'] ?? '') !== ''
-                || ($event['locationGeoLat'] !== null && $event['locationGeoLng'] !== null)
-                || ($event['locationW3W'] ?? '') !== '';
+                || ($showExactPin === true && ($event['locationGeoLat'] !== null && $event['locationGeoLng'] !== null))
+                || ($showExactPin === true && ($event['locationW3W'] ?? '') !== '');
             ?>
             <?php if ($hasLocationInfo === true): ?>
                 <div class="card mb-4">
@@ -1325,7 +1338,10 @@ endif;
                         <?php if ($event['locationName'] !== null && $event['locationName'] !== ''): ?>
                             <p class="mb-1"><strong><?php echo htmlspecialchars($event['locationName'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
                         <?php endif; ?>
-                        <?php if ($event['locationAddress'] !== null && $event['locationAddress'] !== ''): ?>
+                        <?php if ($showExactPin === false): ?>
+                            <?php // The partial prints the address once, with "Get directions" worked from the written words.
+                            portal_location_display(['address' => $event['locationAddress']]); ?>
+                        <?php elseif ($event['locationAddress'] !== null && $event['locationAddress'] !== ''): ?>
                             <p class="mb-1 small"><?php echo nl2br(htmlspecialchars($event['locationAddress'], ENT_QUOTES, 'UTF-8')); ?></p>
                         <?php endif; ?>
                         <?php if ($event['locationWebURL'] !== null && $event['locationWebURL'] !== ''): ?>
@@ -1340,13 +1356,15 @@ endif;
                                 <?php echo htmlspecialchars($event['locationPhone'], ENT_QUOTES, 'UTF-8'); ?>
                             </p>
                         <?php endif; ?>
-                        <?php portal_location_display([
-                            'lat'     => $event['locationGeoLat'] !== null ? (float) $event['locationGeoLat'] : null,
-                            'lng'     => $event['locationGeoLng'] !== null ? (float) $event['locationGeoLng'] : null,
-                            'w3w'     => $event['locationW3W'] ?? null,
-                            'showMap' => $showPlaceMap,
-                            'mapId'   => 'eventMap',
-                        ]); ?>
+                        <?php if ($showExactPin === true) {
+                            portal_location_display([
+                                'lat'     => $event['locationGeoLat'] !== null ? (float) $event['locationGeoLat'] : null,
+                                'lng'     => $event['locationGeoLng'] !== null ? (float) $event['locationGeoLng'] : null,
+                                'w3w'     => $event['locationW3W'] ?? null,
+                                'showMap' => $showPlaceMap,
+                                'mapId'   => 'eventMap',
+                            ]);
+                        } ?>
                     </div>
                 </div>
             <?php endif; ?>

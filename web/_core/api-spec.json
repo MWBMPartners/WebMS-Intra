@@ -283,6 +283,11 @@
             "example": 0.1218,
             "description": "The longitude in decimal degrees, positive east, to seven decimal places. The partner of `locationGeoLat`. Also comes back as a string. Emptied when `detailsLimited` is true."
           },
+          "locationNotAHome": {
+            "type": "integer",
+            "enum": [0, 1],
+            "description": "1 when whoever set the place said it is not anybody's home. Only then does the exact map position go into calendar files and search-engine data, or a map appear on the event's page (which also needs the map settings to allow it). 0 means a home, or nobody has said. 0 when `detailsLimited` is true. Sent as the number 1 or 0. The position fields in this reply are sent either way."
+          },
           "locationW3W": {
             "type": "string",
             "nullable": true,
@@ -467,6 +472,11 @@
             "minimum": -180,
             "maximum": 180,
             "description": "The longitude in decimal degrees, positive east. The compulsory partner of `locationGeoLat`: neither is stored without the other, and **sending one alone drops the pair in silence rather than refusing it**."
+          },
+          "locationNotAHome": {
+            "type": "boolean",
+            "default": false,
+            "description": "Send `true` only for a place that is not anybody's home: its exact map position then goes into calendar files and search-engine data, and a map may be shown on the event's page. `true`, `false`, `1` and `0` are accepted; anything else is refused with 422. **On an update:** when the request changes `locationAddress`, the map position or `locationW3W` and does not send this field, it is set to `false`, because the new place may be a home; sending the stored values back unchanged leaves it alone. When you send it, it is taken as sent, so do not echo back a stored `1` with a new address unless the new place is not a home either."
           },
           "locationW3W": {
             "type": "string",
@@ -2281,7 +2291,7 @@
           "Legacy Alias"
         ],
         "summary": "Update event fields (PATCH-style; only present fields are touched, except that a new status may empty cancelReason)",
-        "description": "Requires scope `events:write` (bearer) or an admin session. **One field can change without being sent: `cancelReason`** (the reason members read under the \"This event has been cancelled\" or \"postponed\" banner on the event's page). When `status` is sent and is anything other than `cancelled` or `postponed`, the event's `cancelReason` is emptied, so an out-of-date reason cannot reappear if the event is cancelled again later (#998). Sending `cancelled` or `postponed`, or not sending `status` at all, leaves the reason as it is. This endpoint cannot set a reason: that is done on the Manage Events page (#1002). A hidden (deleted) date answers 404 as if it did not exist, including one hidden while the request was waiting. **A `startDateTime` or `endDateTime` that is sent must fall between 1 January 1900 and the end of the later of 2200 and the current year plus fifty**, or the request is refused with 400 and nothing is changed; a stored date that is not sent is not judged (#1045).",
+        "description": "Requires scope `events:write` (bearer) or an admin session. **One field can change without being sent: `cancelReason`** (the reason members read under the \"This event has been cancelled\" or \"postponed\" banner on the event's page). When `status` is sent and is anything other than `cancelled` or `postponed`, the event's `cancelReason` is emptied, so an out-of-date reason cannot reappear if the event is cancelled again later (#998). Sending `cancelled` or `postponed`, or not sending `status` at all, leaves the reason as it is. This endpoint cannot set a reason: that is done on the Manage Events page (#1002). A hidden (deleted) date answers 404 as if it did not exist, including one hidden while the request was waiting. **`locationNotAHome` can also change without being sent:** a request that really changes `locationAddress`, the map position or `locationW3W` without sending it sets it to `false` (see `EventCreate.locationNotAHome`); the answer carries the value now stored. **A `startDateTime` or `endDateTime` that is sent must fall between 1 January 1900 and the end of the later of 2200 and the current year plus fifty**, or the request is refused with 400 and nothing is changed; a stored date that is not sent is not judged (#1045).",
         "parameters": [
           {
             "name": "id",
@@ -5208,7 +5218,7 @@
           "Events"
         ],
         "summary": "Update event fields (v1; PATCH-style — only present fields are touched, except that a new status may empty cancelReason)",
-        "description": "Requires scope `events:write` (bearer) or an admin session. **Legacy alias:** `POST /api/events/update?id={id}`. **One field can change without being sent: `cancelReason`** (the reason members read under the \"This event has been cancelled\" or \"postponed\" banner on the event's page). When `status` is sent and is anything other than `cancelled` or `postponed`, the event's `cancelReason` is emptied, so an out-of-date reason cannot reappear if the event is cancelled again later (#998). Sending `cancelled` or `postponed`, or not sending `status` at all, leaves the reason as it is. This endpoint cannot set a reason: that is done on the Manage Events page (#1002). A hidden (deleted) date answers 404 as if it did not exist, including one hidden while the request was waiting. **A `startDateTime` or `endDateTime` that is sent must fall between 1 January 1900 and the end of the later of 2200 and the current year plus fifty**, or the request is refused with 400 and nothing is changed; a stored date that is not sent is not judged (#1045).",
+        "description": "Requires scope `events:write` (bearer) or an admin session. **Legacy alias:** `POST /api/events/update?id={id}`. **One field can change without being sent: `cancelReason`** (the reason members read under the \"This event has been cancelled\" or \"postponed\" banner on the event's page). When `status` is sent and is anything other than `cancelled` or `postponed`, the event's `cancelReason` is emptied, so an out-of-date reason cannot reappear if the event is cancelled again later (#998). Sending `cancelled` or `postponed`, or not sending `status` at all, leaves the reason as it is. This endpoint cannot set a reason: that is done on the Manage Events page (#1002). A hidden (deleted) date answers 404 as if it did not exist, including one hidden while the request was waiting. **`locationNotAHome` can also change without being sent:** a request that really changes `locationAddress`, the map position or `locationW3W` without sending it sets it to `false` (see `EventCreate.locationNotAHome`); the answer carries the value now stored. **A `startDateTime` or `endDateTime` that is sent must fall between 1 January 1900 and the end of the later of 2200 and the current year plus fifty**, or the request is refused with 400 and nothing is changed; a stored date that is not sent is not judged (#1045).",
         "security": [
           {
             "bearerAuth": []
@@ -5342,7 +5352,7 @@
           "Events"
         ],
         "summary": "Update event fields (v1; PATCH-style — only present fields are touched, except that a new status may empty cancelReason)",
-        "description": "Requires scope `events:write` (bearer) or an admin session. **Legacy alias:** `POST /api/events/update?id={id}`. **One field can change without being sent: `cancelReason`** (the reason members read under the \"This event has been cancelled\" or \"postponed\" banner on the event's page). When `status` is sent and is anything other than `cancelled` or `postponed`, the event's `cancelReason` is emptied, so an out-of-date reason cannot reappear if the event is cancelled again later (#998). Sending `cancelled` or `postponed`, or not sending `status` at all, leaves the reason as it is. This endpoint cannot set a reason: that is done on the Manage Events page (#1002). A hidden (deleted) date answers 404 as if it did not exist, including one hidden while the request was waiting. **A `startDateTime` or `endDateTime` that is sent must fall between 1 January 1900 and the end of the later of 2200 and the current year plus fifty**, or the request is refused with 400 and nothing is changed; a stored date that is not sent is not judged (#1045).",
+        "description": "Requires scope `events:write` (bearer) or an admin session. **Legacy alias:** `POST /api/events/update?id={id}`. **One field can change without being sent: `cancelReason`** (the reason members read under the \"This event has been cancelled\" or \"postponed\" banner on the event's page). When `status` is sent and is anything other than `cancelled` or `postponed`, the event's `cancelReason` is emptied, so an out-of-date reason cannot reappear if the event is cancelled again later (#998). Sending `cancelled` or `postponed`, or not sending `status` at all, leaves the reason as it is. This endpoint cannot set a reason: that is done on the Manage Events page (#1002). A hidden (deleted) date answers 404 as if it did not exist, including one hidden while the request was waiting. **`locationNotAHome` can also change without being sent:** a request that really changes `locationAddress`, the map position or `locationW3W` without sending it sets it to `false` (see `EventCreate.locationNotAHome`); the answer carries the value now stored. **A `startDateTime` or `endDateTime` that is sent must fall between 1 January 1900 and the end of the later of 2200 and the current year plus fifty**, or the request is refused with 400 and nothing is changed; a stored date that is not sent is not judged (#1045).",
         "security": [
           {
             "bearerAuth": []
@@ -10283,7 +10293,7 @@
           "Assets"
         ],
         "summary": "Create a new asset (v1)",
-        "description": "Requires scope `assets:write` (bearer) or an admin/asset_manager session. Every field is validated/coerced exactly like the `save.php` HTML form the API mirrors (ENUM allow-lists, site-scoped FK checks, licenseKey encrypt-on-write) — money fields are PENCE integers, not decimal strings. **Legacy alias:** `POST /api/assets/create`.",
+        "description": "Requires scope `assets:write` (bearer) or an admin/asset_manager session. Every field is validated/coerced exactly like the `save.php` HTML form the API mirrors (ENUM allow-lists, site-scoped FK checks, licenseKey encrypt-on-write) — money fields are PENCE integers, not decimal strings. **Legacy alias:** `POST /api/assets/create`. A `parentAssetID` that is the asset itself, is not found, is already inside a kit, or is given to an asset that has its own components is refused with 400 and a sentence saying why. A value that is not a number is refused. null or 0 means no parent. The parent the asset already has is never refused.",
         "security": [
           {
             "bearerAuth": []
@@ -10531,7 +10541,7 @@
           "Assets"
         ],
         "summary": "Update asset fields (v1; PATCH-style — only present fields are touched)",
-        "description": "Requires scope `assets:write` (bearer) or an admin/asset_manager session. **Legacy alias:** `POST /api/assets/update?id={id}`.",
+        "description": "Requires scope `assets:write` (bearer) or an admin/asset_manager session. **Legacy alias:** `POST /api/assets/update?id={id}`. A `parentAssetID` that is the asset itself, is not found, is already inside a kit, or is given to an asset that has its own components is refused with 400 and a sentence saying why. A value that is not a number is refused. null or 0 means no parent. The parent the asset already has is never refused.",
         "security": [
           {
             "bearerAuth": []
@@ -10669,7 +10679,7 @@
           "Assets"
         ],
         "summary": "Update asset fields (v1; PATCH-style — only present fields are touched)",
-        "description": "Requires scope `assets:write` (bearer) or an admin/asset_manager session. **Legacy alias:** `POST /api/assets/update?id={id}`.",
+        "description": "Requires scope `assets:write` (bearer) or an admin/asset_manager session. **Legacy alias:** `POST /api/assets/update?id={id}`. A `parentAssetID` that is the asset itself, is not found, is already inside a kit, or is given to an asset that has its own components is refused with 400 and a sentence saying why. A value that is not a number is refused. null or 0 means no parent. The parent the asset already has is never refused.",
         "security": [
           {
             "bearerAuth": []

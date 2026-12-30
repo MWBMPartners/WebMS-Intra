@@ -56,9 +56,10 @@
  * than the server's `post_max_size` — which PHP empties before this page
  * runs, token and all — is told THAT, instead of "Invalid CSRF token.".
  *
- * WHAT IT STILL CANNOT DO: add a receipt to a claim afterwards. The advice is
- * to withdraw the claim and submit it again, which is the only route the
- * portal offers today.
+ * A RECEIPT CAN BE ADDED LATER (#868), by `expenses/edit/receipt-save`, while
+ * nobody has decided on the claim. The claimant is also e-mailed that the claim
+ * arrived (#841), after the commit and never on the "could not be confirmed"
+ * path.
  *
  * @package   Portal\Expenses
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -731,6 +732,15 @@ try {
     ExpenseMailer::notify($claimID, 'submitted', [
         'comments' => '',
     ]);
+} catch (\Throwable $ex) {
+    Logger::exception($ex);
+}
+
+// 7b. 📧 Tell the claimant it arrived (#841). In its own try, so that a
+//     failure in the approvers' e-mail above cannot stop this one, and
+//     neither can ever report the saved claim as not saved.
+try {
+    ExpenseMailer::notify($claimID, 'received');
 } catch (\Throwable $ex) {
     Logger::exception($ex);
 }

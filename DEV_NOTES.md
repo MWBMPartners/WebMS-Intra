@@ -26152,3 +26152,11 @@ Technical record. Plan: `.claude-work/plan-uk-gov-services.md`; package notes `.
 - A liturgical day is removed only by a whole stored answer for its year, and (like every importer removal) not by a run in the same second as the one that last saw it. A test that runs the job twice must pause between them.
 - A change made within a minute of the last check is saved and applied by the scheduled job.
 - Tests: `tools/churchlist/tests/run.php`, `tools/church-list-selftest.php`, `tools/liturgical-source-selftest.php`, `tools/liturgical-calendar-selftest.php`. Not proven: the live services, the certificate check, two runs at once, a 320px browser view, invitation links; the Welsh words need a speaker.
+
+## 1.7.0, batch 1 (30 December 2026)
+
+- A second writer of `tblExpenseClaimFiles` cannot number receipts from 1: it carries on from the claim's rows under the claim's lock, and stored names carry random characters.
+- One form token serves a whole session, so "this token was already used" does not mean "this is a second press": compare the claim and the files before saying anything was already added.
+- PHP 8.6's built-in server answers a post over `post_max_size` with its own 413, so that path is driven in the test through `php-cgi`.
+- A field that decides whether another field is published must join any "are these rows the same?" comparison, or one row's yes speaks for the others' no.
+- A `FOR UPDATE` read that finds no row locks the gap in the index, so two requests for two different items deadlock on insert (measured, MySQL 8.0.36). `AssetRegister::hasOpenLoan()` is a plain read on purpose: the asset's row lock, taken first, is what serialises, and it must be the transaction's first ordinary read after that lock.

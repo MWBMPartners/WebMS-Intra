@@ -210,22 +210,19 @@ if ($locationId !== null) {
     }
 }
 
+// 🧰 The parent (kit) box (#1059). AssetRegister's one-level rule decides, with
+//    words: not itself, not inside a component, not when this asset has
+//    components, and not one that is gone. It used to drop an unusable choice
+//    without a word, which saved something other than what was asked. An
+//    UNCHANGED parent is never refused. updateAsset()/createAsset() ask again
+//    under both rows' locks.
 $parentAssetId = $intOrNull('parentAssetID');
-if ($parentAssetId !== null) {
-    if ($parentAssetId === $assetId) {
-        // 🔁 An asset can't be its own parent/bundle.
-        $parentAssetId = null;
-    } else {
-        $chk = $db->prepare('SELECT 1 FROM tblAssets WHERE assetID = ? AND siteID = ? AND isDeleted = 0 LIMIT 1');
-        if ($chk !== false) {
-            $chk->bind_param('ii', $parentAssetId, $siteId);
-            $chk->execute();
-            if ($chk->get_result()->fetch_assoc() === null) {
-                $parentAssetId = null;
-            }
-            $chk->close();
-        }
-    }
+if ($parentAssetId !== null && $parentAssetId <= 0) {
+    $parentAssetId = null;
+}
+$parentRefusal = AssetRegister::whyCannotSetParent($assetId > 0 ? $assetId : null, $parentAssetId);
+if ($parentRefusal !== '') {
+    $fail($parentRefusal . ' Nothing was saved.');
 }
 
 // -----------------------------------------------------------------------------
@@ -331,6 +328,11 @@ if ($assetId > 0) {
         }
     }
     if ($ok === false) {
+        // 🧰 A refusal under the locks (the other asset changed a moment ago).
+        $parentRefusal = AssetRegister::whyCannotSetParent($assetId, $parentAssetId);
+        if ($parentRefusal !== '') {
+            $fail($parentRefusal . ' Nothing was saved.');
+        }
         $fail('Could not save the asset — it may no longer exist, or the asset tag code is already in use on this site.');
     }
     $_SESSION['flash_msg']  = 'Asset updated.';
@@ -338,6 +340,10 @@ if ($assetId > 0) {
 } else {
     $newId = AssetRegister::createAsset($data, $userId);
     if ($newId <= 0) {
+        $parentRefusal = AssetRegister::whyCannotSetParent(null, $parentAssetId);
+        if ($parentRefusal !== '') {
+            $fail($parentRefusal . ' Nothing was saved.');
+        }
         $fail('Could not create the asset — the asset tag code may already be in use on this site.');
     }
     $assetId = $newId;

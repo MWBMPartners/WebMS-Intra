@@ -2336,6 +2336,8 @@ createEvent($jar['admin'], 'EVREP Guard pin', '2032-03-07T10:00', '2032-03-07T11
     'isPublic'        => '1',
     'locationGeoLat'  => '52.2000000',
     'locationGeoLng'  => '0.1200000',
+    // The file carries a position only for a place marked public (#1113).
+    'locationAddressKind' => 'public',
 ]);
 $pinned = eventsNamed('EVREP Guard pin');
 ok(

@@ -471,8 +471,27 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
                 <input class="form-check-input" type="radio" name="locationAddressKind" id="locationAddressKindPublic" value="public"<?php echo $evNotAHome === true ? ' checked' : ''; ?>>
                 <label class="form-check-label" for="locationAddressKindPublic">This is a public place</label>
             </div>
-            <div class="form-text">Choosing "a public place" lets anybody who opens the event see a map of it. Do not choose it for somebody's home: that would show their home on a map.</div>
+            <div class="form-text">Choosing "a public place" lets anybody who opens the event see a map of it, and puts its exact map position into calendar files and search-engine data. Do not choose it for somebody's home: that would show their home on a map. If you change the address, map position or what3words, this goes back to "someone's home": choose again.</div>
         </div>
+        <?php // 🏠 #1113: the choice above is about THE PLACE it was made for. When the
+              //    address, position or what3words is changed, it goes back to "home",
+              //    so a new home is never published by a radio button nobody touched.
+              //    Printed once, and listens on the document, because this form is
+              //    drawn twice on the page. Values set by the "look up" button are
+              //    worked out FROM the address and fire no event, so they do not
+              //    reset it; the venue fills below say so themselves. ?>
+        <script nonce="<?php echo htmlspecialchars(\Portal\Core\App::cspNonce(), ENT_QUOTES, 'UTF-8'); ?>">
+        (function () {
+            if (window.portalPlaceKindBound === true) { return; }
+            window.portalPlaceKindBound = true;
+            var fields = ['locationAddress', 'locationGeoLat', 'locationGeoLng', 'locationW3W'];
+            document.addEventListener('input', function (e) {
+                if (fields.indexOf(e.target.name) === -1 || !e.target.form) { return; }
+                var home = e.target.form.querySelector('input[name="locationAddressKind"][value="home"]');
+                if (home !== null) { home.checked = true; }
+            });
+        })();
+        </script>
     </div>
 
     <div class="col-12 col-md-3">
@@ -849,6 +868,7 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
                 var address = form !== null ? form.querySelector('[name="locationAddress"]') : null;
                 if (address !== null && address.value.trim() === '') {
                     address.value = option.getAttribute('data-venue-address') || '';
+                    address.dispatchEvent(new Event('input', { bubbles: true }));
                 }
                 return;
             }
@@ -1004,7 +1024,10 @@ $clockForBox = static fn (string $stored): string => substr(str_replace(' ', 'T'
             var addressBox = form.querySelector('[name="locationAddress"]');
             if (chosen !== undefined && chosen.dataset.venueName) {
                 if (nameBox !== null && nameBox.value.trim() === '') { nameBox.value = chosen.dataset.venueName; }
-                if (addressBox !== null && addressBox.value.trim() === '') { addressBox.value = chosen.dataset.venueAddress || ''; }
+                if (addressBox !== null && addressBox.value.trim() === '') {
+                    addressBox.value = chosen.dataset.venueAddress || '';
+                    addressBox.dispatchEvent(new Event('input', { bubbles: true }));
+                }
             }
             scheduleCheck();
         });

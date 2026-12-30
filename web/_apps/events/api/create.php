@@ -18,6 +18,10 @@
  *                                                when left out)
  *     "isAllDay":       false,                   (optional, default false)
  *     "locationName":   "Main Hall",            (optional)
+ *     "locationNotAHome": false,                (optional, default false: true
+ *                                                says the place is not
+ *                                                anybody's home, so its map
+ *                                                pin may be published — #1113)
  *     "categoryID":     7,                       (optional; this organisation's
  *                                                own, else 422 — #885)
  *     "typeID":         3,                       (optional; likewise)
@@ -250,6 +254,17 @@ if ($w3wRaw !== '') {
     }
 }
 
+// 🏠 #1113, D-306: whether the place is marked "not anybody's home". The map
+//    pin goes into calendar files and search-engine data, and a map is drawn,
+//    only when it is. Left out means NOT marked, the safe reading. Only true,
+//    false, 1 and 0 are accepted: a loose (bool) cast would read the text
+//    "false" as true and publish somebody's front door.
+$notAHomeSent = array_key_exists('locationNotAHome', $body) === true ? $body['locationNotAHome'] : false;
+if (in_array($notAHomeSent, [true, false, 1, 0], true) === false) {
+    ApiResponse::error('locationNotAHome must be true or false. Nothing was created.', 422);
+}
+$notAHome = ($notAHomeSent === true || $notAHomeSent === 1) ? 1 : 0;
+
 // 🌐 The public-website fields (#493 P1). Only keys that ARRIVED are judged
 //    (#677); a new event's starting point is OFF with no dates, so sending
 //    exactly that is not a change and needs no permission. The person is the
@@ -312,9 +327,9 @@ $stmt = $db->prepare(
     'INSERT INTO tblEvents '
     . '(siteID, eventName, eventSlug, description, startDateTime, endDateTime, timezone, '
     . 'isAllDay, locationName, status, isPublic, isFeatured, categoryID, typeID, createdByID, '
-    . 'locationAddress, locationWebURL, locationPhone, locationEmail, locationGeoLat, locationGeoLng, locationW3W, '
+    . 'locationAddress, locationWebURL, locationPhone, locationEmail, locationGeoLat, locationGeoLng, locationW3W, `locationNotAHome`, '
     . '`showOnWebsite`, `websiteFrom`, `websiteUntil`) '
-    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 );
 if ($stmt === false) {
     Logger::errorPlatform('MySQL', 'Error', 'API_EVENT_CREATE_PREP', $db->error, '');
@@ -324,14 +339,15 @@ if ($stmt === false) {
 // +locationPhone[s], +locationEmail[s], +locationGeoLat[d], +locationGeoLng[d], +locationW3W[s]).
 // 🕰️ #604: 21 -> 22 (+timezone[s], after endDateTime).
 // 🌐 #493 P1: 22 -> 25 (+showOnWebsite[i], +websiteFrom[s], +websiteUntil[s]).
+// 🏠 #1113: 25 -> 26 (+locationNotAHome[i], after locationW3W).
 // 🔗 BOUND BY REFERENCE: `bind_param()` holds a reference to `$slug`, so
 //    each try below only has to change `$slug` before it sends.
 $stmt->bind_param(
-    'issssssisssiiiissssddsiss',
+    'issssssisssiiiissssddsiiss',
     $siteId, $eventName, $slug, $description, $startSql, $endSql, $zoneName,
     $isAllDay, $locationName, $status, $isPublic, $isFeatured,
     $categoryId, $typeId, $creatorId,
-    $locationAddress, $locationWebURL, $locationPhone, $locationEmail, $locationGeoLat, $locationGeoLng, $locationW3W,
+    $locationAddress, $locationWebURL, $locationPhone, $locationEmail, $locationGeoLat, $locationGeoLng, $locationW3W, $notAHome,
     $websiteValues['showOnWebsite'], $websiteValues['websiteFrom'], $websiteValues['websiteUntil']
 );
 try {
@@ -383,4 +399,5 @@ ApiResponse::success([
     'eventSlug'    => $slug,
     'locationName' => $locationName,
     'location'     => $locationObject,
+    'locationNotAHome' => $notAHome,
 ], 201);

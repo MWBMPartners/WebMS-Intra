@@ -232,7 +232,7 @@ $event = null;
 $stmt = $db->prepare(sprintf(
     'SELECT e.eventID, e.siteID, e.seriesID, e.categoryID, e.typeID, e.eventName, e.eventSlug, e.description, '
     . 'e.startDateTime, e.endDateTime, e.timezone, e.isAllDay, '
-    . 'e.locationName, e.locationAddress, e.locationWebURL, e.locationGeoLat, e.locationGeoLng, e.locationW3W, '
+    . 'e.locationName, e.locationAddress, e.locationWebURL, e.locationGeoLat, e.locationGeoLng, e.locationW3W, e.locationNotAHome, '
     . 'e.locationPhone, e.locationEmail, e.hostOrgName, e.partnerOrgs, e.heroImage, e.posterImage, e.profileImage, '
     . 'e.status, %s, e.isFeatured, e.isDeleted, e.deletedAt, e.capacity, '
     . 'e.createdByID, e.updatedByID, e.createdAt, e.updatedAt, '
@@ -269,6 +269,9 @@ if ($event === null) {
 // 👁️ #514 part P2: cut what this caller may not see BEFORE the location object
 //    below is built from it. Both values come back as the number 1 or 0.
 $event = EventVisibility::redact($event, (int) $event['canSeeFull'] === 1);
+// 🏠 #1113: the mark says something about the place, so a caller sent no place
+//    (details limited) is told 0.
+$event['locationNotAHome'] = (int) $event['canSeeFull'] === 1 ? (int) $event['locationNotAHome'] : 0;
 $event['imported'] = (int) $event['imported'] === 1;
 unset($event['canSeeFull']);
 

@@ -43,6 +43,11 @@
  * to do instead, and Decline still works; Z the tidy-up leaves every table
  * exactly as it found it.
  *
+ * Added for #1056, #1058 and #1060: R two writes at once (two loan requests,
+ * two kiosks, add-to-kit and detach against a loan, two different items, a
+ * manager's and a kiosk's check-in), and I the identifier error words. Both use
+ * a second real process and each has its planted fault.
+ *
  * WHAT IT CANNOT SHOW, said plainly:
  *   - the pages, except the loans register (section H). It drives
  *     AssetRegister's methods as the pages call them, in a process that loads
@@ -378,6 +383,9 @@ $result = match ($j['op']) {
     'event'        => R::assignToEvent($a, ['eventID' => (int) $j['e']], $u),
     'stocktake'    => R::recordStocktakeScan((int) $j['s'], (string) $j['code'], null, $u),
     'kiosk'        => R::kioskCheckout($a, $u, 0),
+    'kioskIn'      => R::kioskCheckin($a, $u, 0, 'good'),
+    'detach'       => R::detachFromKit((int) $j['c'], $u),
+    'identSame'    => R::addIdentifier($a, ['typeCode' => 'OTHER', 'value' => (string) $j['v']], $u),
     'persist'      => R::persistCurrentValues(\Portal\Core\Site::id()),
     'snapshot'     => (new ReflectionMethod(R::class, 'recordValueSnapshot'))->invoke(null, \Portal\Core\Site::id(), $a, date('Y-m-d'), 4321, 'manual', 'manual', null),
     default        => 'UNKNOWN OP',
@@ -1112,13 +1120,241 @@ check('L1 A-into-B and B-into-A at once: exactly ONE lands, the other is refused
     && str_contains(json_encode($l['r1']['result'], JSON_UNESCAPED_UNICODE) . json_encode($l['r2']['result'], JSON_UNESCAPED_UNICODE), 'one level deep') === true,
     'seen ' . var_export($l['seen'], true) . '; ' . $short($l['r1']) . ' | ' . $short($l['r2']));
 $changed = $plantText([
-    "if (\$locked[\$parentAssetId]['parentAssetID'] !== null) {" => 'if (false) {',
+    "if (\$parentRow['parentAssetID'] !== null) {" => 'if (false) {',
     'if ($hasKids === true) {' => 'if (false) {',
 ]);
 $l = $loopRace($plantDir);
 check('L1P with the under-lock checks planted out, the same two attaches make a LOOP — so L1 can fail',
     $changed === 2 && $l['seen'] === true && $l['loop'] === true,
     'plant changed ' . $changed . '; ' . $short($l['r1']) . ' | ' . $short($l['r2']));
+
+// =============================================================================
+// R. Two at once (#1056, #1060): the second is answered from what the first did
+// =============================================================================
+// The loan and kit writes asked "is it already on loan?" BEFORE taking the
+// asset's lock. Each case below holds the lock here, starts the first write,
+// waits until it is waiting, starts the second, and lets go: the first goes
+// first, and the second must answer from what the first committed. One PHP web
+// worker never overlaps two requests, so these run two real processes.
+echo "\nR — two writes at once: the second sees what the first did\n";
+/** $first is started and seen waiting, then $second; $beforeRelease may change the held rows. */
+$queue = static function (array $firstJob, array $secondJob, int $lockId, string $dir, ?callable $beforeRelease = null)
+    use ($holdAsset, $waitersOn, $pollUntil, $startJob, $endJob): array {
+    $h  = $holdAsset($lockId);
+    $w1 = $startJob($firstJob, $dir);
+    $seen1 = $pollUntil(static fn (): bool => $waitersOn([$h]) >= 1, 100);
+    $w2 = $secondJob === [] ? null : $startJob($secondJob, $dir);
+    $seen2 = $w2 === null || $pollUntil(static fn (): bool => $waitersOn([$h]) >= 2, 100);
+    if ($beforeRelease !== null) {
+        $beforeRelease($h);
+    }
+    $h->commit();
+    $h->close();
+    return ['seen' => $seen1 && $seen2, 'one' => $endJob($w1), 'two' => $w2 === null ? null : $endJob($w2)];
+};
+$openLoans = static fn (int $a): int => one($db, "SELECT COUNT(*) FROM `tblAssetLoans` WHERE `assetID` = ? AND `status` IN ('requested', 'approved', 'active')", 'i', [$a]);
+$both = static fn (array $q): string => 'seen ' . var_export($q['seen'], true) . '; first ' . $short($q['one']) . ($q['two'] !== null ? ' | second ' . $short($q['two']) : '');
+
+// R1 — two loan requests for one item.
+$pair = static function () use ($asset): array {
+    $a = $asset('two requests');
+    return [['op' => 'loanReq', 'a' => $a], ['op' => 'loanReq', 'a' => $a], $a];
+};
+[$j1, $j2, $a] = $pair();
+$q = $queue($j1, $j2, $a, $liveDir);
+check('R1 two loan requests for one item at once: exactly one loan is made, the other is refused',
+    $q['seen'] === true && $openLoans($a) === 1 && (int) $q['one']['result'] > 0 && $q['two']['result'] === 0, $both($q));
+$changed = $plantText(["if (self::hasOpenLoan(\$db, \$assetId, \$siteId) === true) {\n                        return 0;" => "if (false) {\n                        return 0;"]);
+[$j1, $j2, $a] = $pair();
+$q = $queue($j1, $j2, $a, $plantDir);
+check('R1P with the under-lock question planted out of createLoanRequest(), the same race makes TWO loans — so R1 can fail',
+    $changed === 1 && $q['seen'] === true && $openLoans($a) === 2, 'plant changed ' . $changed . '; ' . $both($q));
+
+// R2 — two kiosks check the same item out.
+$pair = static function () use ($asset): array {
+    $a = $asset('two kiosks');
+    return [['op' => 'kiosk', 'a' => $a], ['op' => 'kiosk', 'a' => $a], $a];
+};
+[$j1, $j2, $a] = $pair();
+$q = $queue($j1, $j2, $a, $liveDir);
+check('R2 two kiosk checkouts of one item at once: one loan, and the second is told it is already checked out',
+    $q['seen'] === true && $openLoans($a) === 1 && ($q['one']['result']['ok'] ?? null) === true
+    && ($q['two']['result']['msg'] ?? '') === 'That item is already checked out.', $both($q));
+$changed = $plantText([
+    "if (self::hasOpenLoan(\$db, \$assetId, \$siteId) === true) {\n                        return 'That item" => "if (false) {\n                        return 'That item",
+    "if (in_array((string) \$locked['status'], ['in-service', 'in-storage'], true) === false) {" => 'if (false) {',
+]);
+[$j1, $j2, $a] = $pair();
+$q = $queue($j1, $j2, $a, $plantDir);
+check('R2P with the under-lock questions planted out of kioskCheckout(), both hand it over — so R2 can fail',
+    $changed === 2 && $q['seen'] === true && $openLoans($a) === 2, 'plant changed ' . $changed . '; ' . $both($q));
+
+// R3 — the item is marked confidential while the kiosk checkout waits.
+$hide = static function (int $a): callable {
+    return static function (mysqli $h) use ($a): void {
+        $st = $h->prepare('UPDATE `tblAssets` SET `isConfidential` = 1 WHERE `assetID` = ?');
+        $st->bind_param('i', $a);
+        $st->execute();
+        $st->close();
+    };
+};
+$a = $asset('made confidential');
+$q = $queue(['op' => 'kiosk', 'a' => $a], [], $a, $liveDir, $hide($a));
+check('R3 marked confidential while the kiosk waited: refused, no loan',
+    $q['seen'] === true && $openLoans($a) === 0 && ($q['one']['result']['ok'] ?? null) === false, $both($q));
+$changed = $plantText(["if ((int) \$locked['isConfidential'] === 1) {" => 'if (false) {']);
+$a = $asset('made confidential planted');
+$q = $queue(['op' => 'kiosk', 'a' => $a], [], $a, $plantDir, $hide($a));
+check('R3P with the confidential re-check planted out, the confidential item IS handed over — so R3 can fail',
+    $changed === 1 && $openLoans($a) === 1, 'plant changed ' . $changed . '; ' . $both($q));
+
+// R4 — add to a kit while a loan of the component is requested.
+$pair = static function () use ($asset): array {
+    $c = $asset('kit against loan part');
+    $p = $asset('kit against loan');
+    return [['op' => 'loanReq', 'a' => $c], ['op' => 'attach', 'c' => $c, 'p' => $p], $c];
+};
+[$j1, $j2, $c] = $pair();
+$q = $queue($j1, $j2, $c, $liveDir);
+check('R4 a loan requested and "add to kit" at once: the loan is made, and the add is refused because it is on loan',
+    $q['seen'] === true && $openLoans($c) === 1 && $field('tblAssets', 'parentAssetID', 'assetID', $c) === null
+    && str_contains((string) ($q['two']['result']['msg'] ?? ''), 'open loan') === true, $both($q));
+$changed = $plantText(["if (self::hasOpenLoan(\$db, \$childAssetId, \$siteId) === true) {\n                        return self::KIT_ATTACH_ON_LOAN_WORDS;" => "if (false) {\n                        return self::KIT_ATTACH_ON_LOAN_WORDS;"]);
+[$j1, $j2, $c] = $pair();
+$q = $queue($j1, $j2, $c, $plantDir);
+check('R4P with the under-lock question planted out of attachToKit(), the item on loan goes into the kit — so R4 can fail',
+    $changed === 1 && $openLoans($c) === 1 && $field('tblAssets', 'parentAssetID', 'assetID', $c) !== null, 'plant changed ' . $changed . '; ' . $both($q));
+
+// R5 — a component taken out of a kit while the kit is checked out.
+$trio = static function () use ($asset, $lender, $requested, $db): array {
+    $p = $asset('detach kit');
+    $c = $asset('detach part');
+    run($db, 'UPDATE `tblAssets` SET `parentAssetID` = ? WHERE `assetID` = ?', 'ii', [$p, $c]);
+    $lender($p);
+    return [['op' => 'checkout', 'a' => $p, 'l' => $requested($p)], ['op' => 'detach', 'c' => $c], $p, $c];
+};
+[$j1, $j2, $p, $c] = $trio();
+$q = $queue($j1, $j2, $c, $liveDir);
+check('R5 the kit checked out and a component detached at once: the component goes out with the kit and stays in it',
+    $q['seen'] === true && $openLoans($c) === 1 && (int) $field('tblAssets', 'parentAssetID', 'assetID', $c) === $p
+    && ($q['two']['result']['ok'] ?? null) === false, $both($q));
+$changed = $plantText(["if (self::hasOpenLoan(\$db, \$childAssetId, \$siteId) === true) {\n                        return \"That asset has an open loan and can't be detached" => "if (false) {\n                        return \"That asset has an open loan and can't be detached"]);
+[$j1, $j2, $p, $c] = $trio();
+$q = $queue($j1, $j2, $c, $plantDir);
+check('R5P with the under-lock question planted out of detachFromKit(), a component on loan leaves the kit — so R5 can fail',
+    $changed === 1 && $openLoans($c) === 1 && $field('tblAssets', 'parentAssetID', 'assetID', $c) === null, 'plant changed ' . $changed . '; ' . $both($q));
+
+// R6 — two DIFFERENT items at once must both succeed. A locking read for the
+// open-loan question takes the gap before the next item's loans, and two of
+// them deadlock at the INSERT. Here the gap after the newest item is held so
+// both writes reach their INSERT and wait there together.
+$holdLoanGap = static function (int $a) use ($dbHost, $dbUser, $dbPass, $dbName, $dbPort): mysqli {
+    $h = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
+    $h->begin_transaction();
+    $st = $h->prepare('SELECT 1 FROM `tblAssetLoans` WHERE `assetID` = ? FOR UPDATE');
+    $st->bind_param('i', $a);
+    $st->execute();
+    $st->get_result()->fetch_all();
+    $st->close();
+    return $h;
+};
+$twoItems = static function (string $dir) use ($asset, $holdLoanGap, $startJob, $endJob, $waitersOn, $pollUntil): array {
+    $a = $asset('different one');
+    $b = $asset('different two');
+    $h  = $holdLoanGap($b);
+    $w1 = $startJob(['op' => 'loanReq', 'a' => $a], $dir);
+    $w2 = $startJob(['op' => 'loanReq', 'a' => $b], $dir);
+    $seen = $pollUntil(static fn (): bool => $waitersOn([$h]) >= 2, 100);
+    $h->commit();
+    $h->close();
+    return ['seen' => $seen, 'one' => $endJob($w1), 'two' => $endJob($w2), 'ids' => [$a, $b]];
+};
+$t = $twoItems($liveDir);
+check('R6 two different items requested at once both succeed (neither is killed as a deadlock)',
+    $t['seen'] === true && $openLoans($t['ids'][0]) === 1 && $openLoans($t['ids'][1]) === 1,
+    'seen ' . var_export($t['seen'], true) . '; ' . $short($t['one']) . ' | ' . $short($t['two']));
+$changed = $plantText(["\$placeholders . ') LIMIT 1'\n        );\n        if (\$stmt === false) {\n            throw new \\RuntimeException('Failed to prepare the open-loan"
+    => "\$placeholders . ') LIMIT 1 FOR UPDATE'\n        );\n        if (\$stmt === false) {\n            throw new \\RuntimeException('Failed to prepare the open-loan"]);
+$t = $twoItems($plantDir);
+check('R6P with the open-loan question made a locking read, one of the two is lost — so R6 can fail, and hasOpenLoan() must stay a plain read',
+    $changed === 1 && $openLoans($t['ids'][0]) + $openLoans($t['ids'][1]) < 2,
+    'plant changed ' . $changed . '; seen ' . var_export($t['seen'], true) . '; ' . $short($t['one']) . ' | ' . $short($t['two']));
+
+// R7 — a manager and a kiosk check the same loan in at once (#1060).
+$mine = static function () use ($asset, $lender, $insertId, $site, $db): array {
+    $a = $asset('two check-ins');
+    $lender($a);
+    run($db, "UPDATE `tblAssets` SET `status` = 'on-loan' WHERE `assetID` = ?", 'i', [$a]);
+    $l = $insertId("INSERT INTO `tblAssetLoans` (`siteID`, `assetID`, `direction`, `counterpartyType`, `counterpartyUserID`, `status`, `requestedByID`, `dateOut`) VALUES (?, ?, 'out', 'user', ?, 'active', ?, NOW())",
+        'iiii', [$site, $a, AD_USER, AD_USER]);
+    return [['op' => 'checkin', 'a' => $a, 'l' => $l], ['op' => 'kioskIn', 'a' => $a], $a, $l];
+};
+[$j1, $j2, $a, $l] = $mine();
+$q = $queue($j1, $j2, $a, $liveDir);
+check('R7 a manager and a kiosk check-in of one loan at once: no deadlock, one returns it and the other says it changed',
+    $q['seen'] === true && $field('tblAssetLoans', 'status', 'loanID', $l) === 'returned'
+    && str_contains($q['one']['said'] . $q['two']['said'], 'Deadlock') === false
+    && (($q['one']['result']['ok'] ?? null) === true) !== (($q['two']['result']['ok'] ?? null) === true), $both($q));
+$changed = $plantText(['}, $kioskLock);' => '});']);
+[$j1, $j2, $a, $l] = $mine();
+$q = $queue($j1, $j2, $a, $plantDir);
+check('R7P with the kiosk check-in locking no asset first (its old order), the same overlap DEADLOCKS — so R7 can fail',
+    $changed === 1 && $q['seen'] === true && str_contains($q['one']['said'] . $q['two']['said'], 'Deadlock') === true,
+    'plant changed ' . $changed . '; ' . $both($q));
+
+// =============================================================================
+// I. The identifier actions say what really went wrong (#1058)
+// =============================================================================
+echo "\nI — identifier errors are named for what they are\n";
+$saved = 'Could not save the identifier — please try again.';
+$unsaved = 'Could not save the result of that check — please try again.';
+$waitWas = one($db, 'SELECT @@GLOBAL.innodb_lock_wait_timeout');
+register_shutdown_function(static function () use ($db, $waitWas): void {
+    try {
+        $db->query('SET GLOBAL innodb_lock_wait_timeout = ' . $waitWas);
+    } catch (Throwable $e) {
+        // The connection has gone; a throwaway server is stopped with it.
+    }
+});
+$a = $asset('identifier words');
+$r1 = $runJob(['op' => 'identSame', 'a' => $a, 'v' => 'SAME-1'], $liveDir);
+$r2 = $runJob(['op' => 'identSame', 'a' => $a, 'v' => 'SAME-1'], $liveDir);
+check('I1 the same identifier twice: the second says it is already recorded',
+    (int) ($r1['result']['id'] ?? 0) > 0 && ($r2['result']['warnings'][0] ?? '') === 'This identifier is already recorded on this asset.', $short($r2));
+/** Run $job while the asset stays locked past the server's (short) lock wait. */
+$timedOut = static function (array $job, int $a, string $dir) use ($db, $holdAsset, $runJob, $waitWas): array {
+    $db->query('SET GLOBAL innodb_lock_wait_timeout = 2');
+    $h = $holdAsset($a);
+    $r = $runJob($job, $dir);
+    $h->commit();
+    $h->close();
+    $db->query('SET GLOBAL innodb_lock_wait_timeout = ' . $waitWas);
+    return $r;
+};
+$r = $timedOut(['op' => 'identSame', 'a' => $a, 'v' => 'SAME-2'], $a, $liveDir);
+check('I2 a lock timeout while adding says it could not be saved, not "already recorded"',
+    ($r['result']['warnings'][0] ?? '') === $saved && str_contains($r['said'], 'Lock wait timeout') === true, $short($r));
+$changed = $plantText(['if ($e->getCode() === 1062) {' => 'if (true) {']);
+$r = $timedOut(['op' => 'identSame', 'a' => $a, 'v' => 'SAME-3'], $a, $plantDir);
+check('I2P with the 1062 test planted out, a lock timeout says "already recorded" — so I2 can fail',
+    $changed === 1 && ($r['result']['warnings'][0] ?? '') === 'This identifier is already recorded on this asset.', 'plant changed ' . $changed . '; ' . $short($r));
+$i = $identifier($a);
+$r = $timedOut(['op' => 'identVerify', 'a' => $a, 'i' => $i], $a, $liveDir);
+check('I3 a lock timeout while saving a verification says it could not be saved, not "not found"',
+    ($r['result']['msg'] ?? '') === $unsaved, $short($r));
+$changed = $plantText(['$msg = $written === null' => '$msg = $written !== true']);
+$r = $timedOut(['op' => 'identVerify', 'a' => $a, 'i' => $i], $a, $plantDir);
+check('I3P with "gone" and "failed" planted back together, the same timeout says "not found" — so I3 can fail',
+    $changed === 1 && ($r['result']['msg'] ?? '') === 'Identifier not found.', 'plant changed ' . $changed . '; ' . $short($r));
+$i = $identifier($a);
+$q = $queue(['op' => 'identVerify', 'a' => $a, 'i' => $i], [], $a, $liveDir, static function (mysqli $h) use ($i): void {
+    $st = $h->prepare('DELETE FROM `tblAssetIdentifiers` WHERE `identifierID` = ?');
+    $st->bind_param('i', $i);
+    $st->execute();
+    $st->close();
+});
+check('I4 an identifier removed while its verification waited is "not found", and no success is claimed',
+    $q['seen'] === true && ($q['one']['result']['msg'] ?? '') === 'Identifier not found.', $both($q));
 
 // =============================================================================
 // H. The loans register over HTTP: what Approve says on a deleted asset's loan

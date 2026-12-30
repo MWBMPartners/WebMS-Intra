@@ -100,6 +100,16 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         <strong>Cancelled</strong> or <strong>Postponed</strong>, so you can see that it was called
         off. A cancelled event does not take RSVPs.
     </p>
+    <h3 class="h6 mt-4" id="map-pin">The map pin in calendar programs and search engines</h3>
+    <p>
+        The exact map pin goes into calendar programs and search engines only when the event's place is marked
+        as not being anybody's home (on the event form: <strong>This is a public place</strong>). On the event's
+        own page, the pin of any other place (the map links and the what3words address) is shown only to people
+        who are signed in; visitors see the written address. The written address is included as before. Changing
+        the address, position or what3words on the form sets the choice back to
+        <strong>This is someone's home</strong>.
+    </p>
+
     <h3 class="h6 mt-4">Suggesting an event</h3>
     <p>
         Members can suggest an event for the calendar, and an administrator approves it before it

@@ -11,7 +11,16 @@
  * Updatable fields: eventName, description, startDateTime, endDateTime,
  *                   isAllDay, locationName, categoryID, typeID, status,
  *                   isPublic, isFeatured, and (#493 P1) showOnWebsite,
- *                   websiteFrom, websiteUntil.
+ *                   websiteFrom, websiteUntil, locationNotAHome (#1113) and
+ *                   the location fields (address, web link, phone, e-mail, map
+ *                   position, what3words).
+ *
+ * THE "NOT ANYBODY'S HOME" MARK (#1113, D-306). The map pin is published only
+ * for a place so marked, and the mark is about THAT place. When a request
+ * really changes the address, the map position or the what3words address and
+ * does not send `locationNotAHome`, the mark is set to 0: the new place may be
+ * a home. The same values sent back unchanged leave it alone, and a request
+ * that sends the mark is taken at its word.
  *
  * A categoryID or typeID must be this organisation's own (or null for none);
  * anything else is refused with 422 and the same words whether the number is
@@ -297,6 +306,19 @@ if (array_key_exists('locationW3W', $body) === true) {
     $params[] = $w3wVal;
 }
 
+// 🏠 #1113: the "not anybody's home" mark, judged as in create.php (only true,
+//    false, 1 and 0). Clearing it when the place changes happens further down,
+//    under the row lock, against the values the row really holds then.
+$notAHomeSent = array_key_exists('locationNotAHome', $body);
+if ($notAHomeSent === true) {
+    if (in_array($body['locationNotAHome'], [true, false, 1, 0], true) === false) {
+        ApiResponse::error('locationNotAHome must be true or false. Nothing was changed.', 422);
+    }
+    $set[]    = '`locationNotAHome` = ?';
+    $types   .= 'i';
+    $params[] = ($body['locationNotAHome'] === true || $body['locationNotAHome'] === 1) ? 1 : 0;
+}
+
 // 🌐 THE PUBLIC WEBSITE (#493 P1). Only keys that ARRIVED are judged (#677).
 $websiteArrived = [];
 foreach (PublicWebsite::EVENT_FIELDS as $websiteField) {
@@ -364,8 +386,6 @@ if ($nothingToWrite === false) {
     //    changed here while `EventCancelReason::write()` — which never touches
     //    a hidden date — left its reason alone, putting the two out of step on
     //    a date that comes back with both (D-146, D-147).
-    $sql = 'UPDATE tblEvents SET ' . implode(', ', $set)
-         . ' WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL LIMIT 1';
     // 🔒 ONE TRANSACTION for the row and its reason (#998, round 2 of its
     //    check): `EventCancelReason::write()` must run inside its caller's
     //    transaction, or its locking read is decoration (#697) and the status
@@ -385,7 +405,8 @@ if ($nothingToWrite === false) {
         //    decoration), and answer exactly as the top does for a hidden or
         //    missing event: 404, nothing written.
         $live = $db->prepare(
-            'SELECT `isDeleted`, `submissionStatus`, `status`, `startDateTime` FROM `tblEvents` WHERE `eventID` = ? AND `siteID` = ? '
+            'SELECT `isDeleted`, `submissionStatus`, `status`, `startDateTime`, '
+            . '`locationAddress`, `locationGeoLat`, `locationGeoLng`, `locationW3W` FROM `tblEvents` WHERE `eventID` = ? AND `siteID` = ? '
             . 'AND `externalFeedID` IS NULL FOR UPDATE'
         );
         $live->bind_param('ii', $eventId, $siteId);
@@ -415,6 +436,38 @@ if ($nothingToWrite === false) {
             }
         }
 
+        // 🏠 #1113: did this request MOVE the place without saying what the new
+        //    place is? Judged against the row as LOCKED above, so a change made
+        //    between the first read and here cannot be missed. NULL and empty
+        //    text are the same thing, and the position is compared to the seven
+        //    decimal places the column keeps, so a client that sends back what
+        //    it read does not clear the mark.
+        if ($notAHomeSent === false) {
+            $asText = static fn (mixed $v): string => $v === null || is_scalar($v) === false ? '' : (string) $v;
+            $asPin  = static fn (mixed $v): string => $v === null ? '' : sprintf('%.7F', (float) $v);
+            $moved  = false;
+            if (array_key_exists('locationAddress', $body) === true) {
+                $sentAddress = $body['locationAddress'];
+                $moved = ($sentAddress !== null && is_scalar($sentAddress) === false)
+                    || $asText($sentAddress) !== $asText($liveRow['locationAddress']);
+            }
+            if (array_key_exists('locationGeoLat', $body) === true || array_key_exists('locationGeoLng', $body) === true) {
+                $moved = $moved
+                    || $asPin($geoCoords['lat'] ?? null) !== $asPin($liveRow['locationGeoLat'])
+                    || $asPin($geoCoords['lng'] ?? null) !== $asPin($liveRow['locationGeoLng']);
+            }
+            if (array_key_exists('locationW3W', $body) === true) {
+                $storedWords = $asText($liveRow['locationW3W']);
+                $moved = $moved
+                    || $asText($w3wVal) !== $asText(GeoLocation::validateW3W($storedWords) ?? $storedWords);
+            }
+            if ($moved === true) {
+                $set[] = '`locationNotAHome` = 0';
+            }
+        }
+
+        $sql = 'UPDATE tblEvents SET ' . implode(', ', $set)
+             . ' WHERE eventID = ? AND siteID = ? AND isDeleted = 0 AND externalFeedID IS NULL LIMIT 1';
         $stmt = $db->prepare($sql);
         if ($stmt === false) {
             $db->rollback();
@@ -474,15 +527,19 @@ if ($nothingToWrite === false) {
 // (cross-repo contract §2) reflecting the post-update row, additive
 // alongside eventID.
 $locationObject = null;
+$notAHomeNow    = 0;
 // Imported events are read-only (#514 D5); the update above can never touch one, so this re-fetch cannot
 // either — the condition is repeated here so this line also carries its own marker for the checker.
-$locRow = $db->prepare('SELECT locationName, locationAddress, locationGeoLat, locationGeoLng, locationW3W FROM tblEvents WHERE eventID = ? AND siteID = ? AND externalFeedID IS NULL LIMIT 1');
+$locRow = $db->prepare('SELECT locationName, locationAddress, locationGeoLat, locationGeoLng, locationW3W, locationNotAHome FROM tblEvents WHERE eventID = ? AND siteID = ? AND externalFeedID IS NULL LIMIT 1');
 if ($locRow !== false) {
     $locRow->bind_param('ii', $eventId, $siteId);
     $locRow->execute();
     $freshRow = $locRow->get_result()->fetch_assoc();
     $locRow->close();
     if ($freshRow !== null) {
+        // 🏠 #1113: the mark as it now stands, so a caller can see it was
+        //    cleared by a change of place.
+        $notAHomeNow    = (int) $freshRow['locationNotAHome'];
         $locationObject = GeoLocation::toLocationObject(
             [
                 'name' => $freshRow['locationName'], 'addressLine1' => $freshRow['locationAddress'],
@@ -497,4 +554,4 @@ if ($locRow !== false) {
 // 📅 #1257 PE: a notice built from this event follows it. Never throws.
 \Portal\Core\NoticeboardEvents::refreshEvent($db, $siteId, $eventId);
 
-ApiResponse::success(['eventID' => $eventId, 'location' => $locationObject], 200);
+ApiResponse::success(['eventID' => $eventId, 'location' => $locationObject, 'locationNotAHome' => $notAHomeNow], 200);

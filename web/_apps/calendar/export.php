@@ -44,6 +44,12 @@
  * see only as "title, date and time" goes into the file with no description,
  * location, web link, map position or last-changed time.
  *
+ * #1113, D-306 — the exact map position (the GEO line) goes into a file only
+ * for an event whose place is marked "not anybody's home"
+ * (`tblEvents.locationNotAHome`). A calendar program keeps what it downloads,
+ * and an unmarked place may be somebody's front door. The written address is
+ * included as before.
+ *
  * @see       https://datatracker.ietf.org/doc/html/rfc5545
  * @package   Portal\Calendar
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -138,7 +144,7 @@ if ($eventId > 0) {
     //    habit stopped a later change doing so. The list is exactly what the
     //    entry builder at the foot of this file reads from a row — the
     //    columns `Ical::emit()` is given (SUMMARY, DESCRIPTION, LOCATION,
-    //    GEO, STATUS, the dates, zone and all-day shape, UID, URL,
+    //    GEO (and `locationNotAHome`, which decides whether there is one), STATUS, the dates, zone and all-day shape, UID, URL,
     //    LAST-MODIFIED) plus `seriesID`, which decides whether a series is
     //    collapsed — and it is the same in all three statements. In
     //    tools/event-suggester-privacy-selftest.php, section R is the main
@@ -160,7 +166,7 @@ if ($eventId > 0) {
     $stmt = $db->prepare(sprintf(
         'SELECT `e`.`eventID`, `e`.`seriesID`, `e`.`eventName`, `e`.`eventSlug`, `e`.`description`, '
         . '`e`.`startDateTime`, `e`.`endDateTime`, `e`.`timezone`, `e`.`isAllDay`, `e`.`locationName`, '
-        . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`status`, `e`.`updatedAt`, %s '
+        . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`locationNotAHome`, `e`.`status`, `e`.`updatedAt`, %s '
         . 'FROM `tblEvents` `e` WHERE `e`.`eventID` = ? AND `e`.`isDeleted` = 0 AND `e`.`siteID` = ?',
         $fullDetail['sql']
     ) . $visibility['sql'] . ' LIMIT 1');
@@ -271,7 +277,7 @@ if ($eventId > 0) {
     $stmt = $db->prepare(sprintf(
         'SELECT `e`.`eventID`, `e`.`seriesID`, `e`.`eventName`, `e`.`eventSlug`, `e`.`description`, '
         . '`e`.`startDateTime`, `e`.`endDateTime`, `e`.`timezone`, `e`.`isAllDay`, `e`.`locationName`, '
-        . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`status`, `e`.`updatedAt`, %s '
+        . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`locationNotAHome`, `e`.`status`, `e`.`updatedAt`, %s '
         . 'FROM `tblEvents` `e` WHERE `e`.`seriesID` = ? AND `e`.`isDeleted` = 0 AND `e`.`siteID` = ? AND `e`.`status` = \'published\'',
         $fullDetail['sql']
     ) . $visibility['sql'] . ' ORDER BY e.startDateTime');
@@ -355,7 +361,7 @@ if ($eventId > 0) {
         $stmt = $db->prepare(sprintf(
             'SELECT `e`.`eventID`, `e`.`seriesID`, `e`.`eventName`, `e`.`eventSlug`, `e`.`description`, '
             . '`e`.`startDateTime`, `e`.`endDateTime`, `e`.`timezone`, `e`.`isAllDay`, `e`.`locationName`, '
-            . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`status`, `e`.`updatedAt`, %s '
+            . '`e`.`locationAddress`, `e`.`locationGeoLat`, `e`.`locationGeoLng`, `e`.`locationNotAHome`, `e`.`status`, `e`.`updatedAt`, %s '
             . 'FROM `tblEvents` `e` WHERE `e`.`isDeleted` = 0 AND `e`.`startDateTime` >= ? AND `e`.`startDateTime` >= %s AND `e`.`siteID` = ? AND `e`.`status` = \'published\'',
             $fullDetail['sql'],
             $nowOnClock['sql']
@@ -613,7 +619,10 @@ $loadRecurrenceRule = function (int $seriesId) use ($db): ?array {
 // been wrong once: it named the MAP POSITION as an example, which the file does
 // render as a GEO line, so a moved pin on one occurrence was published for every
 // date. Measured, not reasoned. `locationGeoLat`/`locationGeoLng` are compared
-// now.
+// now. So is `locationNotAHome` (#1113): it decides whether the position is in
+// the entry at all, so one date marked "not anybody's home" must not put the
+// pin of an unmarked date (possibly a home) into the one entry that speaks for
+// both.
 //
 // Four more rendered things are deliberately NOT compared, because they CANNOT
 // match across a run and are handled instead by taking them from the same row as
@@ -656,7 +665,8 @@ $patternStillTrue = static function (array $rule, array $rows): bool {
     //    grows. These are the columns `Ical::emit()` turns into SUMMARY,
     //    DESCRIPTION, LOCATION, STATUS, the TZID and the all-day shape.
     //    `locationGeoLat`/`locationGeoLng` are in this list because the entry
-    //    really does render them, as a GEO line. A comment here used to name
+    //    can render them, as a GEO line, and `locationNotAHome` because it
+    //    decides whether it does (#1113, D-306). A comment here used to name
     //    the map position as an example of something that "does not reach the
     //    file" — measurably false, and false in the direction of claiming more
     //    safety than existed: moving one occurrence's pin left the series
@@ -664,6 +674,7 @@ $patternStillTrue = static function (array $rule, array $rows): bool {
     foreach ([
         'eventName', 'description', 'locationName', 'locationAddress',
         'status', 'timezone', 'isAllDay', 'locationGeoLat', 'locationGeoLng',
+        'locationNotAHome',
     ] as $rendered) {
         foreach ($rows as $row) {
             if ((string) ($row[$rendered] ?? '') !== (string) ($first[$rendered] ?? '')) {
@@ -750,7 +761,7 @@ $seriesRunForViewer = function (int $seriesId) use ($db, $siteId, $today, &$expo
     $stmt       = $db->prepare(
         'SELECT e.startDateTime, e.endDateTime, e.timezone, e.isAllDay, e.eventName, '
         . 'e.description, e.locationName, e.locationAddress, e.status, '
-        . 'e.locationGeoLat, e.locationGeoLng, e.eventID, e.eventSlug, e.updatedAt '
+        . 'e.locationGeoLat, e.locationGeoLng, e.locationNotAHome, e.eventID, e.eventSlug, e.updatedAt '
         . 'FROM tblEvents e WHERE e.seriesID = ? AND e.isDeleted = 0 AND e.siteID = ? '
         . 'AND e.status = \'published\''
         . $visibility['sql']
@@ -933,7 +944,11 @@ foreach ($events as $ev) {
         $entry['lastModified'] = (string) $ev['updatedAt'];
     }
 
-    if ($ev['locationGeoLat'] !== null && $ev['locationGeoLng'] !== null) {
+    // 🏠 #1113, D-306: the exact pin only for a place marked "not anybody's
+    //    home"; a home, or a place nobody has said anything about, gets none.
+    if ($ev['locationGeoLat'] !== null && $ev['locationGeoLng'] !== null
+        && (int) ($ev['locationNotAHome'] ?? 0) === 1
+    ) {
         $entry['geo'] = ['lat' => $ev['locationGeoLat'], 'lng' => $ev['locationGeoLng']];
     }
 

@@ -985,8 +985,8 @@ final class ExpenseRules
     // does NOT refuse the whole claim — the claim is saved, and the claimant
     // is told by name which files were not attached and why. That is the
     // recommendation in #649 itself: losing a typed claim is worse than a
-    // claim saved without one receipt, and the claimant can withdraw it and
-    // submit it again. The ONE case that refuses the whole claim is the
+    // claim saved without one receipt, and the claimant can add it on the
+    // claim's own page while nobody has decided on it (#868). The ONE case that refuses the whole claim is the
     // portal being unable to make its receipts folder at all (also #649's own
     // wording), because then every receipt would fail and the claim would
     // reach the approver with none of them.
@@ -1311,12 +1311,11 @@ final class ExpenseRules
      * (`uploadsCutShort()`): five combinations besides plain success, each with
      * its own opening and advice, plus one of two sentences about the limit.
      *
-     * The advice is the only route the portal offers today: a receipt cannot
-     * be added to a claim after it is made (`edit/save.php` changes the
-     * figures only), so the claimant withdraws the claim — which the claim's
-     * own page allows while it is pending — and submits it again, having done
-     * what each reason says. Files PHP dropped are NEVER named, because PHP
-     * never passed their names on.
+     * The advice is to add what is missing on the claim's own page (#868),
+     * which is allowed only while nobody has approved or declined the claim,
+     * having done what each reason says. Until #868 the only route was to
+     * withdraw the claim and submit it again. Files PHP dropped are NEVER
+     * named, because PHP never passed their names on.
      *
      * @param int                                    $claimId     The new claim's number.
      * @param list<array{name:string,reason:string}> $notAttached Each file not attached:
@@ -1377,16 +1376,16 @@ final class ExpenseRules
         // 3. What a reviewer sees, and 4. what to do.
         if ($cut === false && $count === 1) {
             $after = ' Anybody reviewing the claim will see it without that file.'
-                . ' To add it, do what is said above, then withdraw the claim from its own page while it is still pending and submit it again with the file.';
+                . ' To add it, do what is said above, then open the claim and add it there, as long as nobody has approved or declined it yet.';
         } elseif ($cut === false) {
             $after = ' Anybody reviewing the claim will see it without those files.'
-                . ' To add them, do what is said above, then withdraw the claim from its own page while it is still pending and submit it again with the files.';
+                . ' To add them, do what is said above, then open the claim and add them there, as long as nobody has approved or declined it yet.';
         } elseif ($count === 0) {
             $after = ' Anybody reviewing the claim will see only the files that arrived.'
-                . ' To add the rest, withdraw the claim from its own page while it is still pending and submit it again with no more than ' . $countLimit . ' files, putting several receipts into one PDF if you have more than that.';
+                . ' To add the rest, open the claim and add them there, no more than ' . $countLimit . ' files at a time, as long as nobody has approved or declined it yet.';
         } else {
             $after = ' Anybody reviewing the claim will see it without those files.'
-                . ' To add them, do what is said above, then withdraw the claim from its own page while it is still pending and submit it again with no more than ' . $countLimit . ' files, putting several receipts into one PDF if you have more than that.';
+                . ' To add them, do what is said above, then open the claim and add them there, no more than ' . $countLimit . ' files at a time, as long as nobody has approved or declined it yet.';
         }
 
         return [
@@ -1513,7 +1512,8 @@ final class ExpenseRules
             $parts[] = self::shownFileName((string) ($file['name'] ?? ''))
                 . ', because ' . self::receiptRefusalWords((string) ($file['reason'] ?? ''), $serverLimit);
         }
-        $message = self::MSG_SAVE_NOT_CONFIRMED;
+        $message = self::MSG_SAVE_NOT_CONFIRMED
+            . ' If it is listed, open it to see which receipts are on it; you can add one there while nobody has decided on the claim.';
         if (count($parts) === 1) {
             $message .= ' Either way, one file you chose was NOT attached: ' . $parts[0] . '.';
         } elseif (count($parts) > 1) {
@@ -1524,6 +1524,174 @@ final class ExpenseRules
             'type'    => 'danger',
             'message' => $message,
         ];
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* ➕ Adding a receipt to a claim already made (#868)                      */
+    /* ---------------------------------------------------------------------- */
+    // The words and the form are here, not in the two pages that draw them,
+    // for the same reason as the rest of this class: one copy (#647, #768).
+
+    /** Said when a file was chosen for no claim the handler could accept. */
+    public const MSG_NO_RECEIPT_CHOSEN = 'You did not choose a file, so nothing was added.';
+
+    /** Said when the save failed before the commit was sent, so nothing was kept. */
+    public const MSG_RECEIPTS_NOT_SAVED = 'Nothing was added, because the portal could not save it. Please try again.';
+
+    /** Said when the receipts folder cannot be made. */
+    public const MSG_RECEIPTS_NO_FOLDER = 'Nothing was added, because the portal could not make the folder it keeps receipts in. This is a fault on the server, not in your file, and it has been recorded for your administrator.';
+
+    /**
+     * The "add a receipt" form. Always a form of its own: one inside another
+     * form is dropped by the browser, and its button would then save the
+     * OTHER form. `$action` is the whole address; the claim number is also put
+     * in it, so that a submission too large for the server (which empties
+     * every posted field) can still be sent back to the right claim.
+     *
+     * @param string $action The address of `expenses/edit/receipt-save`.
+     * @param string $token  The form token.
+     */
+    public static function receiptFormHtml(int $claimId, string $action, string $token): string
+    {
+        $h = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+
+        return '<div class="card mb-4" id="add-receipt"><div class="card-header"><h5 class="mb-0">'
+            . '<i class="fa-solid fa-paperclip me-1"></i>Add a receipt</h5></div><div class="card-body">'
+            . '<form method="post" enctype="multipart/form-data" data-add-receipt action="' . $h($action . '?claim=' . $claimId) . '">'
+            . '<input type="hidden" name="csrf_token" value="' . $h($token) . '">'
+            . '<input type="hidden" name="claimID" value="' . $claimId . '">'
+            . '<label class="form-label" for="receiptFiles">Forgot a receipt? Choose it here. You can add one as long as nobody has approved or declined the claim.</label>'
+            . '<input type="file" class="form-control mb-2" id="receiptFiles" name="files[]" multiple accept="' . $h(self::receiptAcceptList()) . '">'
+            . '<button type="submit" class="btn btn-outline-primary">Add receipt</button>'
+            . '</form></div></div>';
+    }
+
+    /**
+     * The files that were not added, as one sentence each, '' when none.
+     *
+     * @param list<array{name:string,reason:string}> $notAttached
+     */
+    private static function notAddedSentence(array $notAttached, string $serverLimit): string
+    {
+        $parts = [];
+        foreach ($notAttached as $file) {
+            $parts[] = self::shownFileName((string) ($file['name'] ?? ''))
+                . ', because ' . self::receiptRefusalWords((string) ($file['reason'] ?? ''), $serverLimit);
+        }
+        if (count($parts) === 0) {
+            return '';
+        }
+        if (count($parts) === 1) {
+            return ' One file you chose was NOT added: ' . $parts[0] . '.';
+        }
+
+        return ' ' . count($parts) . ' files you chose were NOT added: ' . implode('; ', $parts) . '.';
+    }
+
+    /**
+     * What the claimant is told after adding receipts, once COMMIT is
+     * confirmed (or when nothing could be added at all).
+     *
+     * @param int                                    $added       Receipts really saved.
+     * @param list<array{name:string,reason:string}> $notAttached Files refused or not stored.
+     *
+     * @return array{type:string,message:string}
+     */
+    public static function receiptsAddedMessage(
+        int $claimId,
+        int $added,
+        array $notAttached,
+        string $serverLimit = '',
+        string $cutShort = self::CUT_SHORT_NO,
+        int $countLimit = 0
+    ): array {
+        $cut = ($cutShort === self::CUT_SHORT_CERTAIN || $cutShort === self::CUT_SHORT_POSSIBLE) && $countLimit > 0;
+        if ($added === 0 && $notAttached === [] && $cut === false) {
+            return ['type' => 'warning', 'message' => self::MSG_NO_RECEIPT_CHOSEN];
+        }
+        if ($added === 0) {
+            $message = 'Nothing was added to claim #' . $claimId . '.';
+        } elseif ($added === 1) {
+            $message = '1 receipt was added to claim #' . $claimId . '.';
+        } else {
+            $message = $added . ' receipts were added to claim #' . $claimId . '.';
+        }
+        $message .= self::notAddedSentence($notAttached, $serverLimit);
+        if ($cut === true && $cutShort === self::CUT_SHORT_CERTAIN) {
+            $message .= ' This server accepts at most ' . $countLimit . ' files at one time and more than that were sent, so anything you chose beyond the first ' . $countLimit . ' never reached the portal. Choose those again here.';
+        } elseif ($cut === true) {
+            $message .= ' This server accepts at most ' . $countLimit . ' files at one time and ' . $countLimit . ' arrived, so if you chose more than ' . $countLimit . ', choose the rest again here.';
+        }
+
+        return ['type' => ($notAttached === [] && $cut === false) ? 'success' : 'warning', 'message' => $message];
+    }
+
+    /**
+     * What the claimant is told when COMMIT was sent and could not be
+     * confirmed. The receipt files are kept whatever the answer (#649).
+     *
+     * @param bool                                   $found       Whether every new row was found saved.
+     * @param list<array{name:string,reason:string}> $notAttached
+     *
+     * @return array{type:string,message:string}
+     */
+    public static function receiptsUnconfirmedMessage(bool $found, int $claimId, array $notAttached, string $serverLimit = ''): array
+    {
+        if ($found === true) {
+            $message = 'Your receipts were added to claim #' . $claimId . ', but the save could not be confirmed at the time, so the approvers were NOT sent an e-mail about it. Please do NOT add them again.';
+        } else {
+            $message = 'It is not known whether your receipts were added to claim #' . $claimId . ', because the save could not be confirmed. Please look at the claim before adding them again; if they are still not listed after a few minutes, add them again.';
+        }
+
+        return [
+            'type'    => $found === true ? 'warning' : 'danger',
+            'message' => $message . self::notAddedSentence($notAttached, $serverLimit),
+        ];
+    }
+
+    /**
+     * Said when everything sent together was larger than the server accepts,
+     * which reaches the handler as an empty form.
+     *
+     * @param int    $sentBytes   What the browser declared it was sending.
+     * @param string $postMaxSize `ini_get('post_max_size')`.
+     */
+    public static function receiptTooLargeMessage(int $sentBytes, string $postMaxSize): string
+    {
+        $limit = self::sizeShown(self::postLimitBytes($postMaxSize), self::SIZE_DOWN);
+        $sent  = self::sizeShown($sentBytes);
+        if ($sent['bytes'] <= $limit['bytes']) {
+            $sent = self::sizeShown($sentBytes, self::SIZE_UP);
+        }
+
+        return 'Nothing was added, because everything you sent together came to ' . $sent['words']
+            . ', and this server accepts at most ' . $limit['words']
+            . ' at one time. Please add fewer or smaller files. A photo taken at a lower resolution is often much smaller.';
+    }
+
+    /**
+     * Are all these receipt rows in the database? Asked over a NEW connection
+     * after a commit that could not be confirmed. It decides the message and
+     * nothing else: no answer it gives may delete a file.
+     *
+     * @param list<string> $storedNames The names this request made.
+     *
+     * @throws \Throwable When the question cannot be asked.
+     */
+    public static function receiptsAreSaved(mysqli $fresh, int $claimId, array $storedNames): bool
+    {
+        if ($claimId <= 0 || $storedNames === []) {
+            return false;
+        }
+        $marks = implode(',', array_fill(0, count($storedNames), '?'));
+        $row   = $fresh->prepare('SELECT COUNT(*) AS `n` FROM `tblExpenseClaimFiles` WHERE `claimID` = ? AND `storedFilename` IN (' . $marks . ')');
+        $args  = array_merge([$claimId], array_values($storedNames));
+        $row->bind_param('i' . str_repeat('s', count($storedNames)), ...$args);
+        $row->execute();
+        $n = (int) ($row->get_result()->fetch_assoc()['n'] ?? 0);
+        $row->close();
+
+        return $n === count($storedNames);
     }
 
     /* ---------------------------------------------------------------------- */
@@ -1947,10 +2115,11 @@ final class ExpenseRules
     // that a claim or a receipt is real).
     //
     // WHAT COUNTS AS A RECEIPT. A row of `tblExpenseClaimFiles` with NO
-    // `stage`. Only two places write that table (established with
+    // `stage`. Only three places write that table (established with
     // `grep -rn tblExpenseClaimFiles web --include='*.php'`):
-    // `expenses/submit/save.php`, which stores receipts in `receiptsFolder()`
-    // and never sets a stage, and `ExpensePdf::generate()`, which records each
+    // `expenses/submit/save.php` and, since #868,
+    // `expenses/edit/receipt-save.php`, which both store receipts in
+    // `receiptsFolder()` and never set a stage, and `ExpensePdf::generate()`, which records each
     // version of the claim's own PDF WITH a stage, in a different folder, and
     // overwrites one file for every stage — so a stage row does not even name
     // the version it describes. That PDF is not a receipt and this address

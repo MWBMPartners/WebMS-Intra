@@ -15,6 +15,8 @@
  * Each RECEIPT links to `expenses/receipt` (#867), which asks the same rule
  * as this page and sends the file; before #867 the list linked to nothing.
  * Opening this page is recorded in the activity log (D-130); a refusal is not.
+ * While the claimant may still change the claim, a form here adds a receipt
+ * to it (#868).
  *
  * It also shows the one-off message another Expenses page left for this
  * person (#587): the withdraw page sends people here, and until 12 October
@@ -448,7 +450,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
                         <i class="fa-solid fa-file me-1"></i>
                         <?php
                         // 📥 A RECEIPT opens (#867): a row with no stage (NULL), which
-                        //    only the submit handler writes. Anybody reading this line
+                        //    only the submit and add-a-receipt (#868) handlers write. Anybody reading this line
                         //    already passed this page's own `mayViewClaim()` above, which
                         //    is the same rule the receipt address asks, so the link is
                         //    drawn for exactly the people it will open for. A row WITH a
@@ -511,6 +513,12 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         </div>
     </div>
 </div>
+<?php endif; ?>
+
+<?php // 📎 Add a receipt (#868): drawn only while the claim may still be changed.
+      //    The handler asks the same rule again, under a lock. ?>
+<?php if ($mayEditClaim === true): ?>
+    <?php echo ExpenseRules::receiptFormHtml($claimID, Router::url('expenses/edit/receipt-save'), Auth::csrfToken()); ?>
 <?php endif; ?>
 
 <!-- ✅ Approval History -->

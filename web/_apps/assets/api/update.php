@@ -96,6 +96,13 @@ if ($ok === false) {
             ApiResponse::error($currencyRefusal, 409);
         }
     }
+    // 🧰 A kit refusal under the locks (#1059), only for a parent this request sent.
+    if (in_array('parentAssetID', $sentFields, true) === true) {
+        $parentRefusal = AssetRegister::whyCannotSetParent($assetId, $data['parentAssetID']);
+        if ($parentRefusal !== '') {
+            ApiResponse::error($parentRefusal, 400);
+        }
+    }
     // 🪞 Most likely cause: assetTagCode collides with another asset on
     // this site (uq_asset_tag) — see AssetRegister::updateAsset()'s own
     // comment. "Not found" was ruled out just above (and before the lock).

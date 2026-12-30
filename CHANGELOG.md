@@ -3,6 +3,18 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.7.0, batch 1 (30 December 2026; D-304)
+
+- Expenses: a receipt can be added to your own claim after sending it, until somebody approves or declines it (#868);
+  the claimant is e-mailed when a claim arrives, and can switch that off under Notifications (#841).
+- Events: the exact map position goes into calendar files and search-engine data only for a place marked as not
+  anybody's home; on the event page an unmarked place shows its pin and what3words to signed-in members only; the
+  events API accepts and returns `locationNotAHome`, and clears it when the place changes without it (#1113, #1112;
+  D-306, D-308).
+- Equipment: one item cannot be lent twice at the same moment; the one-level kit rule applies on every way of setting
+  a parent; a failed save is no longer reported as "already recorded"; kiosk and manager check-ins no longer both act
+  (#1056, #1058, #1059, #1060).
+
 ### "Carry on" over an older database, small faults, and version 1.6.3 (29 December 2026)
 
 - **Installer, "Carry on" (#1277).** A database that holds accounts is brought up to date one change at a time before

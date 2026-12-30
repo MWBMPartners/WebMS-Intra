@@ -71,9 +71,10 @@ declare(strict_types=1);
  * Build the `AssetRegister::createAsset()`/`updateAsset()` field array from
  * a decoded JSON request body, terminating with `ApiResponse::error()`
  * (400) on any hard validation failure — required-field/ENUM/URL-scheme
- * errors only; an unresolvable category/location/parent FK reference
+ * errors only; an unresolvable category/location FK reference
  * silently falls back to NULL, exactly like save.php (a stale id isn't a
- * malformed request, just a reference that no longer exists).
+ * malformed request, just a reference that no longer exists). A parentAssetID
+ * that may not be used is refused (400, #1059).
  *
  * @param array<string, mixed>      $body     Decoded JSON body (ApiAuth::body()/requireWrite()).
  * @param array<string, mixed>|null $existing The current `AssetRegister::get()` row for an
@@ -268,13 +269,23 @@ function assets_api_build_data(array $body, ?array $existing): array
         $locationId          = $existingLocationId !== null ? (int) $existingLocationId : null;
     }
 
+    // 🧰 parentAssetID (#1059) is NOT dropped quietly like the two ids above:
+    //    itself, an unknown asset, a component, or a kit of its own are refused
+    //    with words (400) by AssetRegister's one-level rule, and the write asks
+    //    again under both rows' locks. null, "" and 0 mean "no parent"; the
+    //    parent the asset already has is never refused.
     $parentAssetId = null;
     if ($has('parentAssetID') === true) {
-        $parentCandidate = $body['parentAssetID'] !== null ? (int) $body['parentAssetID'] : null;
-        if ($parentCandidate !== null && $parentCandidate === $selfAssetId) {
-            $parentAssetId = null; // 🔁 an asset can't be its own parent/bundle
-        } else {
-            $parentAssetId = $fkOrNull($parentCandidate, 'tblAssets', 'assetID', true);
+        $raw = $body['parentAssetID'];
+        if ($raw !== null && $raw !== '' && $raw !== 0 && $raw !== '0') {
+            if ((is_int($raw) === false && (is_string($raw) === false || preg_match('/^[0-9]+$/', $raw) !== 1)) || (int) $raw <= 0) {
+                \Portal\Core\ApiResponse::error('parentAssetID must be the number of an asset, or null', 400);
+            }
+            $parentAssetId = (int) $raw;
+            $parentRefusal = \Portal\Core\AssetRegister::whyCannotSetParent($selfAssetId > 0 ? $selfAssetId : null, $parentAssetId);
+            if ($parentRefusal !== '') {
+                \Portal\Core\ApiResponse::error($parentRefusal, 400);
+            }
         }
     } elseif ($existing !== null) {
         $existingParentAssetId = $was('parentAssetID');

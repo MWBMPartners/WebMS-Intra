@@ -22,8 +22,8 @@
  * one. That is less clever than the submit form and it cannot break in the
  * way the submit form can.
  *
- * Receipts are deliberately not shown or changed here; see the note in
- * `edit/save.php` and #649.
+ * Receipts are not shown or changed here, but a second, separate form below the
+ * claim form adds one (#868). Its handler is `edit/receipt-save.php`.
  *
  * @package   Portal\Expenses
  * @author    MWBM Partners Ltd (t/a MWservices)
@@ -324,6 +324,11 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             Cancel
         </a>
     </form>
+
+    <!-- 📎 A form of its own, never inside the one above (#868). -->
+    <div class="mt-4">
+        <?php echo ExpenseRules::receiptFormHtml($claimID, Router::url('expenses/edit/receipt-save'), Auth::csrfToken()); ?>
+    </div>
 
 <?php endif; ?>
 

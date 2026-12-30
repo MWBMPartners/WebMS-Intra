@@ -31,11 +31,9 @@
  *
  *  - It does not touch receipts AT ALL — it neither attaches a new one nor
  *    removes one already there. Existing attachments are left exactly as they
- *    are. That is a deliberate bound on this package, not a thing forgotten:
- *    taking evidence off a money claim is its own decision, and attaching a
- *    receipt that failed to upload is the subject of #649, where the silent
- *    dropping of a rejected file is being fixed properly. Doing it here would
- *    mean copying that fault into a second handler.
+ *    are. Adding one is `edit/receipt-save.php`'s job (#868), a separate form
+ *    and handler; nothing removes one, because taking evidence off a money
+ *    claim is its own decision.
  *  - It does not e-mail the approvers again. Adding an "it changed" message
  *    needs its own template (they live in the database since #594), which is a
  *    separate piece of work, not a line here.

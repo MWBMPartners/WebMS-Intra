@@ -74,6 +74,11 @@ $data = assets_api_build_data($body, null);
 $actorUserId = ApiAuth::actorUserId() ?? 0;
 $newId = AssetRegister::createAsset($data, $actorUserId);
 if ($newId <= 0) {
+    // 🧰 A kit refusal under the locks (#1059): the parent changed a moment ago.
+    $parentRefusal = AssetRegister::whyCannotSetParent(null, $data['parentAssetID'] ?? null);
+    if ($parentRefusal !== '') {
+        ApiResponse::error($parentRefusal, 400);
+    }
     // 🪞 Most likely cause: assetTagCode collides with another asset on
     // this site (uq_asset_tag) — see AssetRegister::createAsset()'s own
     // comment. Not distinguishable from a generic DB failure without a

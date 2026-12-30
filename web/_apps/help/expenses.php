@@ -127,7 +127,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <div class="alert alert-warning d-flex gap-2" role="alert">
         <i class="fa-solid fa-triangle-exclamation mt-1"></i>
         <div>
-            <strong>Important:</strong> Double-check the amounts, the descriptions and your receipts before you submit. You can <a href="#changing">change a claim</a> only until somebody approves or rejects it, and a receipt cannot be added or removed afterwards.
+            <strong>Important:</strong> Double-check the amounts, the descriptions and your receipts before you submit. You can <a href="#changing">change a claim</a> only until somebody approves or rejects it, a receipt can be added until then, and one cannot be removed.
         </div>
     </div>
 </div>
@@ -196,7 +196,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
     <?php // #1222: who is e-mailed, from ExpenseMailer and cron/user-reminders. Change the three together. ?>
     <p id="expense-emails">
         <strong>E-mails about a claim.</strong> They are sent only where your organisation has switched expense e-mails
-        on, and each person gets their own copy, so nobody sees anybody else's address. A new claim goes to the
+        on, and each person gets their own copy, so nobody sees anybody else's address. You get an e-mail when your claim
+        arrives. You can switch it off under Notifications. A new claim goes to the
         department's approvers (to the administrators if it has none) and to the treasurers. The claimant is told when
         it is approved, not approved or paid. If nobody has approved or rejected a claim after a while (48 hours unless
         your organisation has set another time), the people who can decide it are reminded, and reminded again after
@@ -254,7 +255,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
 <div class="portal-card p-4 mb-4" id="receipts">
     <h2 class="h4 mb-3"><i class="fa-solid fa-cloud-arrow-up me-2 text-primary"></i>Uploading Receipts</h2>
 
-    <p>Supporting documents (receipts, invoices, etc.) can be attached to your expense claim when you submit it.</p>
+    <p>Supporting documents (receipts, invoices, etc.) can be attached to your expense claim when you submit it, or added afterwards from the claim's own page while nobody has approved or declined it.</p>
 
     <h5 class="mt-3 mb-3">How to upload files</h5>
 
@@ -284,7 +285,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <span class="badge text-bg-primary rounded-pill mt-1">4</span>
             <div>
                 <strong>Read the message after you submit</strong>
-                <p class="mb-0 small text-secondary">If a file could not be attached &mdash; because it is too large, is not one of the kinds above, is empty, or the portal could not store it &mdash; your claim is still saved, and the message at the top of the page names each file that was not attached, why, and what to change. Files beyond the server's limit on how many one claim can carry never reach the portal, so the message says so without being able to name them. A receipt cannot be added to a claim afterwards, so to include it, make the change the message describes, then withdraw the claim from its own page while it is still pending and submit it again with the file. If the whole claim is refused &mdash; for example a missing title or a total of zero, or a fault on the server that stopped it being saved &mdash; the form comes back with what you typed filled in again, but not your receipts: choose those again before you submit. Three times it comes back empty on purpose: when everything you sent was too large to arrive, when the page's security check failed (usually because the page was open too long), and when the portal could not tell whether your claim was saved &mdash; then look under Your claims before submitting it again, so the same money is not claimed twice.</p>
+                <p class="mb-0 small text-secondary">If a file could not be attached &mdash; because it is too large, is not one of the kinds above, is empty, or the portal could not store it &mdash; your claim is still saved, and the message at the top of the page names each file that was not attached, why, and what to change. Files beyond the server's limit on how many one claim can carry never reach the portal, so the message says so without being able to name them. <strong>Forgot a receipt? Open the claim and add it, as long as nobody has approved or declined it yet.</strong> So to include a file that was not attached, make the change the message describes, then add it on the claim's own page. If the whole claim is refused &mdash; for example a missing title or a total of zero, or a fault on the server that stopped it being saved &mdash; the form comes back with what you typed filled in again, but not your receipts: choose those again before you submit. Three times it comes back empty on purpose: when everything you sent was too large to arrive, when the page's security check failed (usually because the page was open too long), and when the portal could not tell whether your claim was saved &mdash; then look under Your claims before submitting it again, so the same money is not claimed twice.</p>
             </div>
         </div>
     </div>
@@ -408,7 +409,8 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         Only the person who made a claim can change it. An administrator cannot change it for you &mdash;
         the portal deliberately keeps the person claiming and the people approving and paying separate.
         Receipts are not affected: anything already attached stays attached, and changing a claim does not
-        add or remove attachments.
+        add or remove attachments. Forgot a receipt? Open the claim and add it with the <strong>Add a receipt</strong> box, as long
+        as nobody has approved or declined it yet. A receipt cannot be removed.
     </p>
 </div>
 

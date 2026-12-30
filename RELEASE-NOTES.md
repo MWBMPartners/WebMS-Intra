@@ -56,6 +56,10 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 ## Unreleased
 
+- You can add a receipt to an expense claim after sending it, until somebody decides on it, and you now get an e-mail confirming your claim arrived.
+- Unless an event's place is marked as not being anybody's home, visitors no longer see its exact map pin or what3words on the event page (signed-in members still do), and the pin is left out of calendar files and search-engine data. Events never marked "a public place" lose the exact pin in calendar programs; to put it back, edit the event and choose "This is a public place".
+- Two people can no longer borrow the same piece of equipment at the same moment, and a kit can no longer be put inside its own part.
+
 - This update is version 1.6.3. It includes everything in 1.6.1 and 1.6.2.
 - Choosing "Carry on" in the installer over an older database now works, and no longer adds every account to the first
   organisation. Back up first. If "Carry on" already failed once with an earlier zip, it may still stop: nothing is

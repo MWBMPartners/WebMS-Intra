@@ -14162,3 +14162,11 @@ VALUES (NULL, 'portal.upgrade.automatic', '1', '1', 0);
 
 INSERT INTO `tblMigrations` (`filename`) VALUES ('519_upgrade_automatic.sql')
 ON DUPLICATE KEY UPDATE `filename` = `filename`;
+
+-- ── from 520_expense_receipt_add.sql (#868) ────────────────────────────────
+INSERT INTO `tblRoutes` (`routeKey`, `targetFile`, `isProtected`) VALUES
+    ('expenses/edit/receipt-save', 'expenses/edit/receipt-save.php', 1)
+ON DUPLICATE KEY UPDATE `targetFile` = VALUES(`targetFile`), `isProtected` = VALUES(`isProtected`);
+
+INSERT INTO `tblMigrations` (`filename`) VALUES ('520_expense_receipt_add.sql')
+ON DUPLICATE KEY UPDATE `filename` = `filename`;

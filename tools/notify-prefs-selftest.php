@@ -736,6 +736,26 @@ check('B4 every switch the page draws was written, and nothing the page does not
         return $k;
     })(), $fmt(array_keys($afterB)));
 
+// #841: the "claim received" e-mail's own switch. The sender (ExpenseMailer) reads a missing answer as yes, so
+// the page must draw it ticked until the member says otherwise, store a "no", and keep it through the other page.
+$receivedTicked = static function () use ($http): ?bool {
+    $body = $http('GET', '/account/notifications')['body'];
+    if (preg_match('/<input[^>]*name="prefs\[expenseReceived\]"[^>]*>/', $body, $m) !== 1) {
+        return null;
+    }
+    return preg_match('/\schecked\b/', $m[0]) === 1;
+};
+$setStored(null);
+check('B5 (#841) the page draws the "claim received" switch with its marker, TICKED when nothing was ever stored',
+    in_array('expenseReceived', $fullForm['markers'], true) === true && $receivedTicked() === true, $fmt($fullForm['markers']));
+$saveFullPage(['expenseReceived']);
+check('B6 (#841) unticked and saved: stored as off, and the page then draws it unticked',
+    (($stored() ?? [])['expenseReceived'] ?? null) === false && $receivedTicked() === false, $fmt($stored()));
+$saveCard(true);
+check('B7 (#841) saving the Account card afterwards keeps that "off"', (($stored() ?? [])['expenseReceived'] ?? null) === false, $fmt($stored()));
+$saveFullPage([]);
+check('B8 (#841) ticked again and saved: stored as on', (($stored() ?? [])['expenseReceived'] ?? null) === true, $fmt($stored()));
+
 // =============================================================================
 echo "\nC. Saving on the Account card keeps every key the full page owns\n";
 // =============================================================================
