@@ -3,6 +3,12 @@
 
 ## [Unreleased] (alpha)
 
+### Column widths people can change (31 December 2026; #1300, D-309)
+
+- Lists with a heading row, and real tables, have a control on each heading to widen or narrow a column: drag, arrow
+  keys, or Narrower / Wider / Reset. Kept in the browser tab only (`sessionStorage`). One script,
+  `assets/js/portal-columns.js`; section 7a of `portal.css`. New browser test `column-widths-browser-selftest.mjs`.
+
 ### Version 1.7.0 (30 December 2026)
 
 - Version number set to 1.7.0, covering the five batches below (D-304).

@@ -1138,6 +1138,133 @@ html { scroll-padding-top: 5rem; }
 }
 
 /* ============================================================================
+   7a. Column widths a person can change (#1300) — used by portal-columns.js
+   ----------------------------------------------------------------------------
+   Nothing here touches a list until somebody changes one of its columns: the
+   classes below are added by the script at that moment. The widths are SHARES
+   (flex-grow over a basis of nothing), so they still fit after the window
+   changes size. Screen only, and only where the rows are columns (768px up):
+   stacked rows and printed pages keep their ordinary layout.
+   ============================================================================ */
+.portal-colhead {
+    position: relative;
+}
+
+.portal-col-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    /* Centred in the gap between two columns, and at least 24px wide to hit. */
+    inset-inline-end: -1.25rem;
+    width: 1.5rem;
+    min-height: 1.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 2;
+}
+
+/* The line is a border, so it still shows where background colours are forced. */
+.portal-col-handle::after {
+    content: "";
+    position: absolute;
+    top: 15%;
+    bottom: 15%;
+    left: 50%;
+    border-left: 2px solid var(--portal-text-muted);
+    opacity: 0.45;
+}
+
+.portal-col-handle:hover::after,
+.portal-col-handle:focus-visible::after {
+    opacity: 1;
+}
+
+th > .portal-col-handle {
+    inset-inline-end: -0.75rem;
+}
+
+.portal-col-panel {
+    position: fixed;
+    z-index: 1080;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    max-width: calc(100vw - 0.5rem);
+    padding: 0.5rem;
+    background: var(--portal-surface);
+    border: 1px solid var(--portal-border);
+    border-radius: var(--portal-radius-sm);
+    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.2);
+}
+
+@media screen and (min-width: 768px) {
+    .portal-data-list.portal-cols-set .portal-col {
+        flex: var(--portal-col-w, 1) 1 var(--portal-col-basis, 0px);
+        width: auto;
+        max-width: none;
+        min-width: var(--portal-col-min, min-content);
+    }
+
+    /* While the script finds the smallest each column may be. */
+    .portal-data-list.portal-cols-measure .portal-col {
+        flex: 0 0 auto;
+        width: min-content;
+        min-width: 0;
+        max-width: none;
+    }
+
+    /* Columns that cannot all fit make the content scroll sideways. */
+    .portal-data-list.portal-cols-set {
+        overflow-x: auto;
+    }
+
+    .portal-data-list.portal-cols-set .portal-data-row,
+    .portal-data-list.portal-cols-set .portal-data-header {
+        min-width: var(--portal-list-min, 0);
+    }
+
+    .portal-cols-scroll {
+        overflow-x: auto;
+    }
+
+    table.portal-cols-table {
+        table-layout: fixed;
+        min-width: var(--portal-table-min, 0);
+    }
+
+    table.portal-cols-table th.portal-col {
+        width: var(--portal-col-w);
+    }
+
+    table.portal-cols-measure,
+    table.portal-cols-table.portal-cols-measure {
+        table-layout: auto;
+        width: min-content;
+        min-width: 0;
+    }
+
+    table.portal-cols-table.portal-cols-measure th.portal-col {
+        width: auto;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .portal-col-handle {
+        display: none;
+    }
+}
+
+@media print {
+    .portal-col-handle,
+    .portal-col-panel {
+        display: none;
+    }
+}
+
+/* ============================================================================
    8. Status Badges
    ============================================================================ */
 

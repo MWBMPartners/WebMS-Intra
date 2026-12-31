@@ -1830,6 +1830,13 @@ jobs:
         if: always()
         run: node tools/data-list-fits-selftest.mjs
 
+      # ↔️ Column widths a person can change (#1300): mouse, touch and keyboard,
+      #    what is remembered, phones, print, rows added later, real tables.
+      - name: 'Column widths can be changed, in a real browser'
+        id: column_widths_browser
+        if: always()
+        run: node tools/column-widths-browser-selftest.mjs
+
       # 📌 The noticeboard in a real browser: adding, changing and removing one
       #    notice against a stand-in API, a failed load, a refused save and the
       #    size of a text poster. The board is a generated bundle with marked

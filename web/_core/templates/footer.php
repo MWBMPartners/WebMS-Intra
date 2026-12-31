@@ -118,6 +118,9 @@ $productName   = Site::productName();
      data-portal-warn-unsaved. -->
 <script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-form-keep.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
 
+<?php // ↔️ Column widths a person can change, kept for this tab only (#1300, D-309). ?>
+<script defer src="<?php echo htmlspecialchars(\Portal\Core\Asset::url('/assets/js/portal-columns.js'), ENT_QUOTES, 'UTF-8'); ?>"></script>
+
 <?php
 // 🌐 The "Translate" control (#485, #761). Does nothing at all unless the
 //    page carries the control's own attribute, which only

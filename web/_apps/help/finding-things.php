@@ -130,6 +130,7 @@ $show = [
     <p>The Help Centre (this place) has a guide for each part of the portal. Start at the <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help'), ENT_QUOTES, 'UTF-8'); ?>">Help Centre home</a> or read <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/getting-started'), ENT_QUOTES, 'UTF-8'); ?>">Getting Started</a>.</p>
     <h3 class="h6 text-uppercase text-secondary mt-4">Good to know</h3>
     <ul class="mb-3">
+        <li id="column-widths">To make a column in a list wider or narrower, drag the line at the right of its heading, or press it and choose Narrower, Wider or Reset all widths. With a keyboard, move to it and use the left and right arrow keys. Your widths are kept until you close the browser tab. On a phone the rows are stacked, so there is nothing to change.</li>
         <li>The FAQ answers the questions people ask most: <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/faq'), ENT_QUOTES, 'UTF-8'); ?>">FAQ</a>.</li>
         <li>To report a problem, see <a href="<?php echo htmlspecialchars(\Portal\Core\Site::url('help/support'), ENT_QUOTES, 'UTF-8'); ?>">Getting Support</a>.</li>
     </ul>

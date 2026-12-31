@@ -72,6 +72,8 @@
 
 ## Core framework (`web/_core/`)
 
+- **Adjustable column widths:** lists and tables with column headings can be widened or narrowed by drag, keyboard or buttons, and keep those widths for the browser tab (`assets/js/portal-columns.js`, #1300).
+
 Foundational classes loaded by every request via `bootstrap.php`. All ✅.
 
 | Class | Purpose |

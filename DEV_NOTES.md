@@ -26190,3 +26190,20 @@ Technical record. Plan: `.claude-work/plan-uk-gov-services.md`; package notes `.
 - To force that in a test: hold the row `FOR UPDATE`, send both requests, wait for two `LOCK WAIT`s, release.
 - Settings history is watched at the one connection (`DbServer::connect()`), not in each page. "Before" and "after" are read on a second connection, which sees only committed data and leaves the page's `insert_id` alone.
 - Compare decrypted secrets: re-encrypting the same value is not a change.
+
+## Column widths a person can change (#1300, D-309)
+
+`web/public_html/assets/js/portal-columns.js` finds every `.portal-data-list` with a heading row and every
+`table.table` with a `<thead>`. A page does nothing to take part. Three things a new page should know:
+
+- A cell covering several columns needs `data-portal-col-span="n"`, or its row is left at the ordinary widths.
+- A full-width `col-12` extra under the columns needs `flex-wrap` on its row (as the pages that have one already do);
+  without it the extra squeezes the columns once widths are changed.
+- A list that lays itself out some other way opts out with `data-portal-cols="off"`.
+
+No class added to a row's direct child may contain `col-`: several styles match `[class*="col-"]` (the heading class is
+`portal-colhead` for that reason). The test needs `scrollIntoView({behavior: 'instant'})` before sending mouse events,
+because Bootstrap makes scrolling smooth. Lists with no heading row are not adjustable.
+
+Two lists (or tables) on one page with identical headings are told apart only by their order, so if their order changes
+between visits each takes the other's widths. Left as it is: the widths last one tab and Reset puts them back.

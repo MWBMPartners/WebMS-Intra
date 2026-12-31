@@ -466,6 +466,7 @@ asset-cache-busting-browser|node tools/asset-cache-busting-selftest.mjs
 page-headers-browser|node tools/page-headers-wrap-selftest.mjs
 conditional-fields-browser|node tools/conditional-fields-selftest.mjs
 data-list-fits-browser|node tools/data-list-fits-selftest.mjs
+column-widths-browser|node tools/column-widths-browser-selftest.mjs
 package|bash tools/package/package-selftest.sh
 pilot-draft|bash tools/package/pilot-draft-selftest.sh
 name-release|bash tools/package/name-release-selftest.sh

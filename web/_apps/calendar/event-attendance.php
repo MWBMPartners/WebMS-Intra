@@ -520,7 +520,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
         }
         </style>
         <div class="overflow-auto">
-            <div class="portal-data-list attendance-grid">
+            <div class="portal-data-list attendance-grid" data-portal-cols="off">
                 <div class="portal-data-row portal-data-header d-none d-md-flex">
                     <div class="attendance-name">Name</div>
                     <?php foreach ($days as $d): ?>

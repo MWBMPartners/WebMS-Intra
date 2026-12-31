@@ -422,7 +422,7 @@ require PORTAL_CORE . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 
             <?php endforeach; ?>
 
             <div class="portal-data-row fw-bold">
-                <div class="col-12 col-md-8 text-md-end">Total</div>
+                <div class="col-12 col-md-8 text-md-end" data-portal-col-span="3">Total</div>
                 <div class="col-12 col-md-2 text-md-end"><?php echo $claimMoney($claim['totalAmount']); ?></div>
                 <div class="col-md-2"></div>
             </div>
