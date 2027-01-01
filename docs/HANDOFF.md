@@ -21,7 +21,8 @@ Start with `AGENTS.md`; goals, requirements and plans are in `docs/PROJECT.md`; 
   rehearsal from the 1.6.3 zip passed; full suite on PHP 8.6.1.
 - Full suite at `45269f4e`: PHP 8.4, 306 ran, 4 not green; PHP 8.5, 306 ran, 3 not green. The reds: `static-calls`
   (8.4 only: a test file needs 8.5, which is what GitHub uses for it), `noticeboard-originals` (needs Linux
-  `chattr`), two `attendance-report-pdf` checks (cannot switch off `xml` on this Mac, #1299), and three
+  `chattr`), two `attendance-report-pdf` checks (cannot switch off `xml` on this Mac, #1299, since fixed in `d0911c09`: 151 of 151
+  on PHP 8.4, 8.5 and 8.6), and three
   `liturgical-calendar` checks that fail around the New Year on every PHP version (#1301).
 - Column resizing: two checks by separate Claude (Opus) agents; its browser test 59 of 59; audit checks and audit
   self-tests green at push; PHP and database tests and the accessibility audit are in the 1.7.1 run above. NOT run
@@ -29,6 +30,7 @@ Start with `AGENTS.md`; goals, requirements and plans are in `docs/PROJECT.md`; 
 - NOT run at all: GitHub checks (no pull request), Codex review, a real host.
 
 ## Running the tests on this Mac
+- On 1 January 2027 the owner had the 105 unused Docker volumes deleted; only the wrapper project's one is left.
 - `SELFTEST_DB_IN_MEMORY=0 bash tools/run-all-selftests.sh` runs everything in one go.
 - Installed with Homebrew: poppler, mysql-client, qrencode, php@8.4, php@8.5. Put
   `/opt/homebrew/opt/mysql-client/bin` on PATH (and `/opt/homebrew/opt/php@8.x/bin` to test another PHP).
@@ -39,4 +41,3 @@ Nothing is in flight.
 
 ## Waiting on the owner
 - A pull request into `alpha` (only when the owner asks).
-- Docker has 106 unnamed leftover volumes. Some hold other projects' data. None has been removed.
