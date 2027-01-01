@@ -49,4 +49,4 @@
 
 declare(strict_types=1);
 
-return '1.7.0';
+return '1.7.1';

@@ -3,6 +3,10 @@
 
 ## [Unreleased] (alpha)
 
+### Version 1.7.1 (1 January 2027)
+
+- Version number set to 1.7.1: version 1.7.0 plus the column widths below.
+
 ### Column widths people can change (31 December 2026; #1300, D-309)
 
 - Lists with a heading row, and real tables, have a control on each heading to widen or narrow a column: drag, arrow

@@ -58,7 +58,7 @@ tools/audit-checks/check_release_notes.py checks the shape.
 
 - Lists and tables: you can now drag a column heading's divider (or use the arrow keys) to make a column wider or narrower. Your widths are kept until you close the browser tab.
 
-- This update is version 1.7.0.
+- This update is version 1.7.1.
 
 - **Before upgrading a test copy:** on beta and alpha copies, scheduled jobs now run. A test copy holding real people's details, with its scheduled jobs already set up, will start sending real reminders and statements. Switch the jobs off first if you do not want that.
 - Restoring a backup never sends announcement e-mails again by itself.
