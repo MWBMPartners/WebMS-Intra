@@ -903,6 +903,14 @@ foreach (['mysqlnd', 'mysqli', 'mbstring', 'dom', 'ctype', 'curl', 'iconv', 'int
         $ext[] = 'extension=' . $e;
     }
 }
+// Some PHP builds (Homebrew on macOS) have `xml` built in, so `-n` cannot leave
+// it out (#1299). There the function the drawing starts with is switched off
+// instead: the drawing fails in the same way, and the same fallback must answer.
+if (trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -r ' . escapeshellarg('echo extension_loaded("xml") ? "yes" : "no";'))) === 'yes') {
+    $ext[] = '-d';
+    $ext[] = 'disable_functions=xml_parser_create,xml_parser_create_ns';
+    echo "  (this PHP has xml built in: xml_parser_create is switched off instead)\n";
+}
 $state['proc2'] = proc_open(
     array_merge([PHP_BINARY, '-n'], $ext, ['-d', 'session.save_path=' . $child . $sep . 'sessions', '-d', 'error_log=' . $child . $sep . 'php-errors2.log', '-d', 'log_errors=1', '-d', 'display_errors=0',
         '-d', 'opcache.enable=0', '-d', 'memory_limit=512M', '-S', '127.0.0.1:' . ($port + 1), '-t', $child . $sep . 'web' . $sep . 'public_html', $child . $sep . 'router.php']),
